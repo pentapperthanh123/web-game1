@@ -4,6 +4,7 @@ import { refreshGiftCatalog } from './giftCatalogService.js';
 import { findGiftRule } from '../utils/giftConfigSanitizer.js';
 import { getRandomChampion } from '../constants/champions.js';
 import {
+  DEFAULT_TIKTOK_USERNAME,
   PipelineStatsSummary,
   SimulationResult,
   TIKTOK_CHECK_STATUS,
@@ -194,17 +195,29 @@ const VALID_SIM_ACTIONS: readonly TikTokSimulationType[] = [
   'share',
 ];
 
+const OFFLINE_ERROR_MARKERS = [
+  '19881007',
+  'user_not_found',
+  'LIVE has ended',
+  'offline',
+  'UserOffline',
+] as const;
+
+function isOfflineOrNotFoundError(rawMessage: string): boolean {
+  return OFFLINE_ERROR_MARKERS.some((marker) => rawMessage.includes(marker));
+}
+
 function formatTikTokErrorMessage(rawMessage: string, username: string): string {
   if (rawMessage.includes('19881007') || rawMessage.includes('user_not_found')) {
     return `Kênh @${username} chưa phát Live (hoặc không tìm thấy TikTok ID)`;
   }
-  if (rawMessage.includes('LIVE has ended') || rawMessage.includes('offline')) {
-    return `Kênh @${username} hiện đang không phát Live (LIVE has ended)`;
+  if (rawMessage.includes('LIVE has ended') || rawMessage.includes('offline') || rawMessage.includes('UserOffline')) {
+    return `Kênh @${username} hiện chưa phát Live`;
   }
-  if (rawMessage.includes('blocked') || rawMessage.includes('SlardarWAF')) {
+  if (rawMessage.includes('blocked') || rawMessage.includes('SlardarWAF') || rawMessage.includes('403')) {
     return `TikTok chặn truy cập tạm thời (cần thử lại sau)`;
   }
-  if (rawMessage.includes('timeout')) {
+  if (rawMessage.includes('timeout') || rawMessage.includes('ETIMEDOUT') || rawMessage.includes('ECONNRESET')) {
     return `Quá thời gian chờ phản hồi từ TikTok (Timeout). Đang tự động kết nối lại...`;
   }
   return rawMessage;
@@ -212,25 +225,31 @@ function formatTikTokErrorMessage(rawMessage: string, username: string): string 
 
 function cleanTikTokInput(input: string): { cleanUsername: string; directRoomId?: string } {
   let trimmed = input.trim();
+  const roomParamMatch = trimmed.match(/[?&]room_id=(\d{15,22})/i);
   const urlMatch = trimmed.match(/tiktok\.com\/@([^/?#]+)/i);
   if (urlMatch) {
     trimmed = urlMatch[1];
+  } else if (roomParamMatch) {
+    return { cleanUsername: roomParamMatch[1], directRoomId: roomParamMatch[1] };
   }
-  if (/^\d{15,22}$/.test(trimmed)) {
+  if (TIKTOK_RECONNECT.ROOM_ID_REGEX.test(trimmed)) {
     return { cleanUsername: trimmed, directRoomId: trimmed };
   }
   const cleanUsername = trimmed.replace(/^@+/, '').replace(/\/+$/, '');
+  if (roomParamMatch && cleanUsername) {
+    return { cleanUsername, directRoomId: roomParamMatch[1] };
+  }
   return { cleanUsername };
 }
 
 function resolveEffectiveTikTokUsername(username: string, stateUsername?: string): string {
-  if (!/^\d{15,22}$/.test(username)) {
-    return username;
+  if (!TIKTOK_RECONNECT.ROOM_ID_REGEX.test(username)) {
+    return username || DEFAULT_TIKTOK_USERNAME;
   }
-  if (stateUsername && !/^\d{15,22}$/.test(stateUsername)) {
+  if (stateUsername && !TIKTOK_RECONNECT.ROOM_ID_REGEX.test(stateUsername)) {
     return stateUsername;
   }
-  return 'bap.daily.lifestyle99';
+  return DEFAULT_TIKTOK_USERNAME;
 }
 
 function resolveTikTokSessionId(): string | undefined {
@@ -240,11 +259,94 @@ function resolveTikTokSessionId(): string | undefined {
   return sessionId && sessionId.length > 0 ? sessionId : undefined;
 }
 
-function resolveTikTokDefaultRoomId(): string | undefined {
-  dotenv.config({ path: path.resolve(process.cwd(), 'server', '.env'), override: true });
-  dotenv.config({ path: path.resolve(process.cwd(), '.env'), override: true });
-  const roomId = process.env.TIKTOK_ROOM_ID?.trim();
-  return roomId && /^\d{15,22}$/.test(roomId) ? roomId : undefined;
+function createPushConnection(
+  username: string,
+  sessionId: string | undefined,
+  options: { processInitialData: boolean; fetchRoomInfoOnConnect: boolean }
+): WebcastPushConnection {
+  return new WebcastPushConnection(username, {
+    processInitialData: options.processInitialData,
+    fetchRoomInfoOnConnect: options.fetchRoomInfoOnConnect,
+    enableExtendedGiftInfo: false,
+    wsClientOptions: {
+      perMessageDeflate: false,
+    },
+    ...(sessionId
+      ? {
+          session: {
+            cookie: {
+              type: 'cookie' as const,
+              value: {
+                sessionId,
+                ttTargetIdc: TIKTOK_RECONNECT.SESSION_IDC,
+              },
+            },
+          },
+        }
+      : {}),
+  });
+}
+
+interface ResolvedRoomSnapshot {
+  roomId?: string;
+  rawStatus?: number;
+  isLive: boolean;
+  title?: string;
+  streamerNickname?: string;
+  viewerCount?: number;
+}
+
+async function resolveRoomSnapshot(
+  connection: WebcastPushConnection,
+  explicitRoomId?: string
+): Promise<ResolvedRoomSnapshot> {
+  let rawData: Record<string, unknown> | undefined;
+  let fetchError: unknown = null;
+  try {
+    const info = (await connection.fetchRoomInfo(explicitRoomId)) as Record<string, unknown> | undefined;
+    rawData = info?.data && typeof info.data === 'object' ? (info.data as Record<string, unknown>) : info;
+  } catch (err: unknown) {
+    fetchError = err;
+  }
+
+  const rawStatus = typeof rawData?.status === 'number' ? rawData.status : undefined;
+  let isLive = false;
+  if (rawStatus === TIKTOK_RECONNECT.ROOM_STATUS_LIVE) {
+    isLive = true;
+  } else if (rawStatus === TIKTOK_RECONNECT.ROOM_STATUS_ENDED) {
+    isLive = false;
+  } else if (!explicitRoomId) {
+    isLive = await connection.fetchIsLive().catch(() => false);
+    if (!isLive && fetchError && !isOfflineOrNotFoundError(getErrorMessage(fetchError, ''))) {
+      throw fetchError;
+    }
+  } else if (fetchError) {
+    throw fetchError;
+  }
+
+  const rawId = rawData?.id_str;
+  let resolvedId =
+    typeof rawId === 'string' && rawId.length > 0
+      ? rawId
+      : typeof rawData?.id === 'number' || typeof rawData?.id === 'string'
+        ? String(rawData.id)
+        : explicitRoomId;
+
+  if (isLive && !resolvedId) {
+    resolvedId = await connection.fetchRoomId().catch(() => undefined);
+  }
+
+  const owner =
+    rawData?.owner && typeof rawData.owner === 'object' ? (rawData.owner as Record<string, unknown>) : null;
+
+  return {
+    roomId: isLive || explicitRoomId ? resolvedId : undefined,
+    rawStatus,
+    isLive,
+    title: typeof rawData?.title === 'string' ? rawData.title : undefined,
+    streamerNickname: typeof owner?.nickname === 'string' ? owner.nickname : undefined,
+    viewerCount: typeof rawData?.user_count === 'number' ? rawData.user_count : undefined,
+  };
 }
 
 export interface TikTokConnectionService {
@@ -529,14 +631,25 @@ export function createTikTokConnectionService(
         const nickname = String(data.nickname || uniqueId);
         const giftId = data.giftId || (data.gift as Record<string, unknown> | undefined)?.gift_id || '';
         const giftName = data.giftName || (data.extendedGiftInfo as Record<string, unknown> | undefined)?.name || 'Gift';
-        console.log(`[TikTok Live] 🎁 Gift from @${uniqueId}: ${giftName} x${data.repeatCount || 1}`);
+        const isRose =
+          String(giftId) === '5655' ||
+          /rose|hoa\s*h[ồo]ng/i.test(giftName);
+        const resolvedDiamondCount =
+          typeof data.diamondCount === 'number' && data.diamondCount > 0
+            ? data.diamondCount
+            : typeof (data.extendedGiftInfo as Record<string, unknown> | undefined)?.diamond_count === 'number'
+              ? ((data.extendedGiftInfo as Record<string, unknown>).diamond_count as number)
+              : isRose
+                ? 1
+                : 1;
+        console.log(`[TikTok Live] 🎁 Gift from @${uniqueId}: ${giftName} x${data.repeatCount || 1} (${resolvedDiamondCount} coins)`);
         tiktokPipeline.handleGift({
           uniqueId,
           nickname,
           userAvatarUrl: extractAvatarUrlFromTikTokEvent(data),
           giftId,
           giftName,
-          diamondCount: data.diamondCount,
+          diamondCount: resolvedDiamondCount,
           giftType: data.giftType,
           repeatCount: data.repeatCount,
           repeatEnd: data.repeatEnd,
@@ -674,40 +787,69 @@ export function createTikTokConnectionService(
     return Math.round(baseDelay * jitterFactor);
   };
 
-  let lastResolvedRoomId: string | undefined = resolveTikTokDefaultRoomId();
-  if (lastResolvedRoomId && !ctx.state.tiktokRoomId) {
-    ctx.state.tiktokRoomId = lastResolvedRoomId;
-  }
+  let lastResolvedRoomId: string | undefined = undefined;
+  let explicitDirectRoomId: string | undefined = undefined;
+  let connectedAtMs = 0;
+
+  const clearTrackedRoomId = (): void => {
+    lastResolvedRoomId = undefined;
+    ctx.state.tiktokRoomId = undefined;
+  };
 
   // Forward declaration so openConnection and scheduleReconnect can reference each other.
   let openConnection: (username: string, directRoomId?: string) => Promise<void> = async () => undefined;
 
-  const scheduleReconnect = (reason: string): void => {
+  const scheduleReconnect = (
+    reason: string,
+    options: { clearRoomId?: boolean; delayOverrideMs?: number } = {}
+  ): void => {
     if (!reconnectState.isConnectionWanted || reconnectState.timer) return;
+    if (options.clearRoomId || !explicitDirectRoomId) {
+      clearTrackedRoomId();
+    }
     downtimeTracker.markDown(reason);
     releaseConnection();
     ctx.state.reconnectAttempt += 1;
-    const delayMs = computeReconnectDelayMs(ctx.state.reconnectAttempt);
+    const delayMs = options.delayOverrideMs ?? computeReconnectDelayMs(ctx.state.reconnectAttempt);
     ctx.state.nextRetryAt = Date.now() + delayMs;
     ctx.state.connectionStatus = 'RECONNECTING';
     ctx.state.lastErrorMessage = reason;
     console.warn(
       `[TikTok Live] ${reason}. Reconnect attempt ${ctx.state.reconnectAttempt} in ${delayMs}ms`
     );
-    emitStatus({ error: reason });
+    emitStatus({ error: reason, roomId: explicitDirectRoomId });
     reconnectState.timer = setTimeout(() => {
       reconnectState.timer = null;
-      void openConnection(ctx.state.tiktokUsername, lastResolvedRoomId);
+      void openConnection(ctx.state.tiktokUsername, explicitDirectRoomId);
     }, delayMs);
   };
 
   const attachLifecycleListeners = (connection: WebcastPushConnection): void => {
     const isCurrent = (): boolean => ctx.state.tiktokConnection === connection;
     connection.on('disconnected', () => {
-      if (isCurrent()) scheduleReconnect('TikTok connection dropped');
+      if (!isCurrent() || !reconnectState.isConnectionWanted) return;
+      scheduleReconnect('Mất kết nối TikTok LIVE — đang tự kết nối lại...', {
+        clearRoomId: !explicitDirectRoomId,
+      });
     });
     connection.on('streamEnd', () => {
       if (!isCurrent()) return;
+      const isFreshHandshakeStaleEnd =
+        !explicitDirectRoomId &&
+        (connectedAtMs === 0 || Date.now() - connectedAtMs <= TIKTOK_RECONNECT.STALE_STREAM_END_GRACE_MS);
+
+      clearTrackedRoomId();
+      if (isFreshHandshakeStaleEnd && reconnectState.isConnectionWanted) {
+        console.warn(
+          `[TikTok Live] Stale streamEnd received during connect for @${ctx.state.tiktokUsername}. Re-resolving active room...`
+        );
+        scheduleReconnect('Phòng live cũ vừa đóng — đang tự dò lại phòng LIVE mới...', {
+          clearRoomId: true,
+          delayOverrideMs: TIKTOK_RECONNECT.LIVE_POLL_DELAY_MS,
+        });
+        return;
+      }
+
       void deps.opsAlerts.sendOpsAlert(OPS_ALERT_KIND.STREAM_END, `@${ctx.state.tiktokUsername}`);
       console.log(`[TikTok Live] Stream ended for @${ctx.state.tiktokUsername}. Stopping auto-reconnect.`);
       reconnectState.isConnectionWanted = false;
@@ -715,8 +857,8 @@ export function createTikTokConnectionService(
       downtimeTracker.cancel();
       releaseConnection();
       ctx.state.connectionStatus = 'DISCONNECTED';
-      ctx.state.lastErrorMessage = 'TikTok stream ended';
-      emitStatus();
+      ctx.state.lastErrorMessage = 'Phiên LIVE TikTok đã kết thúc';
+      emitStatus({ roomId: undefined });
     });
     connection.on('error', (err: unknown) => {
       console.error('[TikTok Live] Connection error event:', getErrorMessage(err, 'unknown'));
@@ -725,157 +867,142 @@ export function createTikTokConnectionService(
 
   const handleConnectSuccess = (connection: WebcastPushConnection, roomId: string): void => {
     if (ctx.state.tiktokConnection !== connection) return;
+    connectedAtMs = Date.now();
     cancelPendingReconnect();
     downtimeTracker.markUp();
     ctx.state.connectionStatus = 'CONNECTED';
-    ctx.state.tiktokRoomId = roomId || lastResolvedRoomId;
+    const verifiedRoomId = roomId || lastResolvedRoomId;
+    lastResolvedRoomId = verifiedRoomId;
+    ctx.state.tiktokRoomId = verifiedRoomId;
     ctx.state.lastErrorMessage = '';
-    console.log(`[TikTok Live] Connected to room ID: ${roomId}`);
-    emitStatus({ roomId: ctx.state.tiktokRoomId });
+    console.log(`[TikTok Live] Connected to room ID: ${verifiedRoomId}`);
+    emitStatus({ roomId: verifiedRoomId });
     // Real gift names / prices / icons for the admin gift config
     void refreshGiftCatalog(ctx);
   };
 
   const handleConnectFailure = (connection: WebcastPushConnection, err: unknown): void => {
-    if (ctx.state.tiktokConnection !== connection) return;
+    if (ctx.state.tiktokConnection !== connection || !reconnectState.isConnectionWanted) return;
     const rawMessage = getErrorMessage(err, 'Failed to connect to TikTok Live room');
     const userFriendlyError = formatTikTokErrorMessage(rawMessage, ctx.state.tiktokUsername);
     console.error(`[TikTok Live] Connection error: ${rawMessage}`);
 
-    const isOfflineOrNotFound =
-      rawMessage.includes('19881007') ||
-      rawMessage.includes('user_not_found') ||
-      rawMessage.includes('LIVE has ended') ||
-      rawMessage.includes('offline') ||
-      rawMessage.includes('UserOffline');
+    if (!explicitDirectRoomId) {
+      clearTrackedRoomId();
+    }
 
-    if (isOfflineOrNotFound && ctx.state.reconnectAttempt >= TIKTOK_RECONNECT.MAX_OFFLINE_ATTEMPTS) {
-      console.warn(
-        `[TikTok Live] Channel is offline/not found. Reconnect halted after ${ctx.state.reconnectAttempt} attempts.`
+    if (isOfflineOrNotFoundError(rawMessage)) {
+      if (ctx.state.reconnectAttempt >= TIKTOK_RECONNECT.MAX_OFFLINE_WAIT_ATTEMPTS) {
+        console.warn(
+          `[TikTok Live] Channel stayed offline after ${ctx.state.reconnectAttempt} checks. Halting auto-wait.`
+        );
+        reconnectState.isConnectionWanted = false;
+        cancelPendingReconnect();
+        releaseConnection();
+        ctx.state.connectionStatus = 'DISCONNECTED';
+        ctx.state.lastErrorMessage = userFriendlyError;
+        emitStatus({ error: userFriendlyError, roomId: undefined });
+        return;
+      }
+
+      const waitSeconds = Math.round(TIKTOK_RECONNECT.LIVE_POLL_DELAY_MS / 1000);
+      scheduleReconnect(
+        `Kênh @${ctx.state.tiktokUsername} chưa bật LIVE — đang tự dò mỗi ${waitSeconds}s để vào ngay khi lên sóng...`,
+        {
+          clearRoomId: !explicitDirectRoomId,
+          delayOverrideMs: TIKTOK_RECONNECT.LIVE_POLL_DELAY_MS,
+        }
       );
-      reconnectState.isConnectionWanted = false;
-      cancelPendingReconnect();
-      releaseConnection();
-      ctx.state.connectionStatus = 'DISCONNECTED';
-      ctx.state.lastErrorMessage = userFriendlyError;
-      emitStatus({ error: userFriendlyError });
       return;
     }
 
-    scheduleReconnect(userFriendlyError);
+    scheduleReconnect(userFriendlyError, { clearRoomId: !explicitDirectRoomId });
   };
 
   openConnection = async (username: string, directRoomId?: string): Promise<void> => {
     releaseConnection();
+    connectedAtMs = 0;
     const effectiveUsername = resolveEffectiveTikTokUsername(username, ctx.state.tiktokUsername);
     const sessionId = resolveTikTokSessionId();
     let targetRoomId = directRoomId;
-    const connection = new WebcastPushConnection(effectiveUsername, {
+    const connection = createPushConnection(effectiveUsername, sessionId, {
       processInitialData: true,
-      fetchRoomInfoOnConnect: false,
-      enableExtendedGiftInfo: false,
-      wsClientOptions: {
-        perMessageDeflate: false,
-      },
-      ...(sessionId
-        ? {
-            session: {
-              cookie: {
-                type: 'cookie' as const,
-                value: {
-                  sessionId,
-                  ttTargetIdc: 'useast1a',
-                },
-              },
-            },
-          }
-        : {}),
+      fetchRoomInfoOnConnect: true,
     });
+    const isStillActive = (): boolean =>
+      ctx.state.tiktokConnection === connection && reconnectState.isConnectionWanted;
+
     ctx.state.tiktokConnection = connection;
     attachRoomListeners(connection);
     attachLifecycleListeners(connection);
 
     if (!targetRoomId) {
+      clearTrackedRoomId();
       try {
-        const info = (await connection.fetchRoomInfo()) as Record<string, unknown> | undefined;
-        const rawData = info?.data && typeof info.data === 'object' ? (info.data as Record<string, unknown>) : info;
-        const rawId = rawData?.id_str;
-        const resolvedId =
-          typeof rawId === 'string' && rawId.length > 0
-            ? rawId
-            : typeof rawData?.id === 'number' || typeof rawData?.id === 'string'
-              ? String(rawData.id)
-              : undefined;
-        if (resolvedId) {
-          targetRoomId = resolvedId;
-          lastResolvedRoomId = resolvedId;
-          ctx.state.tiktokRoomId = resolvedId;
-          emitStatus({ roomId: resolvedId });
+        const snapshot = await resolveRoomSnapshot(connection);
+        if (!isStillActive()) return;
+
+        if (!snapshot.isLive || !snapshot.roomId) {
+          handleConnectFailure(connection, new Error('LIVE has ended'));
+          return;
         }
-      } catch {
-        // Fallback to internal room resolution in connection.connect()
+        targetRoomId = snapshot.roomId;
+      } catch (err: unknown) {
+        if (!isStillActive()) return;
+        handleConnectFailure(connection, err);
+        return;
       }
     }
 
-    if (!targetRoomId && lastResolvedRoomId) {
-      targetRoomId = lastResolvedRoomId;
-    }
-
-    if (targetRoomId) {
-      lastResolvedRoomId = targetRoomId;
-      ctx.state.tiktokRoomId = targetRoomId;
-      emitStatus({ roomId: targetRoomId });
-    }
+    lastResolvedRoomId = targetRoomId;
+    ctx.state.tiktokRoomId = targetRoomId;
+    emitStatus({ roomId: targetRoomId });
 
     connection
       .connect(targetRoomId)
-      .then((roomState) => handleConnectSuccess(connection, roomState?.roomId || targetRoomId || ''))
-      .catch(async (err: unknown) => {
-        // If explicit/cached Room ID failed or ended, fallback to resolving live room from @effectiveUsername
-        if (targetRoomId && ctx.state.tiktokConnection === connection) {
+      .then((roomState) => {
+        if (!isStillActive()) {
           try {
-            const freshRoomId = await connection.fetchRoomId(effectiveUsername);
-            if (freshRoomId && freshRoomId !== targetRoomId) {
-              lastResolvedRoomId = freshRoomId;
-              ctx.state.tiktokRoomId = freshRoomId;
-              const roomState = await connection.connect(freshRoomId);
-              handleConnectSuccess(connection, roomState?.roomId || freshRoomId);
-              return;
-            }
+            void connection.disconnect();
           } catch {
-            // Ignore fallback error and report original failure
+            // Ignore cleanup error for superseded connection
           }
+          return;
         }
+        handleConnectSuccess(connection, roomState?.roomId || targetRoomId || '');
+      })
+      .catch((err: unknown) => {
+        if (!isStillActive()) return;
         handleConnectFailure(connection, err);
       });
   };
 
   const connectToRoom = (rawUsername: string): { cleanUsername: string } => {
     const { cleanUsername, directRoomId } = cleanTikTokInput(rawUsername);
-    const resolvedDirectRoomId = directRoomId;
     cancelPendingReconnect();
     downtimeTracker.cancel();
     reconnectState.isConnectionWanted = true;
-    lastResolvedRoomId = resolvedDirectRoomId;
+    explicitDirectRoomId = directRoomId;
+    lastResolvedRoomId = directRoomId;
 
-    if (directRoomId && (!ctx.state.tiktokUsername || /^\d{15,22}$/.test(ctx.state.tiktokUsername))) {
-      ctx.state.tiktokUsername = 'bap.daily.lifestyle99';
-    } else if (!directRoomId) {
+    if (directRoomId && (!ctx.state.tiktokUsername || TIKTOK_RECONNECT.ROOM_ID_REGEX.test(ctx.state.tiktokUsername))) {
+      ctx.state.tiktokUsername = DEFAULT_TIKTOK_USERNAME;
+    } else if (!directRoomId && cleanUsername) {
       ctx.state.tiktokUsername = cleanUsername;
     }
-    ctx.state.tiktokRoomId = resolvedDirectRoomId;
+    ctx.state.tiktokRoomId = directRoomId;
     ctx.state.connectionStatus = 'CONNECTING';
     ctx.state.lastErrorMessage = '';
-    emitStatus();
+    emitStatus({ roomId: directRoomId });
 
     resetStats();
-    void openConnection(cleanUsername, resolvedDirectRoomId);
+    void openConnection(ctx.state.tiktokUsername, directRoomId);
     return { cleanUsername: ctx.state.tiktokUsername };
   };
 
   const disconnectFromRoom = (): void => {
-    lastResolvedRoomId = undefined;
-    ctx.state.tiktokRoomId = undefined;
+    explicitDirectRoomId = undefined;
+    clearTrackedRoomId();
     reconnectState.isConnectionWanted = false;
     cancelPendingReconnect();
     downtimeTracker.cancel();
@@ -896,7 +1023,7 @@ export function createTikTokConnectionService(
     const targetInput = rawUsername && rawUsername.trim() ? rawUsername.trim() : ctx.state.tiktokUsername;
     const { cleanUsername, directRoomId } = cleanTikTokInput(targetInput);
     const startMs = Date.now();
-    const connectorVersion = '2.5.0';
+    const connectorVersion = TIKTOK_RECONNECT.CONNECTOR_VERSION;
     const checkedAt = Date.now();
 
     if (!cleanUsername) {
@@ -918,62 +1045,27 @@ export function createTikTokConnectionService(
 
     try {
       const sessionId = resolveTikTokSessionId();
-      const probeRoomId = directRoomId;
       const effectiveProbeUser = resolveEffectiveTikTokUsername(cleanUsername, ctx.state.tiktokUsername);
-      const probeConnection = new WebcastPushConnection(effectiveProbeUser, {
+      const probeConnection = createPushConnection(effectiveProbeUser, sessionId, {
         processInitialData: false,
-        enableExtendedGiftInfo: false,
-        ...(sessionId
-          ? {
-              session: {
-                cookie: {
-                  type: 'cookie' as const,
-                  value: {
-                    sessionId,
-                    ttTargetIdc: 'useast1a',
-                  },
-                },
-              },
-            }
-          : {}),
+        fetchRoomInfoOnConnect: false,
       });
 
-      let rawData: Record<string, unknown> | undefined;
-      try {
-        const info = (await probeConnection.fetchRoomInfo(probeRoomId)) as Record<string, unknown> | undefined;
-        rawData = info?.data && typeof info.data === 'object' ? (info.data as Record<string, unknown>) : info;
-      } catch {
-        // Fallback if fetchRoomInfo fails
-      }
-      const isLive =
-        typeof rawData?.status === 'number'
-          ? rawData.status === 2
-          : await probeConnection.fetchIsLive().catch(() => false);
-
+      const snapshot = await resolveRoomSnapshot(probeConnection, directRoomId);
       const latencyMs = Date.now() - startMs;
-      const rawStatus = typeof rawData?.status === 'number' ? rawData.status : (isLive ? 2 : 4);
-      const rawId = rawData?.id_str || (rawData?.id ? String(rawData.id) : probeRoomId);
-      const roomId = typeof rawId === 'string' ? rawId : undefined;
-      const title = typeof rawData?.title === 'string' ? rawData.title : undefined;
-      const owner =
-        rawData?.owner && typeof rawData.owner === 'object' ? (rawData.owner as Record<string, unknown>) : null;
-      const streamerNickname = typeof owner?.nickname === 'string' ? owner.nickname : undefined;
-      const viewerCount = typeof rawData?.user_count === 'number' ? rawData.user_count : undefined;
+      const rawStatus = snapshot.rawStatus ?? (snapshot.isLive ? TIKTOK_RECONNECT.ROOM_STATUS_LIVE : TIKTOK_RECONNECT.ROOM_STATUS_ENDED);
 
-      if (roomId) {
-        lastResolvedRoomId = roomId;
-        ctx.state.tiktokRoomId = roomId;
-      }
-
-      if (isLive) {
+      if (snapshot.isLive && snapshot.roomId) {
+        lastResolvedRoomId = snapshot.roomId;
+        ctx.state.tiktokRoomId = snapshot.roomId;
         return {
           success: true,
           status: TIKTOK_CHECK_STATUS.LIVE,
           username: cleanUsername,
-          roomId,
-          title,
-          streamerNickname,
-          viewerCount,
+          roomId: snapshot.roomId,
+          title: snapshot.title,
+          streamerNickname: snapshot.streamerNickname,
+          viewerCount: snapshot.viewerCount,
           isLive: true,
           latencyMs,
           connectorVersion,
@@ -983,23 +1075,27 @@ export function createTikTokConnectionService(
             rawStatus,
             activeSessionStatus: ctx.state.connectionStatus,
             hasActiveConnection,
-            activeRoomId: hasActiveConnection ? roomId : undefined,
+            activeRoomId: hasActiveConnection ? snapshot.roomId : undefined,
           },
         };
+      }
+
+      if (!hasActiveConnection) {
+        clearTrackedRoomId();
       }
 
       return {
         success: true,
         status: TIKTOK_CHECK_STATUS.OFFLINE,
         username: cleanUsername,
-        roomId,
-        title,
-        streamerNickname,
+        roomId: undefined,
+        title: snapshot.title,
+        streamerNickname: snapshot.streamerNickname,
         viewerCount: 0,
         isLive: false,
         latencyMs,
         connectorVersion,
-        message: `Kênh @${cleanUsername} tồn tại nhưng đang NGOẠI TUYẾN (Chưa phát Live). Hãy bật Live trên TikTok trước khi bấm Kết Nối.`,
+        message: `Kênh @${cleanUsername} tồn tại nhưng đang NGOẠI TUYẾN (Chưa phát Live). Hãy bật Live trên TikTok hoặc bấm [Kết nối LIVE] để tự chờ lên sóng.`,
         checkedAt,
         details: {
           rawStatus,
@@ -1013,15 +1109,9 @@ export function createTikTokConnectionService(
       let status: TikTokCheckStatusCode = TIKTOK_CHECK_STATUS.ERROR;
       let message = rawMessage;
 
-      if (
-        rawMessage.includes('19881007') ||
-        rawMessage.includes('user_not_found') ||
-        rawMessage.includes('LIVE has ended') ||
-        rawMessage.includes('offline') ||
-        rawMessage.includes('UserOffline')
-      ) {
+      if (isOfflineOrNotFoundError(rawMessage)) {
         status = TIKTOK_CHECK_STATUS.OFFLINE;
-        message = `Kênh @${cleanUsername} hiện đang NGOẠI TUYẾN (Chưa phát Live trên TikTok). Thư viện tiktok-live-connector kết nối tốt. Hãy mở ứng dụng TikTok và Bắt Đầu Phát Live trước khi bấm [Kết Nối Live].`;
+        message = `Kênh @${cleanUsername} hiện đang NGOẠI TUYẾN (Chưa phát Live trên TikTok). Thư viện tiktok-live-connector kết nối tốt. Bấm [Kết nối LIVE] để tự dò khi bạn lên sóng.`;
       } else if (
         rawMessage.includes('blocked') ||
         rawMessage.includes('SlardarWAF') ||

@@ -5,16 +5,41 @@ interface ScaledStageProps {
   children: React.ReactNode;
 }
 
+interface ViewportStageLayout {
+  scaleX: number;
+  scaleY: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+function computeViewportStageLayout(width: number, height: number): ViewportStageLayout {
+  if (height > width) {
+    return {
+      scaleX: width / STAGE_METRICS.WIDTH,
+      scaleY: height / STAGE_METRICS.HEIGHT,
+      offsetX: 0,
+      offsetY: 0,
+    };
+  }
+
+  const uniformScale = Math.min(width / STAGE_METRICS.WIDTH, height / STAGE_METRICS.HEIGHT);
+  return {
+    scaleX: uniformScale,
+    scaleY: uniformScale,
+    offsetX: Math.max(0, (width - STAGE_METRICS.WIDTH * uniformScale) * 0.5),
+    offsetY: Math.max(0, (height - STAGE_METRICS.HEIGHT * uniformScale) * 0.5),
+  };
+}
+
 export const ScaledStage: React.FC<ScaledStageProps> = ({ children }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [scale, setScale] = useState<{ sx: number; sy: number }>(() => {
-    if (typeof window === 'undefined') return { sx: 1, sy: 1 };
+  const [layout, setLayout] = useState<ViewportStageLayout>(() => {
+    if (typeof window === 'undefined') {
+      return { scaleX: 1, scaleY: 1, offsetX: 0, offsetY: 0 };
+    }
     const w = document.documentElement.clientWidth || window.innerWidth || STAGE_METRICS.WIDTH;
     const h = document.documentElement.clientHeight || window.innerHeight || STAGE_METRICS.HEIGHT;
-    return {
-      sx: w / STAGE_METRICS.WIDTH,
-      sy: h / STAGE_METRICS.HEIGHT,
-    };
+    return computeViewportStageLayout(w, h);
   });
 
   useEffect(() => {
@@ -30,10 +55,7 @@ export const ScaledStage: React.FC<ScaledStageProps> = ({ children }) => {
         document.documentElement.clientHeight ||
         window.innerHeight ||
         STAGE_METRICS.HEIGHT;
-      setScale({
-        sx: w / STAGE_METRICS.WIDTH,
-        sy: h / STAGE_METRICS.HEIGHT,
-      });
+      setLayout(computeViewportStageLayout(w, h));
     };
 
     updateScale();
@@ -58,7 +80,7 @@ export const ScaledStage: React.FC<ScaledStageProps> = ({ children }) => {
         style={{
           width: `${STAGE_METRICS.WIDTH}px`,
           height: `${STAGE_METRICS.HEIGHT}px`,
-          transform: `scale(${scale.sx}, ${scale.sy})`,
+          transform: `translate(${layout.offsetX}px, ${layout.offsetY}px) scale(${layout.scaleX}, ${layout.scaleY})`,
           transformOrigin: 'top left',
         }}
         className="relative overflow-hidden shrink-0 bg-[#FFF5F7]"

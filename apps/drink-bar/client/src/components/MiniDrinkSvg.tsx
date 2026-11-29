@@ -9,13 +9,18 @@ interface MiniDrinkSvgProps {
 
 export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
   const recipe = RECIPE_MAP[drink.recipeId];
-  const hasBoba = drink.toppings.includes('boba_pearls');
+  const { layers } = recipe;
+  const hasTwoLayers = Boolean(layers.topColor);
+  const bottomFrac = layers.bottomRatio ?? 0.45;
+  const liquidTopY = 28;
+  const liquidBottomY = 89;
+  const splitY = liquidBottomY - (liquidBottomY - liquidTopY) * bottomFrac;
+
+  const hasBoba = drink.toppings.includes('boba_pearls') || Boolean(recipe.hasBoba);
   const hasCream = drink.toppings.includes('cream_swirl');
+  const hasInnerFoam = !hasCream && Boolean(recipe.hasCreamCap);
   const hasFruit =
-    drink.toppings.includes('fruit_slice') ||
-    drink.recipeId === 'blue_citrus' ||
-    drink.recipeId === 'peach_tea' ||
-    drink.recipeId === 'lime_tea';
+    drink.toppings.includes('fruit_slice') || Boolean(recipe.hasFruitGarnish);
   const hasSparkle = drink.toppings.includes('sparkle_aura') || drink.isSignature;
   const clipId = `mini-cup-clip-${drink.orderId}`;
 
@@ -56,11 +61,45 @@ export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
         fill="#FFFDF9"
       />
 
-      {/* Layered drink fills */}
+      {/* Layered drink fills matching exact recipe definition */}
       <g clipPath={`url(#${clipId})`}>
-        <rect x="18" y="53" width="52" height="36" fill={recipe.baseColor} />
-        <rect x="18" y="34" width="52" height="22" fill={recipe.secondaryColor} />
-        <rect x="18" y="28" width="52" height="8" fill={recipe.accentColor} />
+        {hasTwoLayers ? (
+          <>
+            <rect x="18" y={splitY} width="52" height={liquidBottomY - splitY} fill={layers.bottomColor} />
+            <rect x="18" y={liquidTopY} width="52" height={Math.max(4, splitY - liquidTopY + 2)} fill={layers.topColor} />
+          </>
+        ) : (
+          <>
+            <rect x="18" y={liquidTopY} width="52" height={liquidBottomY - liquidTopY} fill={layers.bottomColor} />
+            <rect x="18" y="66" width="52" height="23" fill={recipe.accentColor} fillOpacity="0.25" />
+          </>
+        )}
+
+        {hasInnerFoam && (
+          <rect
+            x="18"
+            y="26"
+            width="52"
+            height="10"
+            fill={layers.foamColor ?? recipe.secondaryColor}
+          />
+        )}
+
+        {recipe.hasTigerStripe && (
+          <g>
+            <path
+              d="M18 33 H70 V42 Q61 48 54 41 Q44 50 34 41 Q26 48 18 42 Z"
+              fill="#7A3812"
+              fillOpacity="0.86"
+            />
+            <g fill="none" stroke="#682C0C" strokeWidth="3.2" strokeLinecap="round" opacity="0.88">
+              <path d="M24 41 C29 52, 23 62, 27 75" />
+              <path d="M36 41 C45 53, 35 64, 41 77" />
+              <path d="M51 41 C42 54, 53 64, 47 78" />
+              <path d="M64 41 C58 53, 64 63, 60 75" />
+            </g>
+          </g>
+        )}
 
         {hasBoba && (
           <g fill="#4A2E23" stroke={DRINK_BAR_PALETTE.OUTLINE} strokeWidth="1.2">
@@ -96,7 +135,7 @@ export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
       {/* Glass reflections */}
       <rect x="27" y="33" width="5" height="40" rx="2.5" fill="rgba(255,255,255,0.42)" />
 
-      {/* Cup outline & fitted dome lid (matching P5 finished drinks) */}
+      {/* Cup outline & fitted dome lid */}
       <path
         d="M21 26 H67 L61 78 Q60 85 52 85 H36 Q28 85 27 78 Z"
         fill="none"
@@ -121,13 +160,6 @@ export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
         stroke={DRINK_BAR_PALETTE.OUTLINE}
         strokeWidth="2.4"
       />
-
-      {hasSparkle && (
-        <g fill="#F7C95B" stroke={DRINK_BAR_PALETTE.OUTLINE} strokeWidth="1.2">
-          <circle cx="15" cy="36" r="3.2" />
-          <circle cx="74" cy="48" r="3.2" />
-        </g>
-      )}
     </svg>
   );
 };

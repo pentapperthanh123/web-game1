@@ -9,6 +9,7 @@ import { useDrinkBarStore } from '../store/drinkBarStore';
 
 interface DisplayGuestSlot {
   id: string;
+  userKey: string;
   nickname: string;
   avatarUrl?: string;
   shirtColor: string;
@@ -36,16 +37,38 @@ const SKIN_COLOR = '#FDE0C2';
 const BLUSH_COLOR = '#F48BA3';
 const CHIBI_STROKE_WIDTH = 2.5;
 const MAX_PER_LANE = 12;
-const FIXED_GUEST_SCALE = 0.56;
-const ORDER_ZONE_SCALE = 0.8;
-const ORDER_ZONE_COLS: readonly number[] = [248, 472, 146, 574, 54, 666];
-const ORDER_ZONE_TOP_Y = 746;
-const OUTER_CROWD_COLS: readonly number[] = [48, 126, 204, 282, 360, 438, 516, 594, 672];
-const OUTER_CROWD_ROWS_Y: readonly number[] = [846, 916];
-const OUTER_CROWD_MIN_X = 42;
-const OUTER_CROWD_MAX_X = 678;
-const OUTER_CROWD_MIN_Y = 844;
-const OUTER_CROWD_MAX_Y = 922;
+
+// Symmetric non-crossing S-path lanes on left (lane 0) and right (lane 1):
+// Guests walk straight forward along their own lane toward the counter without criss-crossing left <-> right!
+const LEFT_LANE_SLOTS: readonly Omit<FloorSlotCoord, 'zIndex'>[] = [
+  { left: 248, top: 746, scale: 0.8 },
+  { left: 152, top: 746, scale: 0.78 },
+  { left: 56, top: 746, scale: 0.76 },
+  { left: 56, top: 824, scale: 0.62 },
+  { left: 152, top: 824, scale: 0.62 },
+  { left: 248, top: 824, scale: 0.62 },
+  { left: 248, top: 890, scale: 0.54 },
+  { left: 152, top: 890, scale: 0.54 },
+  { left: 56, top: 890, scale: 0.54 },
+  { left: 104, top: 916, scale: 0.48 },
+  { left: 200, top: 916, scale: 0.48 },
+  { left: 294, top: 916, scale: 0.48 },
+];
+
+const RIGHT_LANE_SLOTS: readonly Omit<FloorSlotCoord, 'zIndex'>[] = [
+  { left: 472, top: 746, scale: 0.8 },
+  { left: 568, top: 746, scale: 0.78 },
+  { left: 664, top: 746, scale: 0.76 },
+  { left: 664, top: 824, scale: 0.62 },
+  { left: 568, top: 824, scale: 0.62 },
+  { left: 472, top: 824, scale: 0.62 },
+  { left: 472, top: 890, scale: 0.54 },
+  { left: 568, top: 890, scale: 0.54 },
+  { left: 664, top: 890, scale: 0.54 },
+  { left: 616, top: 916, scale: 0.48 },
+  { left: 520, top: 916, scale: 0.48 },
+  { left: 426, top: 916, scale: 0.48 },
+];
 
 const EMPTY_LOBBY_MAT_METRICS = {
   TOP_Y: 832,
@@ -72,49 +95,16 @@ const GUEST_BOTTOM_COLORS: readonly string[] = [
   '#5D7679',
 ];
 
-function hashString(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
-function clampRange(val: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, val));
-}
-
-// Uniform guest scale across waiting crowd, larger prominence in front Order Zone:
-// - Front Order Zone (slots 0..5): 6 balanced spots along the counter leaving center aisle (x=360) clear
-// - Outer Crowd (slots 6+): stratified wide distribution across full floor width & 2 depth bands
-//   with deterministic organic jitter so guests spread evenly without clumping, staying strictly above y=960.
-function computeGuestFloorCoord(slotIndex: number, orderId: string): FloorSlotCoord {
-  if (slotIndex < ORDER_ZONE_COLS.length) {
-    return {
-      left: ORDER_ZONE_COLS[slotIndex],
-      top: ORDER_ZONE_TOP_Y,
-      scale: ORDER_ZONE_SCALE,
-      zIndex: 20,
-    };
-  }
-
-  const outerIdx = slotIndex - ORDER_ZONE_COLS.length;
-  const colCount = OUTER_CROWD_COLS.length;
-  const colIdx = outerIdx % colCount;
-  const rowIdx = Math.min(OUTER_CROWD_ROWS_Y.length - 1, Math.floor(outerIdx / colCount));
-
-  const jitterX = (hashString(`${orderId}_jx`) % 7) - 3;
-  const jitterY = (hashString(`${orderId}_jy`) % 5) - 2;
-
-  const left = clampRange(OUTER_CROWD_COLS[colIdx] + jitterX, OUTER_CROWD_MIN_X, OUTER_CROWD_MAX_X);
-  const top = clampRange(OUTER_CROWD_ROWS_Y[rowIdx] + jitterY, OUTER_CROWD_MIN_Y, OUTER_CROWD_MAX_Y);
+function computeLaneFloorCoord(lane: GuestLaneIndex, row: number): FloorSlotCoord {
+  const slots = lane === 0 ? LEFT_LANE_SLOTS : RIGHT_LANE_SLOTS;
+  const clampedRow = Math.max(0, Math.min(slots.length - 1, row));
+  const slot = slots[clampedRow];
 
   return {
-    left,
-    top,
-    scale: FIXED_GUEST_SCALE,
-    zIndex: 24 + rowIdx * 2,
+    left: slot.left,
+    top: slot.top,
+    scale: slot.scale,
+    zIndex: 20 + Math.floor(clampedRow / 3) * 2,
   };
 }
 
@@ -411,6 +401,7 @@ const StandingChibiSvg: React.FC<{
   isHappy?: boolean;
   isReaching?: boolean;
   holdingCupColor?: string;
+  hasMultiCupTray?: boolean;
 }> = ({
   shirtColor,
   bottomColor,
@@ -419,6 +410,7 @@ const StandingChibiSvg: React.FC<{
   isHappy = false,
   isReaching = false,
   holdingCupColor,
+  hasMultiCupTray = false,
 }) => {
   return (
     <svg
@@ -591,8 +583,35 @@ const StandingChibiSvg: React.FC<{
             strokeWidth="10"
             strokeLinecap="round"
           />
-          {/* Finished Iced Drink Cup centered cleanly inside customer's hand grip */}
+          {/* Finished Iced Drink Cup (or twin-cup tray for multi-cup batch handoff) centered cleanly inside customer's hand grip */}
           <g transform="translate(71, 24)">
+            {hasMultiCupTray && (
+              <g transform="translate(8, -2) scale(0.86)">
+                <line
+                  x1="11"
+                  y1="11"
+                  x2="9"
+                  y2="1.5"
+                  stroke={OUTLINE_COLOR}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M4 13 L18 13 L16 32 L6 32 Z"
+                  fill="#F7C95B"
+                  stroke={OUTLINE_COLOR}
+                  strokeWidth="2.1"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M4.5 12.5 A 6.5 6.5 0 0 1 17.5 12.5 Z"
+                  fill="#FFFDF9"
+                  fillOpacity="0.9"
+                  stroke={OUTLINE_COLOR}
+                  strokeWidth="1.8"
+                />
+              </g>
+            )}
             {/* Angled straw */}
             <line
               x1="11"
@@ -787,7 +806,7 @@ const AvatarPortraitImg: React.FC<{
         referrerPolicy="no-referrer"
         draggable={false}
         onError={() => setFailedUrl(avatarUrl ?? null)}
-        className="w-full h-full object-cover"
+        className="w-full h-full object-cover object-center rounded-full block"
       />
     );
   }
@@ -804,7 +823,7 @@ const GuestHeadAvatarBadge: React.FC<{
 
   return (
     <div
-      className="absolute top-[14px] left-1/2 -translate-x-1/2 w-[52px] h-[52px] rounded-full overflow-hidden z-20 flex items-center justify-center shadow-[0_2px_0_rgba(59,40,32,0.32)]"
+      className="absolute top-[14px] left-1/2 -translate-x-1/2 w-[52px] h-[52px] aspect-square shrink-0 rounded-full overflow-hidden z-20 flex items-center justify-center shadow-[0_2px_0_rgba(59,40,32,0.32)]"
       style={{
         border: `2.6px solid ${ringBorderColor}`,
         backgroundColor: avatarUrl ? '#FFFDF9' : bgColor,
@@ -823,6 +842,7 @@ interface GuestCharacterViewProps {
   styleIdx: number;
   isVip: boolean;
   isSignature: boolean;
+  isHeadOfQueue?: boolean;
   cupCount?: number;
   isHappy?: boolean;
   isReaching?: boolean;
@@ -835,7 +855,7 @@ interface GuestCharacterViewProps {
   keepBubbleVisible?: boolean;
 }
 
-const GuestCharacterView: React.FC<GuestCharacterViewProps> = ({
+const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
   nickname,
   avatarUrl,
   shirtColor,
@@ -843,6 +863,7 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = ({
   styleIdx,
   isVip,
   isSignature,
+  isHeadOfQueue = false,
   cupCount = 1,
   isHappy = false,
   isReaching = false,
@@ -872,6 +893,15 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = ({
         className={`relative flex flex-col items-center ${bobClass}`}
         style={bobDelaySec > 0 ? { animationDelay: `${bobDelaySec}s` } : undefined}
       >
+        {isHeadOfQueue && (
+          <span
+            className={`absolute -top-[6px] left-[8px] px-1.5 py-[1px] rounded-full border-[1.8px] border-[#3B2820] text-[9px] font-black text-[#2B1B15] leading-none z-30 shadow-[0_1.5px_0_#3B2820] ${
+              isVip ? 'bg-[#FFF1C2]' : 'bg-[#FDE8EE]'
+            }`}
+          >
+            #1
+          </span>
+        )}
         {isVip && (
           <span className="absolute -top-[6px] right-[12px] w-5 h-5 rounded-full bg-[#F7C95B] border-[2px] border-[#3B2820] flex items-center justify-center z-30 shadow-[0_1.5px_0_#3B2820]">
             <Crown className="w-3 h-3 text-[#3B2820]" strokeWidth={2.8} />
@@ -886,6 +916,7 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = ({
           isHappy={isHappy}
           isReaching={isReaching}
           holdingCupColor={holdingCupColor}
+          hasMultiCupTray={cupCount > 1}
         />
         <GuestHeadAvatarBadge
           nickname={nickname}
@@ -911,7 +942,7 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = ({
       </div>
     </>
   );
-};
+});
 
 interface GroupedWaitingOrder {
   representativeOrder: DrinkOrder;
@@ -966,31 +997,34 @@ function resolveGuestRingColor(isSignature: boolean, isVip: boolean): string {
 
 export const WaitingGuestsStrip: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
-  const activeSlotDrink = useDrinkBarStore((s) => s.activeSlots[0]);
+  const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
+  const activeOrderId = useDrinkBarStore((s) => s.activeDrink?.orderId ?? null);
+  const activeUserId = useDrinkBarStore((s) => s.activeDrink?.user.id ?? '');
+  const activeNickname = useDrinkBarStore((s) => s.activeDrink?.user.nickname ?? '');
+  const activeAvatarUrl = useDrinkBarStore((s) => s.activeDrink?.user.avatarUrl);
+  const activeIsVip = useDrinkBarStore((s) => Boolean(s.activeDrink?.isVip));
+  const activeIsSignature = useDrinkBarStore((s) => Boolean(s.activeDrink?.isSignature));
   const vipQueue = useDrinkBarStore((s) => s.vipQueue);
   const normalQueue = useDrinkBarStore((s) => s.normalQueue);
+  const guestLaneByUserKey = useDrinkBarStore((s) => s.guestLaneByUserKey);
   const guestLaneByOrderId = useDrinkBarStore((s) => s.guestLaneByOrderId);
   const celebratingByOrderId = useDrinkBarStore((s) => s.celebratingByOrderId);
   const departingGuests = useDrinkBarStore((s) => s.departingGuests);
 
-  const activeBrewingDrink =
-    activeSlotDrink &&
-    activeSlotDrink.phase === 'BREWING' &&
-    !departingGuests.some((dep) => dep.order.orderId === activeSlotDrink.orderId)
-      ? activeSlotDrink
-      : null;
-
-  const activeBrewingUserKey = activeBrewingDrink
-    ? normalizeUserId(activeBrewingDrink.user)
+  // Keep customer standing continuously at center counter during brewing AND intermediate showcase cups of a multi-cup order
+  const hasActiveCounterCustomer =
+    activeOrderId !== null &&
+    !departingGuests.some((dep) => dep.order.orderId === activeOrderId);
+  const activeCounterUserKey = hasActiveCounterCustomer
+    ? normalizeUserId({ id: activeUserId, nickname: activeNickname })
     : null;
+
   const counterUserKeys = new Set<string>();
-  if (activeBrewingUserKey) {
-    counterUserKeys.add(activeBrewingUserKey);
+  if (activeCounterUserKey) {
+    counterUserKeys.add(activeCounterUserKey);
   }
   for (const dep of departingGuests) {
-    if (dep.isCenterPickup) {
-      counterUserKeys.add(normalizeUserId(dep.order.user));
-    }
+    counterUserKeys.add(normalizeUserId(dep.order.user));
   }
   const allCombinedQueue = [...vipQueue, ...normalQueue];
   const groupedWaiting = groupWaitingOrdersByUser(
@@ -1001,7 +1035,7 @@ export const WaitingGuestsStrip: React.FC = () => {
   const visibleWaiting = groupedWaiting.slice(0, GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
   const overflowWaiting = groupedWaiting.slice(GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
 
-  if (!activeBrewingDrink && visibleWaiting.length === 0 && departingGuests.length === 0) {
+  if (!hasActiveCounterCustomer && visibleWaiting.length === 0 && departingGuests.length === 0) {
     const msg = getMessages(language);
     return (
       <section
@@ -1014,12 +1048,26 @@ export const WaitingGuestsStrip: React.FC = () => {
         }}
         aria-label="Empty lobby order guide"
       >
-        <div className="w-full rounded-full bg-[#FFFDF9]/96 border-[2.2px] border-[#3B2820] px-5 py-2 shadow-[0_2.5px_0_#3B2820] flex items-center justify-center gap-2">
-          <Sparkles className="w-3.5 h-3.5 text-[#F48BA3] shrink-0" strokeWidth={2.5} />
-          <span className="text-[12.5px] font-black text-[#3B2820] tracking-tight uppercase select-none">
-            {msg.lobbyIdleOneLine}
+        <div
+          className={`w-full rounded-full border-[2.2px] border-[#3B2820] px-5 py-2 shadow-[0_2.5px_0_#3B2820] flex items-center justify-center gap-2 ${
+            ordersPaused ? 'bg-[#FDE2E6]/96' : 'bg-[#FFFDF9]/96'
+          }`}
+        >
+          <Sparkles
+            className={`w-3.5 h-3.5 shrink-0 ${ordersPaused ? 'text-[#C23B5A]' : 'text-[#F48BA3]'}`}
+            strokeWidth={2.5}
+          />
+          <span
+            className={`text-[12.5px] font-black tracking-tight uppercase select-none ${
+              ordersPaused ? 'text-[#9F1239]' : 'text-[#3B2820]'
+            }`}
+          >
+            {ordersPaused ? msg.ordersPausedLobbyOneLine : msg.lobbyIdleOneLine}
           </span>
-          <Sparkles className="w-3.5 h-3.5 text-[#F7C95B] shrink-0" strokeWidth={2.5} />
+          <Sparkles
+            className={`w-3.5 h-3.5 shrink-0 ${ordersPaused ? 'text-[#C23B5A]' : 'text-[#F7C95B]'}`}
+            strokeWidth={2.5}
+          />
         </div>
       </section>
     );
@@ -1030,7 +1078,7 @@ export const WaitingGuestsStrip: React.FC = () => {
     visibleWaiting.map((group, idx) => {
       const order = group.representativeOrder;
       const fallbackLane: GuestLaneIndex = laneRowCounts[0] <= laneRowCounts[1] ? 0 : 1;
-      const assigned = guestLaneByOrderId[order.orderId];
+      const assigned = guestLaneByUserKey[group.userKey] ?? guestLaneByOrderId[order.orderId];
       const lane: GuestLaneIndex =
         assigned !== undefined && laneRowCounts[assigned] < MAX_PER_LANE
           ? assigned
@@ -1043,6 +1091,7 @@ export const WaitingGuestsStrip: React.FC = () => {
 
       return {
         id: order.orderId,
+        userKey: group.userKey,
         nickname: order.user.nickname,
         avatarUrl: order.user.avatarUrl,
         shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
@@ -1061,26 +1110,27 @@ export const WaitingGuestsStrip: React.FC = () => {
       };
     });
 
-  const activeBrewingGuest = activeBrewingDrink
-    ? (() => {
-        const userKey = activeBrewingUserKey ?? normalizeUserId(activeBrewingDrink.user);
-        const queuedForActiveUser = allCombinedQueue.filter(
-          (o) => normalizeUserId(o.user) === userKey
-        ).length;
-        const styleIdx = hashOrderStyle(userKey);
-        return {
-          id: activeBrewingDrink.orderId,
-          nickname: activeBrewingDrink.user.nickname,
-          avatarUrl: activeBrewingDrink.user.avatarUrl,
-          shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
-          bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
-          isVip: activeBrewingDrink.isVip,
-          isSignature: activeBrewingDrink.isSignature,
-          cupCount: 1 + queuedForActiveUser,
-          styleIdx,
-        };
-      })()
-    : null;
+  const activeBrewingGuest =
+    hasActiveCounterCustomer && activeOrderId && activeCounterUserKey
+      ? (() => {
+          const queuedForActiveUser = allCombinedQueue.filter(
+            (o) => normalizeUserId(o.user) === activeCounterUserKey
+          ).length;
+          const styleIdx = hashOrderStyle(activeCounterUserKey);
+          return {
+            id: activeOrderId,
+            userKey: activeCounterUserKey,
+            nickname: activeNickname,
+            avatarUrl: activeAvatarUrl,
+            shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
+            bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
+            isVip: activeIsVip,
+            isSignature: activeIsSignature,
+            cupCount: 1 + queuedForActiveUser,
+            styleIdx,
+          };
+        })()
+      : null;
 
   return (
     <section
@@ -1090,7 +1140,7 @@ export const WaitingGuestsStrip: React.FC = () => {
       {/* Customer currently being served at center counter: stands right in front of barista on floor mat */}
       {activeBrewingGuest && (
         <div
-          key={`brewing_${activeBrewingGuest.id}`}
+          key={`counter_${activeBrewingGuest.userKey}`}
           className="absolute w-[136px] transition-[left,top] duration-700 ease-out"
           style={{
             left: `${CENTER_PICKUP_COORD.left - 68}px`,
@@ -1121,15 +1171,15 @@ export const WaitingGuestsStrip: React.FC = () => {
         </div>
       )}
 
-      {/* Active queued customers: smoothly walk from outer crowd into counter order zone */}
+      {/* Active queued customers: step orderly forward along their assigned lane without crossing Left <-> Right */}
       {guests.map((guest, idx) => {
-        const coord = computeGuestFloorCoord(idx, guest.id);
+        const coord = computeLaneFloorCoord(guest.lane, guest.row);
         const bobClass =
           guest.isHeadOfQueue || guest.isHappy ? 'animate-guest-eager' : 'animate-guest-bob';
 
         return (
           <div
-            key={guest.id}
+            key={`guest_${guest.userKey}`}
             className="absolute w-[136px] transition-[left,top] duration-700 ease-out"
             style={{
               left: `${coord.left - 68}px`,
@@ -1153,6 +1203,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                   styleIdx={guest.styleIdx}
                   isVip={guest.isVip}
                   isSignature={guest.isSignature}
+                  isHeadOfQueue={guest.isHeadOfQueue}
                   cupCount={guest.cupCount}
                   isHappy={guest.isHappy}
                   holdingCupColor={guest.holdingCupColor}
@@ -1173,7 +1224,7 @@ export const WaitingGuestsStrip: React.FC = () => {
       {departingGuests.map((dep) => {
         const coord = dep.isCenterPickup
           ? CENTER_PICKUP_COORD
-          : computeGuestFloorCoord(dep.slotIndex, dep.order.orderId);
+          : computeLaneFloorCoord(dep.lane, dep.row);
         const depUserKey = normalizeUserId(dep.order.user);
         const styleIdx = hashOrderStyle(depUserKey);
         const depQueuedRemaining = dep.isCenterPickup
@@ -1209,7 +1260,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                 styleIdx={styleIdx}
                 isVip={dep.order.isVip}
                 isSignature={dep.order.isSignature}
-                cupCount={1 + depQueuedRemaining}
+                cupCount={dep.deliveredCupsCount ?? (1 + depQueuedRemaining)}
                 isHappy={!isReaching}
                 isReaching={isReaching}
                 holdingCupColor={isReaching ? undefined : dep.recipeColor}
@@ -1243,7 +1294,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                 className="relative flex flex-col items-center"
               >
                 <div
-                  className={`${avatarSizeClass} rounded-full overflow-hidden shadow-[0_1.5px_0_rgba(59,40,32,0.3)] flex items-center justify-center`}
+                  className={`${avatarSizeClass} aspect-square shrink-0 rounded-full overflow-hidden shadow-[0_1.5px_0_rgba(59,40,32,0.3)] flex items-center justify-center`}
                   style={{
                     border: `2px solid ${ringColor}`,
                     backgroundColor: bgColor,

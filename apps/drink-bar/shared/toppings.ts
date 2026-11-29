@@ -1,5 +1,12 @@
 import { GIFT_TIER_THRESHOLDS } from './config';
-import type { GiftTier, Language, RecipeId, ToppingId } from './types';
+import { RECIPE_MAP } from './recipes';
+import type {
+  GiftTier,
+  Language,
+  RecipeId,
+  RecipePipelineType,
+  ToppingId,
+} from './types';
 
 export interface ToppingSpec {
   id: ToppingId;
@@ -86,6 +93,9 @@ export const CITRUS_SIGNATURE_TOPPINGS: readonly ToppingId[] = [
 ];
 
 export function resolveGiftTier(coins: number): GiftTier {
+  if (coins >= GIFT_TIER_THRESHOLDS.SUPER_MIN) {
+    return 'SUPER';
+  }
   if (coins >= GIFT_TIER_THRESHOLDS.LARGE_MIN) {
     return 'LARGE';
   }
@@ -111,15 +121,14 @@ export function mergeUniqueToppings(
   return Array.from(seen);
 }
 
-const RECIPE_TOPPING_POOL_MAP: Partial<Record<RecipeId, readonly ToppingId[]>> = {
+const PIPELINE_TOPPING_POOL_MAP: Record<RecipePipelineType, readonly ToppingId[]> = {
   matcha: MATCHA_TOPPING_ROTATION,
-  thai_tea: BASIC_TOPPING_ROTATION,
-  peach_tea: CITRUS_TOPPING_ROTATION,
-  lime_tea: CITRUS_TOPPING_ROTATION,
-  coffee_milk: MATCHA_TOPPING_ROTATION,
+  milktea_boba: BASIC_TOPPING_ROTATION,
+  fruit_tea: CITRUS_TOPPING_ROTATION,
+  coffee: MATCHA_TOPPING_ROTATION,
   cacao: MATCHA_TOPPING_ROTATION,
-  berry_soda: CITRUS_TOPPING_ROTATION,
-  blue_citrus: CITRUS_TOPPING_ROTATION,
+  soda: CITRUS_TOPPING_ROTATION,
+  juice_smoothie: CITRUS_TOPPING_ROTATION,
 };
 
 export function pickNextMissingTopping(
@@ -127,7 +136,8 @@ export function pickNextMissingTopping(
   pool: readonly ToppingId[] = BASIC_TOPPING_ROTATION,
   recipeId?: RecipeId
 ): ToppingId {
-  const activePool = (recipeId && RECIPE_TOPPING_POOL_MAP[recipeId]) || pool;
+  const pipeline = recipeId ? RECIPE_MAP[recipeId]?.recipeType : undefined;
+  const activePool = (pipeline && PIPELINE_TOPPING_POOL_MAP[pipeline]) || pool;
   for (const candidate of activePool) {
     if (!current.includes(candidate)) {
       return candidate;

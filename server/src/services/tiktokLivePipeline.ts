@@ -351,7 +351,10 @@ export class TikTokLivePipeline {
     const now = this.now();
     const { viewerKey, displayName, speechName } = this.resolveViewerIdentity(input, VIEWER_FALLBACK_NAME.GIFT);
     const giftName = input.giftName || 'Quà TikTok';
-    const unitCoins = Math.max(1, input.diamondCount ?? TIKTOK_PIPELINE_CONSTANTS.DEFAULT_UNIT_COINS);
+    const isRose =
+      String(input.giftId) === '5655' ||
+      /rose|hoa\s*h[ồo]ng/i.test(giftName);
+    const unitCoins = Math.max(1, input.diamondCount ?? (isRose ? 1 : TIKTOK_PIPELINE_CONSTANTS.DEFAULT_UNIT_COINS));
     const isStreakGift = input.giftType === TIKTOK_PIPELINE_CONSTANTS.STREAK_GIFT_TYPE;
     const rawRepeatCount = Math.max(1, input.repeatCount ?? 1);
 

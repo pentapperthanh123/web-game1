@@ -9,6 +9,7 @@ import {
 } from '@shared/config';
 import { MENU_RECIPE_LIST, RECIPE_MAP } from '@shared/recipes';
 import { isRecipeAvailable } from '@shared/inventory';
+import { shouldAcceptExternalSnapshot } from '@shared/queue';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import type {
@@ -53,6 +54,12 @@ function randomGuestProfile(): ViewerProfile {
   };
 }
 
+function computeAdminSnapshotKey(s: DrinkBarLiveState): string {
+  const act = s.activeDrink;
+  const pct = act ? Math.floor(act.progress / 3) : -1;
+  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pct}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.finishedShelf.length}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${s.config.unlimitedInventory}|${s.config.maxOrdersPerUser}`;
+}
+
 class DrinkBarAdminBridge {
   private socket: Socket | null = null;
   private eventSource: EventSource | null = null;
@@ -61,6 +68,8 @@ class DrinkBarAdminBridge {
   private readonly snapshotListeners = new Set<SnapshotListener>();
   private readonly statusListeners = new Set<StatusListener>();
   private latestSnapshot: DrinkBarLiveState | null = null;
+  private latestSnapshotKey = '';
+  private localOrdersPaused: { value: boolean; updatedAt: number } | null = null;
   private lastStatus: TikTokStatusPayload = {
     status: 'DISCONNECTED',
     username: '',
@@ -68,6 +77,13 @@ class DrinkBarAdminBridge {
 
   public getLatestSnapshot(): DrinkBarLiveState | null {
     return this.latestSnapshot;
+  }
+
+  public isOrdersPaused(): boolean {
+    if (this.localOrdersPaused) {
+      return this.localOrdersPaused.value;
+    }
+    return Boolean(this.latestSnapshot?.config.ordersPaused);
   }
 
   public start(): void {
@@ -209,19 +225,36 @@ class DrinkBarAdminBridge {
   }
 
   private acceptIncomingSnapshot(incoming: DrinkBarLiveState): void {
-    const curr = this.latestSnapshot;
-    if (curr) {
-      const currEpoch = curr.resetEpoch ?? 0;
-      const incomingEpoch = incoming.resetEpoch ?? 0;
-      if (incomingEpoch < currEpoch) {
-        return;
-      }
-      if (incomingEpoch === currEpoch && incoming.todayDoneCount < curr.todayDoneCount) {
-        return;
-      }
+    if (!shouldAcceptExternalSnapshot(this.latestSnapshot, incoming)) {
+      return;
     }
-    this.latestSnapshot = incoming;
-    this.snapshotListeners.forEach((cb) => cb(incoming));
+    const incomingPausedTs = incoming.config.ordersPausedUpdatedAt ?? 0;
+    let resolvedIncoming = incoming;
+    if (this.localOrdersPaused && incomingPausedTs < this.localOrdersPaused.updatedAt) {
+      resolvedIncoming = {
+        ...incoming,
+        config: {
+          ...incoming.config,
+          ordersPaused: this.localOrdersPaused.value,
+          ordersPausedUpdatedAt: this.localOrdersPaused.updatedAt,
+        },
+      };
+    } else if (
+      incomingPausedTs > (this.localOrdersPaused?.updatedAt ?? 0) ||
+      (!this.localOrdersPaused && incoming.config.ordersPaused)
+    ) {
+      this.localOrdersPaused = {
+        value: Boolean(incoming.config.ordersPaused),
+        updatedAt: incomingPausedTs,
+      };
+    }
+    const nextKey = computeAdminSnapshotKey(resolvedIncoming);
+    this.latestSnapshot = resolvedIncoming;
+    if (nextKey === this.latestSnapshotKey) {
+      return;
+    }
+    this.latestSnapshotKey = nextKey;
+    this.snapshotListeners.forEach((cb) => cb(resolvedIncoming));
   }
 
   public subscribeSnapshot(listener: SnapshotListener): () => void {
@@ -308,6 +341,23 @@ class DrinkBarAdminBridge {
   ): void {
     if (this.previewIframe) {
       void sharedSoundEngine.unlock(false);
+    }
+    if (action === 'SET_ORDERS_PAUSED' && typeof payload?.ordersPaused === 'boolean') {
+      const updatedAt = payload.ordersPausedUpdatedAt ?? Date.now();
+      this.localOrdersPaused = {
+        value: payload.ordersPaused,
+        updatedAt,
+      };
+      if (this.latestSnapshot) {
+        this.latestSnapshot = {
+          ...this.latestSnapshot,
+          config: {
+            ...this.latestSnapshot.config,
+            ordersPaused: payload.ordersPaused,
+            ordersPausedUpdatedAt: updatedAt,
+          },
+        };
+      }
     }
     if (payload) {
       this.syncLocalAudioConfig(payload);
@@ -411,16 +461,7 @@ export function getClientStageUrl(isMirror = false): string {
   return isMirror ? `${base}?mirror=1` : base;
 }
 
-const MENU_KEYWORDS: readonly string[] = [
-  'matcha',
-  'trà sữa',
-  'tradao',
-  'trachanh',
-  'cafe',
-  'cacao',
-  'soda',
-  'nuocep',
-];
+const MENU_KEYWORDS: readonly string[] = MENU_RECIPE_LIST.map((recipe) => recipe.botKeyword);
 
 let botGuestCursor = 0;
 let menuRotateCursor = 0;
@@ -465,6 +506,9 @@ export function triggerSpecificOrderSimulation(
   iceLevel: IceLevel = 'NORMAL',
   source: 'SIMULATOR' | 'AUTOBOT' = 'SIMULATOR'
 ): void {
+  if (drinkBarAdminBridge.isOrdersPaused()) {
+    return;
+  }
   const user = source === 'AUTOBOT' ? nextBotGuestProfile() : randomGuestProfile();
   const baseKw = RECIPE_MAP[recipeId].botKeyword;
   const text = `${baseKw}${ICE_CHAT_MODIFIER_MAP[iceLevel]}`;
@@ -503,6 +547,9 @@ export function triggerCustomChatSimulation(
 }
 
 export function triggerOrderSimulation(source: 'SIMULATOR' | 'AUTOBOT' = 'SIMULATOR'): void {
+  if (drinkBarAdminBridge.isOrdersPaused()) {
+    return;
+  }
   const user = source === 'AUTOBOT' ? nextBotGuestProfile() : randomGuestProfile();
   const keyword = pickAvailableMenuKeyword();
   drinkBarAdminBridge.emitLiveEvent({
@@ -518,6 +565,9 @@ export function triggerOrderSimulation(source: 'SIMULATOR' | 'AUTOBOT' = 'SIMULA
 export function triggerFlavorChatSimulation(
   source: 'SIMULATOR' | 'AUTOBOT' = 'AUTOBOT'
 ): void {
+  if (drinkBarAdminBridge.isOrdersPaused()) {
+    return;
+  }
   const user = nextBotGuestProfile();
   const keyword = pickAvailableMenuKeyword();
   const modifiers = ['', '', ' it duong', ' nhieu da'];
@@ -604,13 +654,13 @@ export function triggerGiftSmallSimulation(
   preferredName?: string
 ): void {
   const user = pickGiftDonorProfile(source, preferredName);
-  const coins = 1 + Math.floor(Math.random() * 4);
+  const coins = 1;
   drinkBarAdminBridge.emitLiveEvent({
     type: 'GIFT',
     source,
     timestamp: Date.now(),
     user,
-    giftName: 'Rose',
+    giftName: 'Rose (Hoa Hồng)',
     coinValue: coins,
     repeatCount: 1,
   });
@@ -621,13 +671,13 @@ export function triggerGiftMediumSimulation(
   preferredName?: string
 ): void {
   const user = pickGiftDonorProfile(source, preferredName);
-  const coins = 5 + Math.floor(Math.random() * 5);
+  const coins = 5;
   drinkBarAdminBridge.emitLiveEvent({
     type: 'GIFT',
     source,
     timestamp: Date.now(),
     user,
-    giftName: 'Glow Cup Gift',
+    giftName: 'Glow Cup Gift (5 Coins)',
     coinValue: coins,
     repeatCount: 1,
   });
@@ -638,13 +688,30 @@ export function triggerGiftLargeSimulation(
   preferredName?: string
 ): void {
   const user = pickGiftDonorProfile(source, preferredName);
-  const coins = 10 + Math.floor(Math.random() * 25);
+  const coins = 10;
   drinkBarAdminBridge.emitLiveEvent({
     type: 'GIFT',
     source,
     timestamp: Date.now(),
     user,
-    giftName: 'Signature Crown',
+    giftName: 'Signature Crown (10 Coins)',
+    coinValue: coins,
+    repeatCount: 1,
+  });
+}
+
+export function triggerGiftSuperSimulation(
+  source: 'SIMULATOR' | 'AUTOBOT' = 'SIMULATOR',
+  preferredName?: string
+): void {
+  const user = pickGiftDonorProfile(source, preferredName);
+  const coins = 20;
+  drinkBarAdminBridge.emitLiveEvent({
+    type: 'GIFT',
+    source,
+    timestamp: Date.now(),
+    user,
+    giftName: 'Super Idol Star (20 Coins)',
     coinValue: coins,
     repeatCount: 1,
   });

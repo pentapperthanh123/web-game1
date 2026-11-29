@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BatteryLow,
   CheckCircle2,
+  Crown,
   Droplets,
   Globe,
   Layers,
@@ -17,6 +19,7 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { GAMEPLAY_LIMITS, MAX_ORDERS_PER_USER_OPTIONS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
@@ -52,6 +55,7 @@ interface LiveControlsPanelProps {
   onChangeMasterVolume: (volume: number) => void;
   onToggleMicMode: () => void;
   onToggleSafeZone: () => void;
+  onToggleVipLeaderboard: () => void;
 }
 
 function resolveAutoRestockBtnClass(isUnlimited: boolean, isAutoRestock: boolean): string {
@@ -81,6 +85,7 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
   onChangeMasterVolume,
   onToggleMicMode,
   onToggleSafeZone,
+  onToggleVipLeaderboard,
 }) => {
   const [isAudioUnlocked, setIsAudioUnlocked] = useState<boolean>(() =>
     sharedSoundEngine.isUnlocked()
@@ -263,6 +268,24 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
             <Moon className="w-3.5 h-3.5 shrink-0 text-[#235463]" />
             <span>{msg.btnTestSleep}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => drinkBarAdminBridge.emitAdminAction('TRIGGER_RUSH_FATIGUE')}
+            className="bar-btn bg-[#FFE6D6] hover:bg-[#FFD6BD] px-2.5 py-2 text-[12px] font-black text-[#8A3A1B] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <BatteryLow className="w-3.5 h-3.5 shrink-0 text-[#8A3A1B]" />
+            <span>{msg.btnTestFatigue}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => drinkBarAdminBridge.emitAdminAction('TRIGGER_TURBO_BOOST')}
+            className="bar-btn bg-[#FFE799] hover:bg-[#FDE07B] px-2.5 py-2 text-[12px] font-black text-[#8A4B00] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Zap className="w-3.5 h-3.5 shrink-0 text-[#D97706] fill-[#F59E0B]" />
+            <span>{msg.btnTestTurbo}</span>
+          </button>
         </div>
       </div>
 
@@ -378,7 +401,7 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
         </div>
 
         {/* Recipe Stock Rows */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[240px] overflow-y-auto pr-0.5">
           {MENU_RECIPE_LIST.map((recipe) => {
             const slot = inventory?.[recipe.id];
             const currentMl = slot?.currentMl ?? config.defaultCapacityMl;
@@ -470,7 +493,7 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
           className="w-full accent-[#245B3A] cursor-pointer"
         />
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
           <button
             type="button"
             onClick={onToggleSfx}
@@ -560,6 +583,21 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
           >
             <Layers className="w-4 h-4" />
             <span className="truncate max-w-full">Safe-Zone</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleVipLeaderboard}
+            title={msg.vipBoardHint}
+            aria-pressed={config.showVipLeaderboard}
+            className={`bar-btn px-1.5 py-2 text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              config.showVipLeaderboard
+                ? 'bg-[#FFF1C2] text-[#8A5200]'
+                : 'bg-[#F5E7D6] text-[#7A5F52]'
+            }`}
+          >
+            <Crown className="w-4 h-4" />
+            <span className="truncate max-w-full">{msg.vipBoardLabel}</span>
           </button>
         </div>
       </div>

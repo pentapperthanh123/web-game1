@@ -24,14 +24,14 @@ export default defineConfig(({ mode }) => {
       target: backendTarget,
       ws: true,
       changeOrigin: true,
-      proxyTimeout: 1500,
-      timeout: 1500,
+      proxyTimeout: 30000,
+      timeout: 30000,
     },
     '/api': {
       target: backendTarget,
       changeOrigin: true,
-      proxyTimeout: 1500,
-      timeout: 1500,
+      proxyTimeout: 30000,
+      timeout: 30000,
     },
   };
 

@@ -46,17 +46,78 @@ const ttsAudioCache = new Map<string, Buffer>();
 const inFlightTtsFetches = new Map<string, Promise<Buffer | null>>();
 const sseSyncClients = new Set<ServerResponse>();
 let latestSyncSnapshotPayload: string | null = null;
+let latestOrdersPausedState: { ordersPaused: boolean; updatedAt: number } | null = null;
+
+function applyHubPausePatchToSnapshot(
+  snapshotObj: Record<string, unknown>
+): boolean {
+  if (!latestOrdersPausedState) return false;
+  const cfg =
+    snapshotObj.config && typeof snapshotObj.config === 'object'
+      ? (snapshotObj.config as Record<string, unknown>)
+      : null;
+  if (!cfg) return false;
+  const incomingTs =
+    typeof cfg.ordersPausedUpdatedAt === 'number' ? cfg.ordersPausedUpdatedAt : 0;
+  if (incomingTs >= latestOrdersPausedState.updatedAt) {
+    return false;
+  }
+  cfg.ordersPaused = latestOrdersPausedState.ordersPaused;
+  cfg.ordersPausedUpdatedAt = latestOrdersPausedState.updatedAt;
+  return true;
+}
 
 function broadcastToSseClients(rawJson: string): void {
+  let outgoingJson = rawJson;
   try {
-    const parsed = JSON.parse(rawJson) as { type?: string };
-    if (parsed.type === 'STATE_SNAPSHOT') {
-      latestSyncSnapshotPayload = rawJson;
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    if (
+      parsed.type === 'ADMIN_ACTION' &&
+      parsed.action === 'SET_ORDERS_PAUSED' &&
+      parsed.payload &&
+      typeof parsed.payload === 'object'
+    ) {
+      const payload = parsed.payload as Record<string, unknown>;
+      if (typeof payload.ordersPaused === 'boolean') {
+        const updatedAt =
+          typeof payload.ordersPausedUpdatedAt === 'number'
+            ? payload.ordersPausedUpdatedAt
+            : Date.now();
+        if (!latestOrdersPausedState || updatedAt >= latestOrdersPausedState.updatedAt) {
+          latestOrdersPausedState = {
+            ordersPaused: payload.ordersPaused,
+            updatedAt,
+          };
+          if (latestSyncSnapshotPayload) {
+            try {
+              const cachedMsg = JSON.parse(latestSyncSnapshotPayload) as Record<string, unknown>;
+              if (
+                cachedMsg.snapshot &&
+                typeof cachedMsg.snapshot === 'object' &&
+                applyHubPausePatchToSnapshot(cachedMsg.snapshot as Record<string, unknown>)
+              ) {
+                latestSyncSnapshotPayload = JSON.stringify(cachedMsg);
+              }
+            } catch {
+              // Ignore cached snapshot patch errors
+            }
+          }
+        }
+      }
+    } else if (
+      parsed.type === 'STATE_SNAPSHOT' &&
+      parsed.snapshot &&
+      typeof parsed.snapshot === 'object'
+    ) {
+      if (applyHubPausePatchToSnapshot(parsed.snapshot as Record<string, unknown>)) {
+        outgoingJson = JSON.stringify(parsed);
+      }
+      latestSyncSnapshotPayload = outgoingJson;
     }
   } catch {
     // Ignore parse check error
   }
-  const frame = `data: ${rawJson}\n\n`;
+  const frame = `data: ${outgoingJson}\n\n`;
   for (const client of sseSyncClients) {
     try {
       client.write(frame);
@@ -111,6 +172,20 @@ export function drinkBarGoogleTtsPlugin(): DrinkBarViteTtsPlugin {
         res.write(': connected\n\n');
         if (latestSyncSnapshotPayload) {
           res.write(`data: ${latestSyncSnapshotPayload}\n\n`);
+        }
+        if (latestOrdersPausedState) {
+          res.write(
+            `data: ${JSON.stringify({
+              type: 'ADMIN_ACTION',
+              eventId: `hub_init_${latestOrdersPausedState.updatedAt}`,
+              action: 'SET_ORDERS_PAUSED',
+              payload: {
+                ordersPaused: latestOrdersPausedState.ordersPaused,
+                ordersPausedUpdatedAt: latestOrdersPausedState.updatedAt,
+              },
+              timestamp: Date.now(),
+            })}\n\n`
+          );
         }
         sseSyncClients.add(res);
         req.on('close', () => {

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Coffee, Crown, Eye, EyeOff, Sparkles, Users } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Coffee, Crown, Eye, EyeOff, PauseCircle, PlayCircle, Sparkles, Users } from 'lucide-react';
 import { DEFAULT_DRINK_BAR_CONFIG, DRINK_BAR_STORAGE_KEYS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { formatBrewStepBadge, getRecipeLabel } from '@shared/recipes';
@@ -70,6 +70,30 @@ export const App: React.FC = () => {
       drinkBarAdminBridge.stop();
     };
   }, []);
+
+  useEffect(() => {
+    const snapTs = liveSnapshot?.config.ordersPausedUpdatedAt ?? 0;
+    const localTs = config.ordersPausedUpdatedAt ?? 0;
+    if (!liveSnapshot || snapTs <= localTs) {
+      return;
+    }
+    setConfig((prev) => ({
+      ...prev,
+      ordersPaused: Boolean(liveSnapshot.config.ordersPaused),
+      ordersPausedUpdatedAt: snapTs,
+    }));
+  }, [liveSnapshot, config.ordersPausedUpdatedAt]);
+
+  // After an admin reload, adopt the overlay's current VIP board choice once instead of the default
+  const hasAdoptedVipBoardRef = useRef(false);
+  useEffect(() => {
+    if (!liveSnapshot || hasAdoptedVipBoardRef.current) {
+      return;
+    }
+    hasAdoptedVipBoardRef.current = true;
+    const showVipLeaderboard = liveSnapshot.config.showVipLeaderboard ?? true;
+    setConfig((prev) => ({ ...prev, showVipLeaderboard }));
+  }, [liveSnapshot]);
 
   useEffect(() => {
     sharedSoundEngine.setHostAudioSuspended(!isPreviewVisible);
@@ -149,6 +173,12 @@ export const App: React.FC = () => {
     drinkBarAdminBridge.emitAdminAction('SET_SAFE_ZONE', { showSafeZone: next });
   };
 
+  const handleToggleVipLeaderboard = () => {
+    const next = !config.showVipLeaderboard;
+    setConfig((prev) => ({ ...prev, showVipLeaderboard: next }));
+    drinkBarAdminBridge.emitAdminAction('SET_VIP_LEADERBOARD', { showVipLeaderboard: next });
+  };
+
   const handleChangeDefaultCapacity = (defaultCapacityMl: number) => {
     setConfig((prev) => ({ ...prev, defaultCapacityMl }));
     drinkBarAdminBridge.emitAdminAction('SET_DEFAULT_CAPACITY', { defaultCapacityMl });
@@ -164,6 +194,16 @@ export const App: React.FC = () => {
     const next = !config.unlimitedInventory;
     setConfig((prev) => ({ ...prev, unlimitedInventory: next }));
     drinkBarAdminBridge.emitAdminAction('SET_UNLIMITED_INVENTORY', { unlimitedInventory: next });
+  };
+
+  const handleToggleOrdersPaused = () => {
+    const next = !Boolean(config.ordersPaused);
+    const ordersPausedUpdatedAt = Date.now();
+    setConfig((prev) => ({ ...prev, ordersPaused: next, ordersPausedUpdatedAt }));
+    drinkBarAdminBridge.emitAdminAction('SET_ORDERS_PAUSED', {
+      ordersPaused: next,
+      ordersPausedUpdatedAt,
+    });
   };
 
   const msg = getMessages(config.language);
@@ -198,23 +238,43 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleTogglePreview}
-              aria-pressed={isPreviewVisible}
-              className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
-                isPreviewVisible
-                  ? 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235463]'
-                  : 'bg-[#FFF1C2] hover:bg-[#FCE397] text-[#3B2820]'
-              }`}
-            >
-              {isPreviewVisible ? (
-                <EyeOff className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Eye className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span>{isPreviewVisible ? msg.btnHidePreview : msg.btnShowPreview}</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleOrdersPaused}
+                aria-pressed={Boolean(config.ordersPaused)}
+                className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                  config.ordersPaused
+                    ? 'bg-[#CBEAD2] hover:bg-[#B6E0BF] text-[#245B3A]'
+                    : 'bg-[#FAD7DC] hover:bg-[#F5C0C8] text-[#8E2536]'
+                }`}
+              >
+                {config.ordersPaused ? (
+                  <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <PauseCircle className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{config.ordersPaused ? msg.btnResumeOrders : msg.btnPauseOrders}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleTogglePreview}
+                aria-pressed={isPreviewVisible}
+                className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                  isPreviewVisible
+                    ? 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235463]'
+                    : 'bg-[#FFF1C2] hover:bg-[#FCE397] text-[#3B2820]'
+                }`}
+              >
+                {isPreviewVisible ? (
+                  <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{isPreviewVisible ? msg.btnHidePreview : msg.btnShowPreview}</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -249,6 +309,7 @@ export const App: React.FC = () => {
             language={config.language}
             inventory={liveSnapshot?.inventory ?? null}
             unlimitedInventory={config.unlimitedInventory}
+            ordersPaused={Boolean(config.ordersPaused)}
             isBotEnabled={isBotEnabled}
             pace={botPace}
             onToggleBot={handleToggleBot}
@@ -272,6 +333,7 @@ export const App: React.FC = () => {
             onChangeMasterVolume={handleChangeMasterVolume}
             onToggleMicMode={handleToggleMicMode}
             onToggleSafeZone={handleToggleSafeZone}
+            onToggleVipLeaderboard={handleToggleVipLeaderboard}
           />
         </div>
       </div>

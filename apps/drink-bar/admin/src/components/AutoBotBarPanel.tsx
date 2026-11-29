@@ -11,14 +11,20 @@ import {
   Send,
   Sparkles,
   Square,
+  Star,
 } from 'lucide-react';
 import { DEMO_BOT_NAMES, GAMEPLAY_LIMITS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getMessages, getPaceLabel } from '@shared/i18n';
-import { MENU_RECIPE_LIST } from '@shared/recipes';
+import {
+  DRINK_CATEGORIES,
+  getRecipesByCategory,
+  MENU_RECIPE_LIST,
+} from '@shared/recipes';
 import type {
   AutoBotPace,
   DanceStyle,
+  DrinkCategoryId,
   DrinkInventoryMap,
   GiftTier,
   IceLevel,
@@ -29,6 +35,7 @@ import {
   triggerGiftLargeSimulation,
   triggerGiftMediumSimulation,
   triggerGiftSmallSimulation,
+  triggerGiftSuperSimulation,
   triggerOrderSimulation,
   triggerSpecificOrderSimulation,
   triggerTikTokDanceTest,
@@ -38,31 +45,34 @@ interface AutoBotBarPanelProps {
   language: Language;
   inventory: DrinkInventoryMap | null;
   unlimitedInventory?: boolean;
+  ordersPaused?: boolean;
   isBotEnabled: boolean;
   pace: AutoBotPace;
   onToggleBot: () => void;
   onChangePace: (pace: AutoBotPace) => void;
 }
 
+type CategoryFilter = 'all' | DrinkCategoryId;
+
 const PACE_OPTIONS: readonly AutoBotPace[] = ['SLOW', 'NORMAL', 'FAST'];
 const ICE_OPTIONS: readonly IceLevel[] = ['NORMAL', 'LESS', 'EXTRA', 'NONE'];
 
 const QUICK_CHAT_PRESETS: readonly string[] = [
   'matcha ít đá',
-  'trà đào ít đường',
-  'cà phê ít đá',
-  '1 cf',
-  'trà chanh nhiều đá',
-  'soda',
-  'nước cam ít đá',
-  'cho e order 1 matcha, 1 cà phê, 1 cf cà phê',
+  'bạc xỉu ít đá',
+  'thái xanh ít đường',
+  'st đường đen',
+  'soda chanh dây',
+  'st bơ',
+  'ép dưa hấu',
+  'cho e order 1 matcha, 1 cà phê, 1 st xoài',
 ];
 
 const DANCE_TIER_BUTTONS: readonly {
   tier: GiftTier;
   style: DanceStyle;
   bgClass: string;
-  labelKey: 'btnDanceSmall' | 'btnDanceMedium' | 'btnDanceLarge';
+  labelKey: 'btnDanceSmall' | 'btnDanceMedium' | 'btnDanceLarge' | 'btnDanceSuper';
 }[] = [
   {
     tier: 'SMALL',
@@ -82,21 +92,31 @@ const DANCE_TIER_BUTTONS: readonly {
     bgClass: 'bg-[#F0788C] hover:bg-[#E5667B] text-[#FFFDF9]',
     labelKey: 'btnDanceLarge',
   },
+  {
+    tier: 'SUPER',
+    style: 'super_spin',
+    bgClass: 'bg-[#AB47BC] hover:bg-[#9C27B0] text-[#FFFDF9]',
+    labelKey: 'btnDanceSuper',
+  },
 ];
 
 export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
   language,
   inventory,
   unlimitedInventory = true,
+  ordersPaused = false,
   isBotEnabled,
   pace,
   onToggleBot,
   onChangePace,
 }) => {
   const [selectedIce, setSelectedIce] = useState<IceLevel>('NORMAL');
+  const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('all');
   const [viewerName, setViewerName] = useState<string>('Minh Anh');
-  const [commentText, setCommentText] = useState<string>('tradao it da');
+  const [commentText, setCommentText] = useState<string>('st bơ ít đá');
   const msg = getMessages(language);
+  const filteredRecipes =
+    selectedCategory === 'all' ? MENU_RECIPE_LIST : getRecipesByCategory(selectedCategory);
 
   const handleRandomViewerName = () => {
     const picked = DEMO_BOT_NAMES[Math.floor(Math.random() * DEMO_BOT_NAMES.length)];
@@ -180,12 +200,19 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
         </div>
       </div>
 
-      {/* Clickable 5-Drink Order Menu + Ice Level Picker */}
-      <div className="space-y-1.5 p-2.5 rounded-[12px] bg-[#F9EFE2] border-2 border-[#3B2820]/15">
+      {/* Clickable 20-Drink Order Menu (4 Categories) + Ice Level Picker */}
+      <div className="space-y-2 p-2.5 rounded-[12px] bg-[#F9EFE2] border-2 border-[#3B2820]/15">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <p className="text-[11px] font-black uppercase tracking-wide text-[#3B2820]">
-            {msg.orderMenuLabel}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-[11px] font-black uppercase tracking-wide text-[#3B2820]">
+              {msg.orderMenuLabel}
+            </p>
+            {ordersPaused && (
+              <span className="px-2 py-0.5 rounded-full bg-[#FAD7DC] border border-[#3B2820] text-[10px] font-black text-[#8E2536]">
+                {msg.ordersPausedBadge}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-1">
             <span className="text-[10px] font-black text-[#7A5F52] mr-0.5">
               {msg.icePickerLabel}:
@@ -210,11 +237,46 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-          {MENU_RECIPE_LIST.map((recipe) => {
+        {/* Category Filter Tabs */}
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('all')}
+            className={`px-2.5 py-1 rounded-full text-[10.5px] font-black border-[1.6px] cursor-pointer transition-colors ${
+              selectedCategory === 'all'
+                ? 'bg-[#F7C95B] border-[#3B2820] text-[#3B2820]'
+                : 'bg-[#FFFDF9] border-[#3B2820]/30 text-[#7A5F52] hover:text-[#3B2820]'
+            }`}
+          >
+            {msg.categoryAllLabel} ({MENU_RECIPE_LIST.length})
+          </button>
+          {DRINK_CATEGORIES.map((category) => {
+            const isSelected = selectedCategory === category.id;
+            const tabLabel = language === 'EN' ? category.tabLabelEn : category.tabLabelVi;
+            return (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => setSelectedCategory(category.id)}
+                className={`px-2.5 py-1 rounded-full text-[10.5px] font-black border-[1.6px] inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  isSelected
+                    ? 'bg-[#F8C8DC] border-[#3B2820] text-[#3B2820]'
+                    : 'bg-[#FFFDF9] border-[#3B2820]/30 text-[#7A5F52] hover:text-[#3B2820]'
+                }`}
+              >
+                <span aria-hidden="true">{category.icon}</span>
+                <span>{tabLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 max-h-[250px] overflow-y-auto pr-0.5">
+          {filteredRecipes.map((recipe) => {
             const slot = inventory?.[recipe.id];
             const currentMl = slot?.currentMl ?? GAMEPLAY_LIMITS.DEFAULT_CAPACITY_ML;
             const isSoldOut = !unlimitedInventory && currentMl < GAMEPLAY_LIMITS.COST_PER_DRINK_ML;
+            const isDisabled = isSoldOut || ordersPaused;
             const label = language === 'EN' ? recipe.shortNameEn : recipe.nameVi;
             let stockCaption = `${currentMl}ml`;
             if (unlimitedInventory) {
@@ -227,18 +289,18 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
               <button
                 key={recipe.id}
                 type="button"
-                disabled={isSoldOut}
+                disabled={isDisabled}
                 onClick={() =>
                   triggerSpecificOrderSimulation(recipe.id, selectedIce, 'SIMULATOR')
                 }
-                className={`bar-btn px-1.5 py-1.5 text-[11px] font-black flex flex-col items-center justify-center gap-1 transition-transform ${
-                  isSoldOut
+                className={`bar-btn px-1.5 py-1.5 text-[10.5px] font-black flex flex-col items-center justify-center gap-1 transition-transform ${
+                  isDisabled
                     ? 'bg-[#EFE0CC] text-[#9A7F70] opacity-60 cursor-not-allowed'
                     : 'bg-[#FFFDF9] hover:bg-[#FFF5E6] text-[#3B2820] cursor-pointer active:scale-95'
                 }`}
               >
                 <div className="w-[46px] h-[54px] rounded-[9px] bg-[#FBE7EE] border-[1.5px] border-[#3B2820]/20 overflow-hidden flex items-center justify-center shrink-0 shadow-inner">
-                  <DrinkProductThumb recipeId={recipe.id} alt={label} />
+                  <DrinkProductThumb recipeId={recipe.id} alt={label} tight />
                 </div>
                 <span className="truncate max-w-full leading-tight">{label}</span>
                 <span className="text-[9.5px] font-extrabold text-[#7A5F52] leading-none">
@@ -247,16 +309,23 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
               </button>
             );
           })}
-
-          <button
-            type="button"
-            onClick={() => triggerOrderSimulation('SIMULATOR')}
-            className="col-span-2 sm:col-span-3 bar-btn bg-[#CBEAD2] hover:bg-[#B7E1C0] px-3 py-1.5 text-[11.5px] font-black text-[#245B3A] flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <PlusCircle className="w-4 h-4 shrink-0" />
-            <span className="truncate">{msg.btnAddOrder}</span>
-          </button>
         </div>
+
+        <button
+          type="button"
+          disabled={ordersPaused}
+          onClick={() => triggerOrderSimulation('SIMULATOR')}
+          className={`w-full bar-btn px-3 py-1.5 text-[11.5px] font-black flex items-center justify-center gap-1.5 ${
+            ordersPaused
+              ? 'bg-[#EFE0CC] text-[#9A7F70] opacity-60 cursor-not-allowed'
+              : 'bg-[#CBEAD2] hover:bg-[#B7E1C0] text-[#245B3A] cursor-pointer'
+          }`}
+        >
+          <PlusCircle className="w-4 h-4 shrink-0" />
+          <span className="truncate">
+            {ordersPaused ? msg.ordersPausedBadge : msg.btnAddOrder}
+          </span>
+        </button>
       </div>
 
       {/* Custom Viewer Comment Simulator (Test chat commands, modifiers & same-user multi-cup queueing) */}
@@ -319,7 +388,7 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
         <p className="text-[11px] font-black uppercase tracking-wide text-[#7A5F52]">
           {msg.donateDanceTitle}
         </p>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           <button
             type="button"
             onClick={() => triggerGiftSmallSimulation('SIMULATOR', viewerName)}
@@ -346,9 +415,18 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
             <Crown className="w-3.5 h-3.5 shrink-0 text-[#B57400]" />
             <span className="truncate">{msg.btnGift3}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => triggerGiftSuperSimulation('SIMULATOR', viewerName)}
+            className="bar-btn bg-[#F3D5FF] hover:bg-[#E9B9FC] px-2 py-1.5 text-[11.5px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Star className="w-3.5 h-3.5 shrink-0 text-[#8E24AA] fill-[#FFD54F]" />
+            <span className="truncate">{msg.btnGift4}</span>
+          </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {DANCE_TIER_BUTTONS.map((item) => (
             <button
               key={item.style}

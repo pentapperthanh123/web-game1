@@ -1,15 +1,21 @@
 import { DRINK_BAR_PALETTE, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
-import { getBrewStep, RECIPE_BREW_PHASES, RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
+import { getBrewStep, isHotDrinkOrder, RECIPE_BREW_PHASES, RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
 import type {
   ActiveDrink,
   BartenderMood,
   BartenderSpeech,
   DanceStyle,
+  FruitGarnishType,
   GiftTier,
+  RushBanterKind,
 } from '@shared/types';
 import {
   BOBA_SCOOP_END_PROGRESS,
   BOBA_SCOOP_START_PROGRESS,
+  BROWN_SUGAR_BOBA_END_PROGRESS,
+  BROWN_SUGAR_BOBA_START_PROGRESS,
+  BROWN_SUGAR_COAT_END_PROGRESS,
+  BROWN_SUGAR_COAT_START_PROGRESS,
   CAFE_CREAM_START_PROGRESS,
   CAFE_POUR_END_PROGRESS,
   clamp01,
@@ -22,6 +28,7 @@ import {
   CUP_TOP_HALF_W,
   CUP_TOP_Y,
   DISPENSE_END_PROGRESS,
+  drawChibiFruitPiece,
   drawGraduatedMeasuringCup,
   drawMatchaCanister,
   drawMatchaChawanWithFrother,
@@ -74,7 +81,7 @@ export function isMatchaGrabSubstep(drink: ActiveDrink | null): boolean {
   return Boolean(
     drink &&
       drink.phase === 'BREWING' &&
-      drink.recipeId === 'matcha' &&
+      RECIPE_MAP[drink.recipeId].recipeType === 'matcha' &&
       drink.progress >= MATCHA_MILK_PREP_END_PROGRESS &&
       drink.progress < MATCHA_GRAB_END_PROGRESS
   );
@@ -84,7 +91,7 @@ export function isMatchaScoopSubstep(drink: ActiveDrink | null): boolean {
   return Boolean(
     drink &&
       drink.phase === 'BREWING' &&
-      drink.recipeId === 'matcha' &&
+      RECIPE_MAP[drink.recipeId].recipeType === 'matcha' &&
       drink.progress >= MATCHA_GRAB_END_PROGRESS &&
       drink.progress < MATCHA_SCOOP_END_PROGRESS
   );
@@ -94,7 +101,7 @@ export function isMatchaReturnSubstep(drink: ActiveDrink | null): boolean {
   return Boolean(
     drink &&
       drink.phase === 'BREWING' &&
-      drink.recipeId === 'matcha' &&
+      RECIPE_MAP[drink.recipeId].recipeType === 'matcha' &&
       drink.progress >= MATCHA_SCOOP_END_PROGRESS &&
       drink.progress < MATCHA_SHELF_END_PROGRESS
   );
@@ -104,37 +111,115 @@ export function isMatchaShelfSubstep(drink: ActiveDrink | null): boolean {
   return Boolean(
     drink &&
       drink.phase === 'BREWING' &&
-      drink.recipeId === 'matcha' &&
+      RECIPE_MAP[drink.recipeId].recipeType === 'matcha' &&
+      drink.progress >= MATCHA_MILK_PREP_END_PROGRESS &&
+      drink.progress < MATCHA_SHELF_END_PROGRESS
+  );
+}
+
+export function isCacaoGrabSubstep(drink: ActiveDrink | null): boolean {
+  return Boolean(
+    drink &&
+      drink.phase === 'BREWING' &&
+      RECIPE_MAP[drink.recipeId].recipeType === 'cacao' &&
+      drink.progress >= MATCHA_MILK_PREP_END_PROGRESS &&
+      drink.progress < MATCHA_GRAB_END_PROGRESS
+  );
+}
+
+export function isCacaoScoopSubstep(drink: ActiveDrink | null): boolean {
+  return Boolean(
+    drink &&
+      drink.phase === 'BREWING' &&
+      RECIPE_MAP[drink.recipeId].recipeType === 'cacao' &&
+      drink.progress >= MATCHA_GRAB_END_PROGRESS &&
+      drink.progress < MATCHA_SCOOP_END_PROGRESS
+  );
+}
+
+export function isCacaoReturnSubstep(drink: ActiveDrink | null): boolean {
+  return Boolean(
+    drink &&
+      drink.phase === 'BREWING' &&
+      RECIPE_MAP[drink.recipeId].recipeType === 'cacao' &&
+      drink.progress >= MATCHA_SCOOP_END_PROGRESS &&
+      drink.progress < MATCHA_SHELF_END_PROGRESS
+  );
+}
+
+export function isCacaoShelfSubstep(drink: ActiveDrink | null): boolean {
+  return Boolean(
+    drink &&
+      drink.phase === 'BREWING' &&
+      RECIPE_MAP[drink.recipeId].recipeType === 'cacao' &&
       drink.progress >= MATCHA_MILK_PREP_END_PROGRESS &&
       drink.progress < MATCHA_SHELF_END_PROGRESS
   );
 }
 
 export function isSugarButtonSubstep(drink: ActiveDrink | null): boolean {
-  return Boolean(
-    drink &&
-      drink.phase === 'BREWING' &&
-      drink.recipeId !== 'matcha' &&
-      drink.progress >= SUGAR_PRESS_START_PROGRESS &&
-      drink.progress < DISPENSE_END_PROGRESS
+  if (!drink || drink.phase !== 'BREWING') return false;
+  const recipe = RECIPE_MAP[drink.recipeId];
+  const pipeline = recipe.recipeType;
+  return (
+    pipeline !== 'matcha' &&
+    pipeline !== 'cacao' &&
+    recipe.id !== 'coconut_coffee' &&
+    recipe.id !== 'strawberry_milk_tea' &&
+    !recipe.hasTigerStripe &&
+    drink.progress >= SUGAR_PRESS_START_PROGRESS &&
+    drink.progress < DISPENSE_END_PROGRESS
   );
 }
 
 export function isBobaScoopSubstep(drink: ActiveDrink | null): boolean {
+  if (!drink || drink.phase !== 'BREWING') return false;
+  const recipe = RECIPE_MAP[drink.recipeId];
+  if (!recipe.hasBoba) return false;
+  const startProgress = recipe.hasTigerStripe
+    ? BROWN_SUGAR_BOBA_START_PROGRESS
+    : BOBA_SCOOP_START_PROGRESS;
+  const endProgress = recipe.hasTigerStripe
+    ? BROWN_SUGAR_BOBA_END_PROGRESS
+    : BOBA_SCOOP_END_PROGRESS;
+  return drink.progress >= startProgress && drink.progress < endProgress;
+}
+
+export function isBrownSugarCoatSubstep(drink: ActiveDrink | null): boolean {
   return Boolean(
     drink &&
       drink.phase === 'BREWING' &&
-      drink.recipeId === 'thai_tea' &&
-      drink.progress >= BOBA_SCOOP_START_PROGRESS &&
-      drink.progress < BOBA_SCOOP_END_PROGRESS
+      RECIPE_MAP[drink.recipeId].hasTigerStripe &&
+      drink.progress >= BROWN_SUGAR_COAT_START_PROGRESS &&
+      drink.progress < BROWN_SUGAR_COAT_END_PROGRESS
   );
+}
+
+export function isFridgeGrabSubstep(drink: ActiveDrink | null): boolean {
+  if (!drink || drink.phase !== 'BREWING') return false;
+  const recipe = RECIPE_MAP[drink.recipeId];
+  if (
+    (recipe.recipeType === 'juice_smoothie' || recipe.id === 'coconut_coffee') &&
+    drink.progress >= CUP_PICKUP_END_PROGRESS &&
+    drink.progress < TEA_URN_DISPENSE_END_PROGRESS
+  ) {
+    return true;
+  }
+  if (
+    (recipe.id === 'strawberry_milk_tea' || recipe.id === 'lychee_tea') &&
+    drink.progress >= 78 &&
+    drink.progress < 81
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function isShakerLiftSubstep(drink: ActiveDrink | null): boolean {
   return Boolean(
     drink &&
       drink.phase === 'BREWING' &&
-      (drink.recipeId === 'thai_tea' || drink.recipeId === 'peach_tea') &&
+      RECIPE_MAP[drink.recipeId].usesShaker &&
       drink.progress >= 56 &&
       drink.progress < SHAKER_LIFT_END_PROGRESS
   );
@@ -142,23 +227,25 @@ export function isShakerLiftSubstep(drink: ActiveDrink | null): boolean {
 
 export function isShakerDetachedSubstep(drink: ActiveDrink | null): boolean {
   if (!drink || drink.phase !== 'BREWING') return false;
-  if (drink.recipeId === 'thai_tea') {
+  const recipe = RECIPE_MAP[drink.recipeId];
+  if (!recipe.usesShaker) return false;
+  if (recipe.id === 'coconut_coffee') {
+    return drink.progress >= 56 && drink.progress < 70;
+  }
+  if (recipe.recipeType === 'milktea_boba') {
     return drink.progress >= 56 && drink.progress < THAI_TEA_POUR_END_PROGRESS;
   }
-  if (drink.recipeId === 'peach_tea') {
-    return drink.progress >= 56 && drink.progress < 78;
-  }
-  return false;
+  return drink.progress >= 56 && drink.progress < 78;
 }
 
 /**
  * Returns the physical liquid fill level (0..1) inside the shaker resting on the shaker machine.
- * Fills for thai_tea and peach_tea during P2/P3 (0.94), detaches during P4, and stays EMPTY (0) once poured!
+ * Fills for shaker drinks during P2/P3 (0.94), detaches during P4, and stays EMPTY (0) once poured!
  */
 export function resolveShakerMachineFillRatio(drink: ActiveDrink | null): number {
   if (
     !drink ||
-    (drink.recipeId !== 'thai_tea' && drink.recipeId !== 'peach_tea') ||
+    !RECIPE_MAP[drink.recipeId].usesShaker ||
     drink.phase !== 'BREWING'
   ) {
     return 0;
@@ -182,13 +269,35 @@ export function isStrawInsertSubstep(drink: ActiveDrink | null): boolean {
   return Boolean(
     drink &&
       drink.phase === 'BREWING' &&
+      !isHotDrinkOrder(drink) &&
       drink.progress >= STRAW_INSERT_START_PROGRESS &&
       drink.progress < 100
   );
 }
 
 export function isHoldingOatsideSubstep(drink: ActiveDrink | null): boolean {
-  if (!drink || drink.phase !== 'BREWING' || drink.recipeId !== 'matcha') return false;
+  if (!drink || drink.phase !== 'BREWING') {
+    return false;
+  }
+  const recipe = RECIPE_MAP[drink.recipeId];
+  if (recipe.id === 'brown_sugar_milk') {
+    return drink.progress >= CUP_PICKUP_END_PROGRESS && drink.progress < DISPENSE_END_PROGRESS;
+  }
+  if (recipe.id === 'taro_milk_tea') {
+    return (
+      drink.progress >= CUP_PICKUP_END_PROGRESS &&
+      drink.progress < TEA_URN_DISPENSE_END_PROGRESS
+    );
+  }
+  if (recipe.recipeType === 'cacao') {
+    return (
+      drink.progress >= CUP_PICKUP_END_PROGRESS &&
+      drink.progress < MATCHA_MILK_PREP_END_PROGRESS
+    );
+  }
+  if (recipe.recipeType !== 'matcha') {
+    return false;
+  }
   if (
     drink.progress >= CUP_PICKUP_END_PROGRESS &&
     drink.progress < MATCHA_MILK_PREP_END_PROGRESS
@@ -201,46 +310,86 @@ export function isHoldingOatsideSubstep(drink: ActiveDrink | null): boolean {
 }
 
 export function isHoldingSodaBottleSubstep(drink: ActiveDrink | null): boolean {
-  if (!drink || drink.phase !== 'BREWING' || drink.recipeId !== 'berry_soda') return false;
+  if (!drink || drink.phase !== 'BREWING' || RECIPE_MAP[drink.recipeId].recipeType !== 'soda') {
+    return false;
+  }
   const action = getBrewStep(drink.progress, drink.recipeId).action;
   if (action !== 'pour_mix') return false;
-  return resolvePourRatio(drink) > SODA_SYRUP_SPLIT_RATIO;
+  return resolveSodaPourRatio(drink) > SODA_SYRUP_SPLIT_RATIO && drink.progress < 78;
 }
 
 export const IDLE_PHASE_TIMINGS = {
   WIPE_END_SEC: 4.5,
-  STRETCH_YAWN_END_SEC: 6.8,
+  WAVE_CALL_END_SEC: 9.5,
+  TIDY_STATION_END_SEC: 14.0,
+  SIP_DRINK_END_SEC: 20.0,
+  PET_NEKO_END_SEC: 25.0,
+  IDLE_GROOVE_END_SEC: 30.5,
+  CHECK_PHONE_END_SEC: 36.5,
+  CHIN_REST_END_SEC: 41.5,
+  STRETCH_YAWN_END_SEC: 44.0,
+  DOZE_END_SEC: 53.0,
+  CYCLE_TOTAL_SEC: 55.5,
   WIPE_SPARKLE_INTERVAL_SEC: 1.35,
-  DREAM_DELAY_SEC: 2.5,
+  DREAM_DELAY_SEC: 2.0,
   DREAM_CYCLE_SEC: 5.0,
   DREAM_VISIBLE_SEC: 3.6,
 } as const;
 
-export type IdleBaristaPhase = 'WIPE' | 'STRETCH_YAWN' | 'DOZE';
+export type IdleBaristaPhase =
+  | 'WIPE'
+  | 'WAVE_CALL'
+  | 'TIDY_STATION'
+  | 'SIP_DRINK'
+  | 'PET_NEKO'
+  | 'IDLE_GROOVE'
+  | 'CHECK_PHONE'
+  | 'CHIN_REST'
+  | 'STRETCH_YAWN'
+  | 'DOZE'
+  | 'WAKE_LOOK';
 
-function resolveIdleBaristaPhase(idleElapsedSec: number): {
+interface IdlePhaseSpan {
+  phase: IdleBaristaPhase;
+  startSec: number;
+  endSec: number;
+}
+
+const IDLE_PHASE_SCHEDULE: readonly IdlePhaseSpan[] = [
+  { phase: 'WIPE', startSec: 0, endSec: IDLE_PHASE_TIMINGS.WIPE_END_SEC },
+  { phase: 'WAVE_CALL', startSec: IDLE_PHASE_TIMINGS.WIPE_END_SEC, endSec: IDLE_PHASE_TIMINGS.WAVE_CALL_END_SEC },
+  { phase: 'TIDY_STATION', startSec: IDLE_PHASE_TIMINGS.WAVE_CALL_END_SEC, endSec: IDLE_PHASE_TIMINGS.TIDY_STATION_END_SEC },
+  { phase: 'SIP_DRINK', startSec: IDLE_PHASE_TIMINGS.TIDY_STATION_END_SEC, endSec: IDLE_PHASE_TIMINGS.SIP_DRINK_END_SEC },
+  { phase: 'PET_NEKO', startSec: IDLE_PHASE_TIMINGS.SIP_DRINK_END_SEC, endSec: IDLE_PHASE_TIMINGS.PET_NEKO_END_SEC },
+  { phase: 'IDLE_GROOVE', startSec: IDLE_PHASE_TIMINGS.PET_NEKO_END_SEC, endSec: IDLE_PHASE_TIMINGS.IDLE_GROOVE_END_SEC },
+  { phase: 'CHECK_PHONE', startSec: IDLE_PHASE_TIMINGS.IDLE_GROOVE_END_SEC, endSec: IDLE_PHASE_TIMINGS.CHECK_PHONE_END_SEC },
+  { phase: 'CHIN_REST', startSec: IDLE_PHASE_TIMINGS.CHECK_PHONE_END_SEC, endSec: IDLE_PHASE_TIMINGS.CHIN_REST_END_SEC },
+  { phase: 'STRETCH_YAWN', startSec: IDLE_PHASE_TIMINGS.CHIN_REST_END_SEC, endSec: IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC },
+  { phase: 'DOZE', startSec: IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC, endSec: IDLE_PHASE_TIMINGS.DOZE_END_SEC },
+  { phase: 'WAKE_LOOK', startSec: IDLE_PHASE_TIMINGS.DOZE_END_SEC, endSec: IDLE_PHASE_TIMINGS.CYCLE_TOTAL_SEC },
+];
+
+export function resolveIdleBaristaPhase(idleElapsedSec: number): {
   phase: IdleBaristaPhase;
   phaseElapsed: number;
   phaseDuration: number;
 } {
-  if (idleElapsedSec < IDLE_PHASE_TIMINGS.WIPE_END_SEC) {
-    return {
-      phase: 'WIPE',
-      phaseElapsed: idleElapsedSec,
-      phaseDuration: IDLE_PHASE_TIMINGS.WIPE_END_SEC,
-    };
+  const safeElapsed = Math.max(0, idleElapsedSec);
+  const cycleSec = safeElapsed % IDLE_PHASE_TIMINGS.CYCLE_TOTAL_SEC;
+  for (const span of IDLE_PHASE_SCHEDULE) {
+    if (cycleSec < span.endSec) {
+      return {
+        phase: span.phase,
+        phaseElapsed: cycleSec - span.startSec,
+        phaseDuration: span.endSec - span.startSec,
+      };
+    }
   }
-  if (idleElapsedSec < IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC) {
-    return {
-      phase: 'STRETCH_YAWN',
-      phaseElapsed: idleElapsedSec - IDLE_PHASE_TIMINGS.WIPE_END_SEC,
-      phaseDuration: IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC - IDLE_PHASE_TIMINGS.WIPE_END_SEC,
-    };
-  }
+  const lastSpan = IDLE_PHASE_SCHEDULE[IDLE_PHASE_SCHEDULE.length - 1];
   return {
-    phase: 'DOZE',
-    phaseElapsed: idleElapsedSec - IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC,
-    phaseDuration: 9999,
+    phase: lastSpan.phase,
+    phaseElapsed: cycleSec - lastSpan.startSec,
+    phaseDuration: lastSpan.endSec - lastSpan.startSec,
   };
 }
 
@@ -308,12 +457,62 @@ function computeIdlePoseSnapshot(
     return reusableIdlePose;
   }
 
+  if (idle.phase === 'WAVE_CALL') {
+    reusableIdlePose.bobOffset = Math.sin(elapsedSec * 3.6) * -2.2;
+    reusableIdlePose.headTilt = Math.sin(elapsedSec * 2.4) * 0.08;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'TIDY_STATION') {
+    reusableIdlePose.bobOffset = Math.abs(Math.sin(idle.phaseElapsed * 3.2)) * 2.8;
+    reusableIdlePose.headTilt = Math.sin(idle.phaseElapsed * 2.8) * 0.06;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'SIP_DRINK') {
+    const sipPulse = Math.max(0, Math.sin(idle.phaseElapsed * 2.1));
+    reusableIdlePose.bobOffset = sipPulse * 2.0;
+    reusableIdlePose.headTilt = -0.05 * sipPulse;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'PET_NEKO') {
+    reusableIdlePose.bobOffset = Math.sin(idle.phaseElapsed * 3.5) * -1.8;
+    reusableIdlePose.headTilt = 0.08 + Math.sin(idle.phaseElapsed * 4.0) * 0.04;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'IDLE_GROOVE') {
+    reusableIdlePose.bobOffset = Math.abs(Math.sin(elapsedSec * 4.4)) * -4.2;
+    reusableIdlePose.headTilt = Math.sin(elapsedSec * 2.2) * 0.11;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'CHECK_PHONE') {
+    reusableIdlePose.bobOffset = 4.5 + Math.sin(elapsedSec * 1.8) * 0.8;
+    reusableIdlePose.headTilt = 0.07 + Math.sin(idle.phaseElapsed * 1.5) * 0.025;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'CHIN_REST') {
+    reusableIdlePose.bobOffset = 10 + Math.sin(elapsedSec * 1.6) * 1.2;
+    reusableIdlePose.headTilt = -0.09 + Math.sin(idle.phaseElapsed * 1.2) * 0.03;
+    return reusableIdlePose;
+  }
+
   if (idle.phase === 'DOZE') {
     const dozeBlend = computeDozeBlend(idle);
     const breathe = Math.sin(elapsedSec * 2.0) * 1.8 * dozeBlend;
     reusableIdlePose.dozeBlend = dozeBlend;
     reusableIdlePose.bobOffset = dozeBlend * 104 + breathe;
     reusableIdlePose.headTilt = dozeBlend * 0.24;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'WAKE_LOOK') {
+    const startleHop = -7.0 * Math.exp(-idle.phaseElapsed * 4.5);
+    reusableIdlePose.bobOffset = startleHop;
+    reusableIdlePose.headTilt = Math.sin(idle.phaseElapsed * 5.2) * 0.15;
     return reusableIdlePose;
   }
 
@@ -330,6 +529,15 @@ export function resolveTargetBaristaX(
     return BARISTA_CENTER_X;
   }
   if (!drink || drink.phase !== 'BREWING') {
+    if (!isWaving && !drink) {
+      const idle = resolveIdleBaristaPhase(idleElapsedSec);
+      if (idle.phase === 'TIDY_STATION') {
+        return 462;
+      }
+      if (idle.phase === 'PET_NEKO') {
+        return 516;
+      }
+    }
     return BARISTA_CENTER_X;
   }
 
@@ -339,6 +547,8 @@ export function resolveTargetBaristaX(
     return pickupT < 0.45 ? 452 : BARISTA_CENTER_X;
   }
 
+  const recipe = RECIPE_MAP[drink.recipeId];
+  const pipeline = recipe.recipeType;
   const action = getBrewStep(drink.progress, drink.recipeId).action;
   if (action === 'dispense') {
     if (isMatchaGrabSubstep(drink)) {
@@ -357,41 +567,86 @@ export function resolveTargetBaristaX(
       return t < 0.4 ? 408 : 448;
     }
     if (isSugarButtonSubstep(drink)) return 194;
-    if (drink.recipeId === 'thai_tea') return 224;
-    if (drink.recipeId === 'peach_tea') {
-      return drink.progress < TEA_URN_DISPENSE_END_PROGRESS ? 296 : 388;
+    if (isCacaoGrabSubstep(drink)) {
+      const t = clamp01(
+        (drink.progress - MATCHA_MILK_PREP_END_PROGRESS) /
+          (MATCHA_GRAB_END_PROGRESS - MATCHA_MILK_PREP_END_PROGRESS)
+      );
+      return t < 0.45 ? 290 : 408;
     }
-    if (drink.recipeId === 'lime_tea') {
-      return drink.progress < TEA_URN_DISPENSE_END_PROGRESS ? 296 : 418;
+    if (isCacaoScoopSubstep(drink)) return 408;
+    if (isCacaoReturnSubstep(drink)) {
+      const t = clamp01(
+        (drink.progress - MATCHA_SCOOP_END_PROGRESS) /
+          (MATCHA_SHELF_END_PROGRESS - MATCHA_SCOOP_END_PROGRESS)
+      );
+      return t < 0.4 ? 408 : 290;
     }
-    if (drink.recipeId === 'coffee_milk' || drink.recipeId === 'cacao') return 508;
-    if (drink.recipeId === 'berry_soda') return 368;
-    if (drink.recipeId === 'matcha') return 408;
+    if (recipe.id === 'thai_tea') return 196;
+    if (recipe.id === 'thai_green_tea') return 252;
+    if (recipe.id === 'strawberry_milk_tea') {
+      return drink.progress < 13.76 ? 196 : 346;
+    }
+    if (recipe.id === 'taro_milk_tea') {
+      return drink.progress < TEA_URN_DISPENSE_END_PROGRESS ? 408 : 418;
+    }
+    if (recipe.id === 'brown_sugar_milk') return 408;
+    if (recipe.id === 'coconut_coffee') {
+      if (drink.progress < TEA_URN_DISPENSE_END_PROGRESS) return 556;
+      if (drink.progress < 15.5) return 304;
+      return 148;
+    }
+    if (pipeline === 'fruit_tea') {
+      if (drink.progress < TEA_URN_DISPENSE_END_PROGRESS) return 302;
+      if (recipe.syrupSlot === 1) return 346;
+      if (recipe.syrupSlot === 3) return 394;
+      return 370;
+    }
+    if (pipeline === 'coffee') return 508;
+    if (pipeline === 'cacao') return 408;
+    if (pipeline === 'soda') return recipe.syrupSlot === 5 ? 436 : 370;
+    if (pipeline === 'matcha') return 408;
+    if (pipeline === 'juice_smoothie') {
+      return isFridgeGrabSubstep(drink) ? 556 : 296;
+    }
     return 296;
   }
 
   if (action === 'tool_prep') {
-    if (drink.recipeId === 'thai_tea' || drink.recipeId === 'peach_tea') return 148;
-    if (
-      drink.recipeId === 'matcha' ||
-      drink.recipeId === 'lime_tea' ||
-      drink.recipeId === 'coffee_milk' ||
-      drink.recipeId === 'cacao' ||
-      drink.recipeId === 'berry_soda'
-    ) {
-      return 408;
-    }
-    return 296;
+    if (recipe.usesShaker) return 148;
+    if (pipeline === 'juice_smoothie') return 296;
+    return 408;
   }
 
   if (action === 'add_ice') {
+    if (recipe.id === 'coconut_coffee') return 508;
     if (isBobaScoopSubstep(drink)) return 268;
+    if (isBrownSugarCoatSubstep(drink)) return BARISTA_CENTER_X;
+    if (drink.iceLevel === 'NONE') return BARISTA_CENTER_X;
     return 304;
   }
 
   if (action === 'pour_mix' && isShakerLiftSubstep(drink)) {
     const liftT = clamp01((drink.progress - 56) / (SHAKER_LIFT_END_PROGRESS - 56));
     return liftT < 0.45 ? 188 : BARISTA_CENTER_X;
+  }
+
+  if (
+    action === 'pour_mix' &&
+    recipe.id === 'coconut_coffee' &&
+    drink.progress >= 70 &&
+    drink.progress < 73
+  ) {
+    return 508;
+  }
+
+  if (
+    action === 'pour_mix' &&
+    (recipe.id === 'strawberry_milk_tea' || recipe.id === 'lychee_tea') &&
+    drink.progress >= 78 &&
+    drink.progress < 81
+  ) {
+    return 556;
   }
 
   if (action === 'seal' && isLidPickupSubstep(drink)) {
@@ -423,8 +678,12 @@ export interface DanceMotion {
   rightElbowBiasY: number;
   showCenterHeart: boolean;
   heartPulseScale: number;
-  isHeartAtChest?: boolean;
   heartArchCubic?: HeartArchCubic;
+  /** 0..1 — how far both hands have formed the K-pop finger-heart pose (heart_sway only). */
+  fingerHeartMix: number;
+  /** 0..1 per hand — beat-locked "flick" that pops a heart out of each finger heart. */
+  leftFingerHeartPop: number;
+  rightFingerHeartPop: number;
   turnScaleX: number;
   isBackFacing: boolean;
   hipShakeX: number;
@@ -453,13 +712,29 @@ const DANCE_BPM_OMEGA: Readonly<Record<DanceStyle, number>> = {
   heart_sway: (126 / 60) * Math.PI,  // ~6.60 rad/s -> upbeat 126 BPM Jingle Bells Pop
   groove_wave: (114 / 60) * Math.PI, // ~5.97 rad/s -> lively 114 BPM Noel Groove
   party_hype: (138 / 60) * Math.PI,  // ~7.23 rad/s -> hype 138 BPM Carol of the Bells EDM
+  super_spin: (150 / 60) * Math.PI,  // ~7.85 rad/s -> energetic 150 BPM K-Pop Idol Anthem
 };
 
 const DANCE_AMP_MAP: Readonly<Record<DanceStyle, number>> = {
   heart_sway: 0.9,
   groove_wave: 1.05,
   party_hype: 1.25,
+  super_spin: 1.35,
 };
+
+const SUPER_SPIN_CHOREO = {
+  BEAT_HZ: 150 / 60,
+  CYCLE_BEATS: 8,
+  WINK_POSE_END_BEAT: 2.0,
+  WING_SWAY_END_BEAT: 4.0,
+  SPIN_START_BEAT: 4.0,
+  SPIN_END_BEAT: 5.8,
+  CROWN_ARCH_END_BEAT: 8.0,
+  MIN_BODY_SCALE_X: 0.28,
+  WING_BOUNCE_Y: 12.0,
+  SPIN_BOUNCE_Y: 11.0,
+  CROWN_JUMP_BOUNCE_Y: 16.0,
+} as const;
 
 const PARTY_HYPE_CHOREO = {
   BEAT_HZ: 138 / 60,
@@ -480,6 +755,70 @@ const PARTY_HYPE_CHOREO = {
   BACK_BOUNCE_Y: 8.8,
   LEG_HOP_PX: 8.5,
 } as const;
+
+const HEART_SWAY_CHOREO = {
+  UNITS_PER_SEC: (126 / 60) * 0.5, // 1 choreo unit = 2 beats at 126 BPM
+  CYCLE_UNITS: 4,
+  OVERHEAD_END: 0.9,
+  TO_FINGER_END: 1.3,
+  FINGER_END: 3.3,
+  // Double finger-heart pose, offsets from body center (x) and torso top (y): elbows tucked low & wide,
+  // forearms rising so both hands sit in front of the upper chest below the chin
+  FINGER_ELBOW_X: 58,
+  FINGER_ELBOW_Y: 66,
+  FINGER_FOREARM_X: 46,
+  FINGER_FOREARM_Y: 60,
+  FINGER_HAND_X: 30,
+  FINGER_HAND_Y: 32,
+  FINGER_FLICK_PX: 7,
+} as const;
+
+/** Above this mix the round dance hands are drawn as finger hearts. */
+const FINGER_HEART_HAND_SHOW_MIX = 0.55;
+const FINGER_HEART_TILT_RAD = 0.2;
+const FINGER_HEART_HAND_SCALE = 1.18;
+const FINGER_HEART_TRAIL_COUNT = 3;
+
+type ArmCubicKeyframe = Omit<HeartArchCubic, 'enabled'>;
+
+function createArmCubicKeyframe(): ArmCubicKeyframe {
+  return {
+    cp1Lx: 0, cp1Ly: 0, cp2Lx: 0, cp2Ly: 0, endLx: 0, endLy: 0,
+    cp1Rx: 0, cp1Ry: 0, cp2Rx: 0, cp2Ry: 0, endRx: 0, endRy: 0,
+  };
+}
+
+// Reused every frame (no per-frame allocations)
+const HEART_OVERHEAD_KEYFRAME = createArmCubicKeyframe();
+const HEART_FINGER_KEYFRAME = createArmCubicKeyframe();
+
+/** Writes a left/right mirrored arm curve; x values are distances from body center `cx`. */
+function writeMirroredArmKeyframe(
+  k: ArmCubicKeyframe,
+  cx: number,
+  cp1Dx: number,
+  cp1y: number,
+  cp2Dx: number,
+  cp2y: number,
+  endDx: number,
+  endLy: number,
+  endRy: number,
+  leftEndOutDx: number,
+  rightEndOutDx: number
+): void {
+  k.cp1Lx = cx - cp1Dx;
+  k.cp1Ly = cp1y;
+  k.cp2Lx = cx - cp2Dx;
+  k.cp2Ly = cp2y;
+  k.endLx = cx - endDx - leftEndOutDx;
+  k.endLy = endLy;
+  k.cp1Rx = cx + cp1Dx;
+  k.cp1Ry = cp1y;
+  k.cp2Rx = cx + cp2Dx;
+  k.cp2Ry = cp2y;
+  k.endRx = cx + endDx + rightEndOutDx;
+  k.endRy = endRy;
+}
 
 const MAX_DANCE_ARM_REACH = 60;
 const MAX_HEART_ARCH_ARM_REACH = 98;
@@ -514,6 +853,9 @@ const reusableDanceMotion: DanceMotion = {
   rightElbowBiasY: 14,
   showCenterHeart: false,
   heartPulseScale: 1,
+  fingerHeartMix: 0,
+  leftFingerHeartPop: 0,
+  rightFingerHeartPop: 0,
   turnScaleX: 1,
   isBackFacing: false,
   hipShakeX: 0,
@@ -709,6 +1051,169 @@ function populatePartyHypeTargets(
   reusableTargetMotion.rightElbowBiasY = 13 + Math.abs(beatCos) * 5;
 }
 
+function populateSuperSpinTargets(
+  danceLocalSec: number,
+  beatPhase: number,
+  halfBeatSin: number,
+  beatSin: number,
+  beatCos: number,
+  amp: number
+): void {
+  const cycleBeat = (danceLocalSec * SUPER_SPIN_CHOREO.BEAT_HZ) % SUPER_SPIN_CHOREO.CYCLE_BEATS;
+  const resetHeartArch = () => {
+    if (reusableDanceMotion.heartArchCubic) {
+      reusableDanceMotion.heartArchCubic.enabled = false;
+    }
+    reusableDanceMotion.showCenterHeart = false;
+  };
+
+  if (cycleBeat < SUPER_SPIN_CHOREO.WINK_POSE_END_BEAT) {
+    // Phase 1: Cute Idol Wink & Diagonal Star Shoot (left hand cute on hip, right hand shoots high & wide clear of face)
+    resetHeartArch();
+    const introBounce = Math.pow(Math.abs(beatSin), 0.72) * 10.0 * amp;
+    reusableTargetMotion.swayX = halfBeatSin * 11 * amp;
+    reusableTargetMotion.bounceY = -introBounce;
+    reusableTargetMotion.headTiltRad = 0.14 * amp + beatSin * 0.05;
+    reusableTargetMotion.turnScaleX = 1;
+    reusableTargetMotion.hipShakeX = halfBeatSin * 8 * amp;
+    reusableTargetMotion.hipTiltRad = halfBeatSin * 0.12 * amp;
+    reusableTargetMotion.legBeatOffset = beatSin * 7.5 * amp;
+    reusableTargetMotion.peekDir = 0;
+
+    const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
+    const headY = BARISTA_HEAD_Y + reusableTargetMotion.bounceY;
+    const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
+
+    // Right hand shoots sparkling lightstick diagonally up & wide
+    reusableTargetMotion.rightHandX = cx + 62 + Math.sin(beatPhase) * 6;
+    reusableTargetMotion.rightHandY = headY - 14 + Math.cos(beatPhase) * 7;
+    reusableTargetMotion.rightElbowBiasX = 18;
+    reusableTargetMotion.rightElbowBiasY = 16;
+
+    // Left hand holds waist/hip gracefully
+    reusableTargetMotion.leftHandX = cx - 40;
+    reusableTargetMotion.leftHandY = torsoY + 54;
+    reusableTargetMotion.leftElbowBiasX = -18;
+    reusableTargetMotion.leftElbowBiasY = 6;
+    return;
+  }
+
+  if (cycleBeat < SUPER_SPIN_CHOREO.WING_SWAY_END_BEAT) {
+    // Phase 2: Playful Idol Angel-Wing Wave + Tip-Toe Leg Kicks & Hip Twist
+    resetHeartArch();
+    const wingBounce = Math.pow(Math.abs(beatSin), 0.68) * SUPER_SPIN_CHOREO.WING_BOUNCE_Y * amp;
+    reusableTargetMotion.swayX = halfBeatSin * 15 * amp;
+    reusableTargetMotion.bounceY = -wingBounce;
+    reusableTargetMotion.headTiltRad = -halfBeatSin * 0.15 * amp;
+    reusableTargetMotion.turnScaleX = 1;
+    reusableTargetMotion.hipShakeX = halfBeatSin * 12 * amp;
+    reusableTargetMotion.hipTiltRad = halfBeatSin * 0.16 * amp;
+    reusableTargetMotion.legBeatOffset = beatSin * 9.5 * amp;
+    reusableTargetMotion.peekDir = 0;
+
+    const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
+    const headY = BARISTA_HEAD_Y + reusableTargetMotion.bounceY;
+
+    // Wide fluttering angel-wing arms with opposing lightstick arcs (always clear of face)
+    reusableTargetMotion.leftHandX = cx - 60 - Math.abs(beatSin) * 6;
+    reusableTargetMotion.leftHandY = headY - 12 + beatSin * 18;
+    reusableTargetMotion.leftElbowBiasX = -16;
+    reusableTargetMotion.leftElbowBiasY = 14 + beatCos * 6;
+
+    reusableTargetMotion.rightHandX = cx + 60 + Math.abs(beatCos) * 6;
+    reusableTargetMotion.rightHandY = headY - 12 - beatSin * 18;
+    reusableTargetMotion.rightElbowBiasX = 16;
+    reusableTargetMotion.rightElbowBiasY = 14 - beatCos * 6;
+    return;
+  }
+
+  if (cycleBeat < SUPER_SPIN_CHOREO.SPIN_END_BEAT) {
+    // Phase 3: Smooth Single 360-Degree Idol Pirouette + Peek-a-Boo Skirt Twirl
+    resetHeartArch();
+    const spinProgress =
+      (cycleBeat - SUPER_SPIN_CHOREO.SPIN_START_BEAT) /
+      (SUPER_SPIN_CHOREO.SPIN_END_BEAT - SUPER_SPIN_CHOREO.SPIN_START_BEAT);
+    const spinAngle = spinProgress * Math.PI * 2;
+    const rawTurn = Math.cos(spinAngle);
+    const minTurn = SUPER_SPIN_CHOREO.MIN_BODY_SCALE_X;
+    const turnScaleX = Math.abs(rawTurn) < minTurn ? (rawTurn < 0 ? -minTurn : minTurn) : rawTurn;
+    reusableTargetMotion.turnScaleX = turnScaleX;
+
+    const spinHop = Math.abs(Math.sin(spinAngle)) * SUPER_SPIN_CHOREO.SPIN_BOUNCE_Y * amp;
+    reusableTargetMotion.swayX = Math.sin(spinAngle) * 7 * amp;
+    reusableTargetMotion.bounceY = -spinHop;
+    reusableTargetMotion.headTiltRad = Math.sin(spinAngle) * 0.12 * amp;
+    reusableTargetMotion.hipShakeX = Math.sin(spinAngle * 2) * 8 * amp;
+    reusableTargetMotion.hipTiltRad = Math.sin(spinAngle * 2) * 0.1 * amp;
+    reusableTargetMotion.legBeatOffset = Math.sin(spinAngle * 2) * 7 * amp;
+    reusableTargetMotion.peekDir = turnScaleX < 0 ? (spinProgress < 0.5 ? 1 : -1) : 0;
+
+    const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
+    const headY = BARISTA_HEAD_Y + reusableTargetMotion.bounceY;
+    const armWave = Math.sin(spinAngle * 2) * 10;
+
+    // Wide graceful ballerina/idol twirl arms anchored cleanly to rotating shoulders
+    reusableTargetMotion.leftHandX = cx - 56 * turnScaleX;
+    reusableTargetMotion.leftHandY = headY + 6 + armWave;
+    reusableTargetMotion.rightHandX = cx + 56 * turnScaleX;
+    reusableTargetMotion.rightHandY = headY + 6 - armWave;
+    reusableTargetMotion.leftElbowBiasX = -16 * turnScaleX;
+    reusableTargetMotion.leftElbowBiasY = 14;
+    reusableTargetMotion.rightElbowBiasX = 16 * turnScaleX;
+    reusableTargetMotion.rightElbowBiasY = 14;
+    return;
+  }
+
+  // Phase 4: Grand Finale Idol Crown Heart Arch + High Joyous Jump!
+  const crownBounce = Math.pow(Math.abs(beatSin), 0.62) * SUPER_SPIN_CHOREO.CROWN_JUMP_BOUNCE_Y * amp;
+  reusableTargetMotion.swayX = halfBeatSin * 7 * amp;
+  reusableTargetMotion.bounceY = -crownBounce;
+  reusableTargetMotion.headTiltRad = Math.cos(beatPhase * 0.5) * 0.13 * amp;
+  reusableTargetMotion.turnScaleX = 1;
+  reusableTargetMotion.hipShakeX = halfBeatSin * 6 * amp;
+  reusableTargetMotion.hipTiltRad = halfBeatSin * 0.08 * amp;
+  reusableTargetMotion.legBeatOffset = beatSin * 9 * amp;
+  reusableTargetMotion.peekDir = 0;
+
+  const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
+  const headY = BARISTA_HEAD_Y + reusableTargetMotion.bounceY;
+  const phaseT = clamp01(
+    (cycleBeat - SUPER_SPIN_CHOREO.SPIN_END_BEAT) /
+      (SUPER_SPIN_CHOREO.CROWN_ARCH_END_BEAT - SUPER_SPIN_CHOREO.SPIN_END_BEAT)
+  );
+  const archEase = Math.min(1, phaseT * 2.4);
+  const flareSpread = 92 + Math.abs(beatCos) * 6;
+  const endY = headY - 46 - Math.abs(beatCos) * 4;
+
+  if (reusableDanceMotion.heartArchCubic) {
+    const c = reusableDanceMotion.heartArchCubic;
+    c.enabled = true;
+    c.cp1Lx = cx - flareSpread;
+    c.cp1Ly = headY + 4;
+    c.cp2Lx = cx - 54;
+    c.cp2Ly = headY - 82;
+    c.endLx = cx - 5;
+    c.endLy = endY;
+    c.cp1Rx = cx + flareSpread;
+    c.cp1Ry = headY + 4;
+    c.cp2Rx = cx + 54;
+    c.cp2Ry = headY - 82;
+    c.endRx = cx + 5;
+    c.endRy = endY;
+  }
+
+  reusableTargetMotion.leftHandX = cx - 5;
+  reusableTargetMotion.leftHandY = endY;
+  reusableTargetMotion.rightHandX = cx + 5;
+  reusableTargetMotion.rightHandY = endY;
+  reusableTargetMotion.leftElbowBiasX = -16;
+  reusableTargetMotion.leftElbowBiasY = 14;
+  reusableTargetMotion.rightElbowBiasX = 16;
+  reusableTargetMotion.rightElbowBiasY = 14;
+  reusableDanceMotion.showCenterHeart = archEase > 0.35;
+  reusableDanceMotion.heartPulseScale = 1.18 + Math.abs(beatSin) * 0.32;
+}
+
 export function stepDanceKinematics(
   isDancing: boolean,
   danceStyle: DanceStyle,
@@ -728,6 +1233,7 @@ export function stepDanceKinematics(
     reusableDanceMotion.beatIndex = 0;
     reusableDanceMotion.poseIndex = 0;
     reusableDanceMotion.showCenterHeart = false;
+    reusableDanceMotion.fingerHeartMix = 0;
     reusableDanceMotion.turnScaleX = 1;
     reusableDanceMotion.isBackFacing = false;
     reusableDanceMotion.hipShakeX = 0;
@@ -761,6 +1267,9 @@ export function stepDanceKinematics(
   reusableDanceMotion.beatPulse = beatPulse;
   reusableDanceMotion.beatIndex = Math.floor(beatPhase / Math.PI);
   reusableDanceMotion.poseIndex = Math.floor(beatPhase / (Math.PI * 2)) % 2;
+  reusableDanceMotion.fingerHeartMix = 0;
+  reusableDanceMotion.leftFingerHeartPop = 0;
+  reusableDanceMotion.rightFingerHeartPop = 0;
 
   if (danceStyle === 'heart_sway') {
     reusableTargetMotion.swayX = halfBeatSin * 8.5 * amp;
@@ -771,98 +1280,71 @@ export function stepDanceKinematics(
     const headY = BARISTA_HEAD_Y + reusableTargetMotion.bounceY;
     const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
 
-    // 4-phase idol heart choreography cycle:
-    // 0.0..1.2: OVERHEAD BIG HEART ARCH (Vòng 2 tay tạo hình trái tim lớn trên đầu)
-    // 1.2..2.0: BẮN TIM / POP OPEN OUTWARD (Bung 2 tay bắn tim lấp lánh sang 2 bên)
-    // 2.0..3.0: CHEST HEART (2 tay khum trước ngực tạo hình trái tim)
-    // 3.0..4.0: SWEET SWAY BACK TO OVERHEAD HEART (Uốn lượn mượt mà về lại vòm tim lớn)
-    const cyclePhase = (danceLocalSec * (126 / 60) * 0.5) % 4;
+    // 4-phase idol heart choreography cycle (1 unit = 2 beats):
+    // 1. OVERHEAD BIG HEART ARCH (Vòng 2 tay tạo trái tim lớn trên đầu)
+    // 2. Hạ 2 tay xuống trước ngực, gập khuỷu
+    // 3. DOUBLE FINGER HEART (2 tay bắn tim bằng ngón, thay phiên "thả tim" theo nhịp)
+    // 4. Uốn tay mượt về lại vòm tim lớn
+    const cyclePhase =
+      (danceLocalSec * HEART_SWAY_CHOREO.UNITS_PER_SEC) % HEART_SWAY_CHOREO.CYCLE_UNITS;
 
-    // Keyframe 1: Overhead Big Heart Arch (Elbows flare wide, lobes arc high up & hands dip into center notch!)
-    const overheadK = {
-      cp1Lx: cx - 96,
-      cp1Ly: headY + 6,
-      cp2Lx: cx - 52,
-      cp2Ly: headY - 80,
-      endLx: cx - 3.5,
-      endLy: headY - 44,
-      cp1Rx: cx + 96,
-      cp1Ry: headY + 6,
-      cp2Rx: cx + 52,
-      cp2Ry: headY - 80,
-      endRx: cx + 3.5,
-      endRy: headY - 44,
-    };
+    writeMirroredArmKeyframe(
+      HEART_OVERHEAD_KEYFRAME,
+      cx,
+      96, headY + 6,
+      52, headY - 80,
+      3.5, headY - 44, headY - 44,
+      0, 0
+    );
 
-    // Keyframe 2: Shoot Hearts / Bắn Tim open
-    const openK = {
-      cp1Lx: cx - 50,
-      cp1Ly: headY + 14,
-      cp2Lx: cx - 46,
-      cp2Ly: headY - 2,
-      endLx: cx - 44 + beatSin * 3,
-      endLy: headY - 6 + beatCos * 4,
-      cp1Rx: cx + 50,
-      cp1Ry: headY + 14,
-      cp2Rx: cx + 46,
-      cp2Ry: headY - 2,
-      endRx: cx + 44 + beatSin * 3,
-      endRy: headY - 6 - beatCos * 4,
-    };
+    // Alternate hands each beat: left flicks on the positive half of the beat wave, right on the negative
+    const leftPop = beatSin > 0 ? beatSin * beatSin : 0;
+    const rightPop = beatSin < 0 ? beatSin * beatSin : 0;
+    const flick = HEART_SWAY_CHOREO.FINGER_FLICK_PX;
+    writeMirroredArmKeyframe(
+      HEART_FINGER_KEYFRAME,
+      cx,
+      HEART_SWAY_CHOREO.FINGER_ELBOW_X, torsoY + HEART_SWAY_CHOREO.FINGER_ELBOW_Y,
+      HEART_SWAY_CHOREO.FINGER_FOREARM_X, torsoY + HEART_SWAY_CHOREO.FINGER_FOREARM_Y,
+      HEART_SWAY_CHOREO.FINGER_HAND_X,
+      torsoY + HEART_SWAY_CHOREO.FINGER_HAND_Y - leftPop * flick,
+      torsoY + HEART_SWAY_CHOREO.FINGER_HAND_Y - rightPop * flick,
+      leftPop * flick * 0.4,
+      rightPop * flick * 0.4
+    );
 
-    // Keyframe 3: Chest Heart (2 tay khum trước ngực/cằm)
-    const chestK = {
-      cp1Lx: cx - 38,
-      cp1Ly: torsoY + 18,
-      cp2Lx: cx - 24,
-      cp2Ly: torsoY + 8,
-      endLx: cx - 8,
-      endLy: torsoY + 4,
-      cp1Rx: cx + 38,
-      cp1Ry: torsoY + 18,
-      cp2Rx: cx + 24,
-      cp2Ry: torsoY + 8,
-      endRx: cx + 8,
-      endRy: torsoY + 4,
-    };
-
-    let srcK = overheadK;
-    let dstK = overheadK;
+    let srcK = HEART_OVERHEAD_KEYFRAME;
+    let dstK = HEART_OVERHEAD_KEYFRAME;
     let ease = 0;
     let showHeart = false;
-    let isChestHeart = false;
+    let fingerHeartMix = 0;
 
-    if (cyclePhase < 1.2) {
-      // Phase 1: Overhead Big Heart Arch (giữ dáng trái tim lớn đẹp mắt)
-      srcK = overheadK;
-      dstK = overheadK;
-      ease = 0;
+    if (cyclePhase < HEART_SWAY_CHOREO.OVERHEAD_END) {
       showHeart = true;
-      isChestHeart = false;
-    } else if (cyclePhase < 2.0) {
-      // Phase 2: Bung mở bắn tim sang 2 bên
-      const t = (cyclePhase - 1.2) / 0.8;
+    } else if (cyclePhase < HEART_SWAY_CHOREO.TO_FINGER_END) {
+      const t =
+        (cyclePhase - HEART_SWAY_CHOREO.OVERHEAD_END) /
+        (HEART_SWAY_CHOREO.TO_FINGER_END - HEART_SWAY_CHOREO.OVERHEAD_END);
       ease = t * t * (3 - 2 * t);
-      srcK = overheadK;
-      dstK = openK;
-      showHeart = false;
-      isChestHeart = false;
-    } else if (cyclePhase < 3.0) {
-      // Phase 3: Thu tay về tạo tim trước ngực
-      const t = cyclePhase - 2.0;
-      ease = t * t * (3 - 2 * t);
-      srcK = openK;
-      dstK = chestK;
-      showHeart = t > 0.45;
-      isChestHeart = true;
+      dstK = HEART_FINGER_KEYFRAME;
+      showHeart = t < 0.3;
+      fingerHeartMix = ease;
+    } else if (cyclePhase < HEART_SWAY_CHOREO.FINGER_END) {
+      srcK = HEART_FINGER_KEYFRAME;
+      dstK = HEART_FINGER_KEYFRAME;
+      fingerHeartMix = 1;
+      reusableDanceMotion.leftFingerHeartPop = leftPop;
+      reusableDanceMotion.rightFingerHeartPop = rightPop;
+      // Head leans toward whichever hand is sending the heart
+      reusableTargetMotion.headTiltRad = (rightPop - leftPop) * 0.12 * amp;
     } else {
-      // Phase 4: Vươn tay uốn cong lên lại vòm tim lớn
-      const t = cyclePhase - 3.0;
+      const t =
+        (cyclePhase - HEART_SWAY_CHOREO.FINGER_END) /
+        (HEART_SWAY_CHOREO.CYCLE_UNITS - HEART_SWAY_CHOREO.FINGER_END);
       ease = t * t * (3 - 2 * t);
-      srcK = chestK;
-      dstK = overheadK;
-      showHeart = t > 0.45;
-      isChestHeart = false;
+      srcK = HEART_FINGER_KEYFRAME;
+      showHeart = t > 0.55;
+      fingerHeartMix = 1 - ease;
     }
 
     if (reusableDanceMotion.heartArchCubic) {
@@ -893,7 +1375,7 @@ export function stepDanceKinematics(
 
     reusableDanceMotion.showCenterHeart = showHeart;
     reusableDanceMotion.heartPulseScale = 1.05 + Math.abs(beatSin) * 0.28;
-    reusableDanceMotion.isHeartAtChest = isChestHeart;
+    reusableDanceMotion.fingerHeartMix = fingerHeartMix;
     reusableTargetMotion.turnScaleX = 1;
     reusableTargetMotion.hipShakeX = 0;
     reusableTargetMotion.hipTiltRad = 0;
@@ -928,6 +1410,8 @@ export function stepDanceKinematics(
     reusableTargetMotion.hipTiltRad = 0;
     reusableTargetMotion.legBeatOffset = 0;
     reusableTargetMotion.peekDir = 0;
+  } else if (danceStyle === 'super_spin') {
+    populateSuperSpinTargets(danceLocalSec, beatPhase, halfBeatSin, beatSin, beatCos, amp);
   } else {
     // Style 3 (138 BPM EDM/Phonk): Crisp beat-locked front pumps + spin turn + back hip/booty shake
     populatePartyHypeTargets(danceLocalSec, beatPhase, halfBeatSin, beatSin, beatCos, amp);
@@ -935,13 +1419,16 @@ export function stepDanceKinematics(
   }
 
   // Clamp wrist targets strictly within anatomical shoulder reach & counter boundary
-  const shoulderSpan = 36 * (danceStyle === 'party_hype' ? reusableTargetMotion.turnScaleX : 1);
+  const isTurnScaled = danceStyle === 'party_hype' || danceStyle === 'super_spin';
+  const shoulderSpan = 36 * (isTurnScaled ? reusableTargetMotion.turnScaleX : 1);
   const targetLeftShoulderX = BARISTA_CENTER_X + reusableTargetMotion.swayX - shoulderSpan;
   const targetRightShoulderX = BARISTA_CENTER_X + reusableTargetMotion.swayX + shoulderSpan;
   const targetShoulderY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY + 22;
 
   const maxArmReach =
-    danceStyle === 'heart_sway' ? MAX_HEART_ARCH_ARM_REACH : MAX_DANCE_ARM_REACH;
+    danceStyle === 'heart_sway' || danceStyle === 'super_spin'
+      ? MAX_HEART_ARCH_ARM_REACH
+      : MAX_DANCE_ARM_REACH;
 
   clampDanceWristTarget(
     targetLeftShoulderX,
@@ -1022,6 +1509,13 @@ function resolvePourRatio(drink: ActiveDrink): number {
   return clamp01((drink.progress - pourStart) / pourSpan);
 }
 
+function resolveSodaPourRatio(drink: ActiveDrink): number {
+  const pourPhase = RECIPE_BREW_PHASES[drink.recipeId].find((p) => p.action === 'pour_mix');
+  const pourStart = pourPhase?.minProgress ?? 56;
+  const pourEnd = 78;
+  return clamp01((drink.progress - pourStart) / Math.max(8, pourEnd - pourStart));
+}
+
 function resolveStepProgress(drink: ActiveDrink): number {
   const step = getBrewStep(drink.progress, drink.recipeId);
   const span = Math.max(1, step.maxProgress - step.minProgress);
@@ -1030,36 +1524,52 @@ function resolveStepProgress(drink: ActiveDrink): number {
 
 function resolveActivePourColor(drink: ActiveDrink): string {
   const recipe = RECIPE_MAP[drink.recipeId];
+  const pipeline = recipe.recipeType;
   const pourRatio = resolvePourRatio(drink);
 
-  if (drink.recipeId === 'matcha') {
-    return pourRatio > MATCHA_MILK_SPLIT_RATIO ? '#A7D397' : '#FFFDF7';
+  if (pipeline === 'matcha') {
+    return pourRatio > MATCHA_MILK_SPLIT_RATIO
+      ? (recipe.layers.topColor ?? recipe.baseColor)
+      : recipe.layers.bottomColor;
   }
-  if (drink.recipeId === 'coffee_milk') {
-    return '#613820';
+  if (pipeline === 'soda') {
+    return resolveSodaPourRatio(drink) > SODA_SYRUP_SPLIT_RATIO
+      ? (recipe.layers.topColor ?? recipe.baseColor)
+      : recipe.layers.bottomColor;
   }
-  if (drink.recipeId === 'cacao') {
-    return '#7B462B';
+  if (recipe.id === 'coconut_coffee') {
+    return drink.progress < 70 ? recipe.layers.bottomColor : (recipe.layers.topColor ?? recipe.baseColor);
   }
-  if (drink.recipeId === 'berry_soda') {
-    return pourRatio > SODA_SYRUP_SPLIT_RATIO ? '#7FC8D9' : '#E04F6D';
+  if (pipeline === 'coffee' || pipeline === 'cacao') {
+    return recipe.layers.topColor ?? recipe.layers.bottomColor;
+  }
+  if (pipeline === 'milktea_boba') {
+    return recipe.layers.bottomColor;
   }
   return recipe.baseColor;
 }
 
 function resolveActivePourVessel(drink: ActiveDrink): PourVesselKind {
+  const recipe = RECIPE_MAP[drink.recipeId];
+  const pipeline = recipe.recipeType;
   const pourRatio = resolvePourRatio(drink);
 
-  if (drink.recipeId === 'matcha') {
+  if (pipeline === 'matcha') {
     return pourRatio <= MATCHA_MILK_SPLIT_RATIO ? 'oatside_milk' : 'chasen';
   }
-  if (drink.recipeId === 'coffee_milk' || drink.recipeId === 'cacao') {
+  if (recipe.id === 'coconut_coffee') {
+    return drink.progress < 70 ? 'shaker' : 'steel_pitcher';
+  }
+  if (pipeline === 'coffee' || pipeline === 'cacao') {
     return 'steel_pitcher';
   }
-  if (drink.recipeId === 'berry_soda') {
-    return pourRatio <= SODA_SYRUP_SPLIT_RATIO ? 'measuring_jug' : 'soda_pour';
+  if (pipeline === 'soda') {
+    return resolveSodaPourRatio(drink) <= SODA_SYRUP_SPLIT_RATIO ? 'measuring_jug' : 'soda_pour';
   }
-  if (drink.recipeId === 'blue_citrus' || drink.recipeId === 'lime_tea') {
+  if (pipeline === 'juice_smoothie') {
+    return 'measuring_jug';
+  }
+  if (pipeline === 'fruit_tea' && !recipe.usesShaker) {
     return 'measuring_jug';
   }
   return 'shaker';
@@ -1070,6 +1580,26 @@ function resolveBrewAction(drink: ActiveDrink | null): BrewPhaseAction | null {
     return null;
   }
   return getBrewStep(drink.progress, drink.recipeId).action;
+}
+
+function computeRushMoodMotion(
+  isTiredPose: boolean,
+  rushAction: RushBanterKind,
+  elapsedSec: number
+): { bobOffset: number; headTilt: number } {
+  if (!isTiredPose) {
+    return { bobOffset: 0, headTilt: 0 };
+  }
+  if (rushAction === 'SELF_CHEER') {
+    return {
+      bobOffset: -Math.abs(Math.sin(elapsedSec * 7.2)) * 5.5,
+      headTilt: Math.sin(elapsedSec * 5) * 0.05,
+    };
+  }
+  return {
+    bobOffset: 3.5 + Math.sin(elapsedSec * 4.2) * 2.2,
+    headTilt: Math.sin(elapsedSec * 2.2) * 0.06,
+  };
 }
 
 export function drawBartenderBody(
@@ -1086,7 +1616,8 @@ export function drawBartenderBody(
   baristaPosX = BARISTA_CENTER_X,
   walkVelocity = 0,
   idleElapsedSec = 0,
-  wakeUpProgress = 0
+  wakeUpProgress = 0,
+  rushAction: RushBanterKind = 'RECRUIT'
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
@@ -1106,23 +1637,35 @@ export function drawBartenderBody(
   const idleBobOffset = idle ? idlePose.bobOffset : 0;
   const idleHeadTilt = idlePose.headTilt;
 
+  const effectiveMood: BartenderMood = dance.isDancing ? 'TIKTOK_DANCE' : mood;
+  const isTiredPose = effectiveMood === 'TIRED' && !isCelebrating && wakeUpProgress <= 0;
+  const { bobOffset: tiredSlouchBob, headTilt: tiredHeadTilt } = computeRushMoodMotion(
+    isTiredPose,
+    rushAction,
+    elapsedSec
+  );
+
   const walkSpeedNorm = clamp01(Math.abs(walkVelocity) / 42);
   const walkHop = -Math.abs(Math.sin(elapsedSec * 14)) * 4.5 * walkSpeedNorm;
   const wakeUpHop = wakeUpProgress > 0 ? -Math.sin(wakeUpProgress * Math.PI) * 14 : 0;
   const bob =
     computeCharacterBob(dance, isWorking, elapsedSec, rhythmFreq) +
-    (dance.isDancing ? 0 : walkHop + idleBobOffset + wakeUpHop);
-  const effectiveMood: BartenderMood = dance.isDancing ? 'TIKTOK_DANCE' : mood;
+    (dance.isDancing ? 0 : walkHop + idleBobOffset + wakeUpHop + tiredSlouchBob);
   const walkTilt = Math.sign(walkVelocity) * 0.045 * walkSpeedNorm;
-  const headTilt = dance.isDancing ? dance.headTiltRad : idleHeadTilt + walkTilt;
+  const headTilt = dance.isDancing ? dance.headTiltRad : idleHeadTilt + walkTilt + tiredHeadTilt;
 
   const cx = dance.isDancing ? BARISTA_CENTER_X + dance.swayX : baristaPosX;
 
   if (dance.isDancing) {
-    if (dance.style === 'party_hype') {
+    if (dance.style === 'super_spin') {
+      drawIdolStageSpotlights(ctx, dance.blend, elapsedSec, dance.beatPulse);
+      drawIdolHaloRing(ctx, cx, BARISTA_HEAD_Y + 20 + dance.bounceY * 0.4, elapsedSec, dance.blend);
+    } else if (dance.style === 'party_hype') {
       drawPartyHypeSpotlights(ctx, dance.blend, elapsedSec, dance.beatPulse);
     }
     drawDanceBackAura(ctx, cx, BARISTA_HEAD_Y + 26, danceTier, dance.style, elapsedSec);
+  } else if (isFastBoost) {
+    drawTurboEnergyAura(ctx, cx, BARISTA_HEAD_Y + 28, elapsedSec);
   }
 
   const walkStride = Math.sin(elapsedSec * 14) * walkSpeedNorm;
@@ -1138,9 +1681,107 @@ export function drawBartenderBody(
     idle,
     walkStride,
     wakeUpProgress,
-    dance
+    dance,
+    rushAction
   );
 
+  ctx.restore();
+}
+
+function drawTurboEnergyAura(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  elapsedSec: number
+): void {
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 9);
+  const radius = 78 + pulse * 10;
+  ctx.save();
+  const grad = ctx.createRadialGradient(cx, cy, 18, cx, cy, radius);
+  grad.addColorStop(0, 'rgba(255, 224, 120, 0.42)');
+  grad.addColorStop(0.55, 'rgba(255, 148, 186, 0.22)');
+  grad.addColorStop(1, 'rgba(255, 148, 186, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawIdolStageSpotlights(
+  ctx: CanvasRenderingContext2D,
+  blend: number,
+  elapsedSec: number,
+  beatPulse = 0.5
+): void {
+  ctx.save();
+  ctx.globalAlpha = (0.3 + beatPulse * 0.2) * blend;
+  const swayA = Math.sin(elapsedSec * 4.8) * 34;
+  const swayB = Math.cos(elapsedSec * 3.9) * 30;
+
+  // Sakura pink left stage beam
+  const leftGrad = ctx.createLinearGradient(220, 200, 340 + swayA, 660);
+  leftGrad.addColorStop(0, 'rgba(255, 130, 186, 0.88)');
+  leftGrad.addColorStop(1, 'rgba(255, 130, 186, 0)');
+  ctx.fillStyle = leftGrad;
+  ctx.beginPath();
+  ctx.moveTo(205, 200);
+  ctx.lineTo(248, 200);
+  ctx.lineTo(425 + swayA, 660);
+  ctx.lineTo(255 + swayA, 660);
+  ctx.closePath();
+  ctx.fill();
+
+  // Golden center Idol beam
+  const centerGrad = ctx.createLinearGradient(360, 195, 360 + swayB * 0.4, 660);
+  centerGrad.addColorStop(0, 'rgba(255, 224, 120, 0.78)');
+  centerGrad.addColorStop(1, 'rgba(255, 224, 120, 0)');
+  ctx.fillStyle = centerGrad;
+  ctx.beginPath();
+  ctx.moveTo(335, 195);
+  ctx.lineTo(385, 195);
+  ctx.lineTo(445 + swayB * 0.4, 660);
+  ctx.lineTo(275 + swayB * 0.4, 660);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sky cyan right stage beam
+  const rightGrad = ctx.createLinearGradient(500, 200, 380 - swayA, 660);
+  rightGrad.addColorStop(0, 'rgba(112, 214, 255, 0.85)');
+  rightGrad.addColorStop(1, 'rgba(112, 214, 255, 0)');
+  ctx.fillStyle = rightGrad;
+  ctx.beginPath();
+  ctx.moveTo(472, 200);
+  ctx.lineTo(515, 200);
+  ctx.lineTo(465 - swayA, 660);
+  ctx.lineTo(295 - swayA, 660);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawIdolHaloRing(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  elapsedSec: number,
+  blend: number
+): void {
+  const haloColors = ['#FFD166', '#FF7EB6', '#70D6FF', '#F7C95B', '#FF99C8', '#A0E7E5'];
+  const radiusX = 82;
+  const radiusY = 66;
+  ctx.save();
+  ctx.globalAlpha = 0.85 * blend;
+  for (let i = 0; i < 6; i += 1) {
+    const angle = elapsedSec * 1.9 + (Math.PI * 2 * i) / 6;
+    const ox = cx + Math.cos(angle) * radiusX;
+    const oy = cy + Math.sin(angle) * radiusY;
+    if (i % 2 === 0) {
+      drawDanceSparkleStar(ctx, ox, oy, 7.5 + Math.sin(elapsedSec * 6 + i) * 1.5, haloColors[i]);
+    } else {
+      drawFloatingHeart(ctx, ox, oy, 6.2);
+    }
+  }
   ctx.restore();
 }
 
@@ -1189,9 +1830,13 @@ function drawDanceBackAura(
   elapsedSec: number
 ): void {
   const pulse = 0.92 + Math.sin(elapsedSec * 7) * 0.08;
-  const radius = (tier === 'LARGE' ? 96 : 82) * pulse;
+  const radius = (tier === 'SUPER' ? 112 : tier === 'LARGE' ? 96 : 82) * pulse;
   const grad = ctx.createRadialGradient(cx, cy, 14, cx, cy, radius);
-  if (style === 'party_hype') {
+  if (style === 'super_spin') {
+    grad.addColorStop(0, 'rgba(255, 235, 120, 0.58)');
+    grad.addColorStop(0.5, 'rgba(255, 130, 180, 0.35)');
+    grad.addColorStop(1, 'rgba(255, 235, 120, 0)');
+  } else if (style === 'party_hype') {
     grad.addColorStop(0, 'rgba(247, 201, 91, 0.45)');
     grad.addColorStop(1, 'rgba(247, 201, 91, 0)');
   } else if (style === 'groove_wave') {
@@ -1524,18 +2169,22 @@ function drawCentralBaristaTorsoAndHead(
   idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null = null,
   walkStride = 0,
   wakeUpProgress = 0,
-  dance: DanceMotion | null = null
+  dance: DanceMotion | null = null,
+  rushAction: RushBanterKind = 'RECRUIT'
 ): void {
   const dozeBlend = computeDozeBlend(idle);
   const headY = BARISTA_HEAD_Y + bob + dozeBlend * 22;
   const torsoY = BARISTA_TORSO_Y + bob;
 
-  const isPartyHype = Boolean(dance && dance.isDancing && dance.style === 'party_hype');
-  if (isPartyHype) {
-    const absTurnScaleX = Math.max(
-      PARTY_HYPE_CHOREO.MIN_BODY_SCALE_X,
-      Math.abs(dance!.turnScaleX)
-    );
+  const isTurnScaleActive = Boolean(
+    dance && dance.isDancing && (dance.style === 'party_hype' || dance.style === 'super_spin')
+  );
+  if (isTurnScaleActive) {
+    const minScale =
+      dance!.style === 'super_spin'
+        ? SUPER_SPIN_CHOREO.MIN_BODY_SCALE_X
+        : PARTY_HYPE_CHOREO.MIN_BODY_SCALE_X;
+    const absTurnScaleX = Math.max(minScale, Math.abs(dance!.turnScaleX));
     ctx.save();
     ctx.translate(cx, 0);
     ctx.scale(absTurnScaleX, 1);
@@ -1557,9 +2206,12 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fill();
   ctx.stroke();
 
-  // 1. Cute legs behind the counter (animated stride when walking or beat bounce in party_hype)
-  const legHopL = isPartyHype ? Math.max(0, dance!.legBeatOffset) : Math.max(0, walkStride) * 4.5;
-  const legHopR = isPartyHype ? Math.max(0, -dance!.legBeatOffset) : Math.max(0, -walkStride) * 4.5;
+  // 1. Cute legs behind the counter (animated stride when walking or beat bounce in party_hype / super_spin)
+  const isDanceLegHop = Boolean(
+    dance && dance.isDancing && (dance.style === 'party_hype' || dance.style === 'super_spin')
+  );
+  const legHopL = isDanceLegHop ? Math.max(0, dance!.legBeatOffset) : Math.max(0, walkStride) * 4.5;
+  const legHopR = isDanceLegHop ? Math.max(0, -dance!.legBeatOffset) : Math.max(0, -walkStride) * 4.5;
   const leftLegY = torsoY + 100 - legHopL;
   const rightLegY = torsoY + 100 - legHopR;
   const legW = 14;
@@ -1753,7 +2405,17 @@ function drawCentralBaristaTorsoAndHead(
   ctx.arc(0, -26, 2.8, 0, Math.PI * 2);
   ctx.fill();
 
-  drawCharacterFace(ctx, mood, isCelebrating, elapsedSec, idle, wakeUpProgress);
+  const isIdolMode = Boolean(dance && dance.isDancing && dance.style === 'super_spin');
+  drawCharacterFace(
+    ctx,
+    mood,
+    isCelebrating,
+    elapsedSec,
+    idle,
+    wakeUpProgress,
+    isIdolMode,
+    rushAction
+  );
   ctx.restore();
 
   if (idle?.phase === 'DOZE' && wakeUpProgress <= 0) {
@@ -1767,13 +2429,17 @@ function drawCentralBaristaTorsoAndHead(
         elapsedSec
       );
     }
+  } else if (idle?.phase === 'CHIN_REST' && wakeUpProgress <= 0) {
+    drawDreamBubble(ctx, cx, headY, idle.phaseElapsed, elapsedSec);
   }
 
   if (wakeUpProgress > 0) {
     drawWakeUpExclamationMark(ctx, cx, headY, wakeUpProgress);
+  } else if (idle?.phase === 'WAKE_LOOK' && idle.phaseElapsed < 0.75) {
+    drawWakeUpExclamationMark(ctx, cx, headY, 1 - idle.phaseElapsed / 0.75);
   }
 
-  if (isPartyHype) {
+  if (isTurnScaleActive) {
     ctx.restore();
   }
 }
@@ -2051,21 +2717,256 @@ function drawSleepyZzzGlyphs(
   ctx.restore();
 }
 
+function drawTiredExpressionAndSweat(
+  ctx: CanvasRenderingContext2D,
+  elapsedSec: number
+): void {
+  // Rosy flushed cheeks from working hard
+  ctx.fillStyle = 'rgba(244, 139, 163, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(-20, 12, 8.2, 4.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(20, 12, 8.2, 4.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = 2.6;
+
+  // Worried/pleading eyebrows tilted up toward center
+  ctx.beginPath();
+  ctx.moveTo(-21, -2);
+  ctx.lineTo(-10, -5);
+  ctx.moveTo(21, -2);
+  ctx.lineTo(10, -5);
+  ctx.stroke();
+
+  // Squeezed (> <) tired eyes
+  ctx.beginPath();
+  ctx.moveTo(-19, 2);
+  ctx.lineTo(-11, 5.5);
+  ctx.lineTo(-19, 9);
+  ctx.moveTo(19, 2);
+  ctx.lineTo(11, 5.5);
+  ctx.lineTo(19, 9);
+  ctx.stroke();
+
+  // Wavy panting mouth
+  const pantScale = 1 + Math.sin(elapsedSec * 9) * 0.16;
+  ctx.beginPath();
+  ctx.ellipse(0, 15.5, 4.4, 3.2 * pantScale, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#E47B92';
+  ctx.fill();
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // Animated anime sweat drop on the right temple
+  const sweatSlide = (elapsedSec * 1.4) % 1;
+  const dropY = -12 + sweatSlide * 11;
+  const dropAlpha = 1 - sweatSlide * 0.65;
+  ctx.save();
+  ctx.globalAlpha = dropAlpha;
+  ctx.beginPath();
+  ctx.moveTo(26, dropY);
+  ctx.quadraticCurveTo(31, dropY + 7, 26, dropY + 10);
+  ctx.quadraticCurveTo(21, dropY + 7, 26, dropY);
+  ctx.closePath();
+  ctx.fillStyle = '#B8E8F5';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.restore();
+
+  // Pulsing low-battery badge beside temple
+  const blinkAlpha = 0.55 + Math.sin(elapsedSec * 7.5) * 0.45;
+  ctx.save();
+  ctx.translate(-36, -26);
+  ctx.globalAlpha = blinkAlpha;
+  roundedRectPath(ctx, -10, -6, 18, 11, 2.5);
+  ctx.fillStyle = '#FFF5F5';
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = '#D93848';
+  ctx.stroke();
+  // Battery cap
+  ctx.fillStyle = '#D93848';
+  ctx.fillRect(8, -3, 2.5, 5);
+  // Single critical red bar
+  ctx.fillRect(-7.5, -3.5, 4.5, 6);
+  ctx.restore();
+}
+
+function drawRaisePayExpression(
+  ctx: CanvasRenderingContext2D,
+  elapsedSec: number
+): void {
+  ctx.fillStyle = 'rgba(244, 139, 163, 0.65)';
+  ctx.beginPath();
+  ctx.ellipse(-20, 12, 8.2, 4.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(20, 12, 8.2, 4.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pleading upturned brows
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-21, -3);
+  ctx.lineTo(-9, -6);
+  ctx.moveTo(21, -3);
+  ctx.lineTo(9, -6);
+  ctx.stroke();
+
+  // Shiny puppy eyes
+  for (const ex of [-14, 14]) {
+    ctx.beginPath();
+    ctx.arc(ex, 4.5, 6.2, 0, Math.PI * 2);
+    ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ex - 1.8, 2.5, 2.2, 0, Math.PI * 2);
+    ctx.arc(ex + 1.8, 6.5, 1.1, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+  }
+
+  // Cute pleading 'w' mouth
+  ctx.beginPath();
+  ctx.moveTo(-6, 14);
+  ctx.quadraticCurveTo(-3, 18, 0, 14.5);
+  ctx.quadraticCurveTo(3, 18, 6, 14);
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  // Bouncing golden coin beside temple
+  const coinFloat = Math.sin(elapsedSec * 6.5) * 3;
+  ctx.save();
+  ctx.translate(-37, -26 + coinFloat);
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFD54F';
+  ctx.fill();
+  ctx.lineWidth = 1.9;
+  ctx.strokeStyle = '#9A5B00';
+  ctx.stroke();
+  ctx.fillStyle = '#9A5B00';
+  ctx.font = '900 10px "Fredoka", "Nunito", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('₫', 0, 0.8);
+  ctx.restore();
+}
+
+function drawSelfCheerExpression(
+  ctx: CanvasRenderingContext2D,
+  elapsedSec: number
+): void {
+  ctx.fillStyle = 'rgba(244, 139, 163, 0.65)';
+  ctx.beginPath();
+  ctx.ellipse(-20, 11.5, 8.5, 4.8, 0, 0, Math.PI * 2);
+  ctx.ellipse(20, 11.5, 8.5, 4.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Confident determined brows
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-21, -5.5);
+  ctx.lineTo(-9, -2.5);
+  ctx.moveTo(21, -5.5);
+  ctx.lineTo(9, -2.5);
+  ctx.stroke();
+
+  // Bright starry wide eyes
+  for (const ex of [-14, 14]) {
+    ctx.beginPath();
+    ctx.arc(ex, 4, 6.2, 0, Math.PI * 2);
+    ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ex - 1.5, 2, 2.3, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFF7D6';
+    ctx.fill();
+  }
+
+  // Cheerful determined grin
+  ctx.beginPath();
+  ctx.arc(0, 12.5, 7, 0.1 * Math.PI, 0.9 * Math.PI);
+  ctx.closePath();
+  ctx.fillStyle = '#E47B92';
+  ctx.fill();
+  ctx.lineWidth = 2.1;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  // Warm red/gold Tết sparkle badge beside temple
+  const pulse = 1 + Math.sin(elapsedSec * 9) * 0.14;
+  ctx.save();
+  ctx.translate(36, -24);
+  ctx.scale(pulse, pulse);
+  ctx.beginPath();
+  ctx.arc(0, 0, 8, 0, Math.PI * 2);
+  ctx.fillStyle = '#E11D48';
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = '#FCD34D';
+  ctx.stroke();
+  ctx.fillStyle = '#FEF08A';
+  ctx.font = '900 9.5px "Fredoka", "Nunito", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('★', 0, 0.6);
+  ctx.restore();
+}
+
+function drawRushModeFaceExpression(
+  ctx: CanvasRenderingContext2D,
+  elapsedSec: number,
+  rushAction: RushBanterKind
+): void {
+  if (rushAction === 'RAISE_PAY') {
+    drawRaisePayExpression(ctx, elapsedSec);
+    return;
+  }
+  if (rushAction === 'SELF_CHEER') {
+    drawSelfCheerExpression(ctx, elapsedSec);
+    return;
+  }
+  drawTiredExpressionAndSweat(ctx, elapsedSec);
+}
+
 function drawCharacterFace(
   ctx: CanvasRenderingContext2D,
   mood: BartenderMood,
   isCelebrating: boolean,
   elapsedSec: number,
   idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null = null,
-  wakeUpProgress = 0
+  wakeUpProgress = 0,
+  isIdolMode = false,
+  rushAction: RushBanterKind = 'RECRUIT'
 ): void {
   const isBlinking = elapsedSec % 3.8 > 3.62;
   const isExcited = mood === 'TIKTOK_DANCE' || isCelebrating;
+  const isTired = mood === 'TIRED' && !isExcited;
   const isYawning = Boolean(!isExcited && idle?.phase === 'STRETCH_YAWN' && idle.phaseElapsed >= 1.15);
   const isDozing = Boolean(!isExcited && idle?.phase === 'DOZE');
   const isDozingEyesClosed = isDozing && computeDozeBlend(idle) > 0.35 && wakeUpProgress <= 0;
+  const isIdleHappyEyes = Boolean(
+    !isExcited &&
+      (idle?.phase === 'SIP_DRINK' || idle?.phase === 'PET_NEKO' || idle?.phase === 'IDLE_GROOVE')
+  );
+  const isIdleWaveWink = Boolean(
+    !isExcited && idle?.phase === 'WAVE_CALL' && Math.floor(idle.phaseElapsed * 1.4) % 2 === 1
+  );
+  const isStartledWake =
+    wakeUpProgress > 0 ||
+    Boolean(!isExcited && idle?.phase === 'WAKE_LOOK' && idle.phaseElapsed < 0.75);
 
-  if (wakeUpProgress > 0) {
+  if (isTired && wakeUpProgress <= 0) {
+    drawRushModeFaceExpression(ctx, elapsedSec, rushAction);
+    return;
+  }
+
+  if (isStartledWake) {
     // Startled shocked face (O.O) with exclamation
     ctx.fillStyle = 'rgba(244, 139, 163, 0.55)';
     ctx.beginPath();
@@ -2111,12 +3012,55 @@ function drawCharacterFace(
   ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = 2.6;
 
-  if (isExcited) {
+  if (isIdolMode) {
+    // Extra rosy idol blush + cute cheek sparkle sticker
+    ctx.fillStyle = 'rgba(255, 118, 162, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(-20, 12, 8.2, 4.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(20, 12, 8.2, 4.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawDanceSparkleStar(ctx, 24, 10, 4.2, '#FFD166');
+
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.lineWidth = 2.6;
+    const isWinking = Math.floor(elapsedSec * 2.2) % 3 === 0;
+    // Left joyful happy arc
+    ctx.beginPath();
+    ctx.arc(-14, 5, 5.5, Math.PI * 1.15, Math.PI * 1.85, false);
+    ctx.stroke();
+
+    if (isWinking) {
+      // Cute playful Idol wink (> < arc on right eye)
+      ctx.beginPath();
+      ctx.moveTo(19, 2);
+      ctx.lineTo(10, 5.5);
+      ctx.lineTo(19, 9);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(14, 5, 5.5, Math.PI * 1.15, Math.PI * 1.85, false);
+      ctx.stroke();
+    }
+  } else if (isExcited || isIdleHappyEyes) {
     ctx.beginPath();
     ctx.arc(-14, 5, 5.5, Math.PI * 1.15, Math.PI * 1.85, false);
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(14, 5, 5.5, Math.PI * 1.15, Math.PI * 1.85, false);
+    ctx.stroke();
+  } else if (isIdleWaveWink) {
+    // Cheerful wink calling viewers to order
+    ctx.beginPath();
+    ctx.arc(-14, 5, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(-15.5, 3.4, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(19, 2);
+    ctx.lineTo(10, 5.5);
+    ctx.lineTo(19, 9);
     ctx.stroke();
   } else if (isYawning || isDozingEyesClosed) {
     // Cozy downward sleepy closed-eye arcs (︶ ︶)
@@ -2202,7 +3146,9 @@ export function drawBartenderForegroundArmsAndSpeech(
   baristaPosX = BARISTA_CENTER_X,
   walkVelocity = 0,
   idleElapsedSec = 0,
-  wakeUpProgress = 0
+  wakeUpProgress = 0,
+  mood: BartenderMood = 'IDLE',
+  rushAction: RushBanterKind = 'RECRUIT'
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
@@ -2239,13 +3185,24 @@ export function drawBartenderForegroundArmsAndSpeech(
   const walkSpeedNorm = clamp01(Math.abs(walkVelocity) / 42);
   const walkHop = -Math.abs(Math.sin(elapsedSec * 14)) * 4.5 * walkSpeedNorm;
   const wakeUpHop = wakeUpProgress > 0 ? -Math.sin(wakeUpProgress * Math.PI) * 14 : 0;
-  const bob = computeCharacterBob(dance, isWorking, elapsedSec, freq) + walkHop + idleBobOffset + wakeUpHop;
+  const isTiredPose = mood === 'TIRED' && !isCelebrating && wakeUpProgress <= 0;
+  const { bobOffset: tiredSlouchBob } = computeRushMoodMotion(
+    isTiredPose,
+    rushAction,
+    elapsedSec
+  );
+  const bob =
+    computeCharacterBob(dance, isWorking, elapsedSec, freq) +
+    walkHop +
+    idleBobOffset +
+    wakeUpHop +
+    tiredSlouchBob;
   const dozeHeadExtraY = idlePose.dozeBlend * 22;
 
   drawCentralBaristaArms(
     ctx,
     baristaPosX,
-    BARISTA_HEAD_Y + idleBobOffset + dozeHeadExtraY,
+    BARISTA_HEAD_Y + idleBobOffset + dozeHeadExtraY + tiredSlouchBob,
     BARISTA_TORSO_Y,
     activeDrink,
     bob,
@@ -2254,7 +3211,9 @@ export function drawBartenderForegroundArmsAndSpeech(
     freq,
     elapsedSec,
     idle,
-    wakeUpProgress
+    wakeUpProgress,
+    mood,
+    rushAction
   );
 
   if (speech && speech.text.trim()) {
@@ -2262,6 +3221,118 @@ export function drawBartenderForegroundArmsAndSpeech(
   }
 
   ctx.restore();
+}
+
+function drawTiredFanningArms(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  headY: number,
+  torsoY: number,
+  bob: number,
+  elapsedSec: number
+): void {
+  const leftShoulderX = cx - 36;
+  const leftShoulderY = torsoY + 24 + bob;
+  const rightShoulderX = cx + 36;
+  const rightShoulderY = torsoY + 24 + bob;
+
+  // Left arm resting wearily on the counter
+  const leftEnd = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 42, torsoY + 62 + bob, -1);
+  drawHandCircle(ctx, leftEnd.x, leftEnd.y);
+
+  // Right arm rapidly fanning near cheek
+  const fanWave = Math.sin(elapsedSec * 12.5) * 9;
+  const fanBob = Math.cos(elapsedSec * 12.5) * 4;
+  const rightHandX = cx + 44 + fanWave;
+  const rightHandY = headY + 18 + fanBob;
+  const rightEnd = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, rightHandX, rightHandY, 1);
+  drawHandCircle(ctx, rightEnd.x, rightEnd.y);
+
+  // Subtle pastel breeze arcs next to fanning hand
+  ctx.save();
+  ctx.strokeStyle = 'rgba(130, 198, 224, 0.78)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(rightEnd.x - 10, rightEnd.y - 4, 8, Math.PI * 0.7, Math.PI * 1.3);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRaisePayBeggingArms(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  torsoY: number,
+  bob: number,
+  elapsedSec: number
+): void {
+  const pleadLift = Math.sin(elapsedSec * 7.5) * 6;
+  const leftEnd = drawCartoonArm(
+    ctx,
+    cx - 36,
+    torsoY + 24 + bob,
+    cx - 28,
+    torsoY + 34 + bob + pleadLift,
+    -1
+  );
+  const rightEnd = drawCartoonArm(
+    ctx,
+    cx + 36,
+    torsoY + 24 + bob,
+    cx + 28,
+    torsoY + 34 + bob + pleadLift,
+    1
+  );
+  drawHandCircle(ctx, leftEnd.x, leftEnd.y);
+  drawHandCircle(ctx, rightEnd.x, rightEnd.y);
+}
+
+function drawSelfCheerFistPumpArms(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  headY: number,
+  torsoY: number,
+  bob: number,
+  elapsedSec: number
+): void {
+  const pumpOffset = Math.sin(elapsedSec * 10.5) * 6;
+  const leftEnd = drawCartoonArm(
+    ctx,
+    cx - 36,
+    torsoY + 24 + bob,
+    cx - 46,
+    headY + 22 + bob + pumpOffset,
+    -1
+  );
+  const rightEnd = drawCartoonArm(
+    ctx,
+    cx + 36,
+    torsoY + 24 + bob,
+    cx + 46,
+    headY + 22 + bob - pumpOffset,
+    1
+  );
+  drawHandCircle(ctx, leftEnd.x, leftEnd.y);
+  drawHandCircle(ctx, rightEnd.x, rightEnd.y);
+}
+
+function drawRushModeArms(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  headY: number,
+  torsoY: number,
+  bob: number,
+  elapsedSec: number,
+  rushAction: RushBanterKind
+): void {
+  if (rushAction === 'RAISE_PAY') {
+    drawRaisePayBeggingArms(ctx, cx, torsoY, bob, elapsedSec);
+    return;
+  }
+  if (rushAction === 'SELF_CHEER') {
+    drawSelfCheerFistPumpArms(ctx, cx, headY, torsoY, bob, elapsedSec);
+    return;
+  }
+  drawTiredFanningArms(ctx, cx, headY, torsoY, bob, elapsedSec);
 }
 
 function drawCentralBaristaArms(
@@ -2276,7 +3347,9 @@ function drawCentralBaristaArms(
   freq: number,
   elapsedSec: number,
   idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null = null,
-  wakeUpProgress = 0
+  wakeUpProgress = 0,
+  mood: BartenderMood = 'IDLE',
+  rushAction: RushBanterKind = 'RECRUIT'
 ): void {
   const leftShoulderX = cx - 36;
   const leftShoulderY = torsoY + 24 + bob;
@@ -2297,6 +3370,11 @@ function drawCentralBaristaArms(
       idle,
       wakeUpProgress
     );
+    return;
+  }
+
+  if (mood === 'TIRED' && (!drink || drink.phase !== 'SHOWCASE')) {
+    drawRushModeArms(ctx, cx, headY, torsoY, bob, elapsedSec, rushAction);
     return;
   }
 
@@ -2524,6 +3602,198 @@ function drawIdleBaristaArms(
     return;
   }
 
+  drawIdlePhaseArms(
+    ctx,
+    phase,
+    cx,
+    headY,
+    torsoY,
+    hipY,
+    counterSurfaceY,
+    leftShoulderX,
+    leftShoulderY,
+    rightShoulderX,
+    rightShoulderY,
+    elapsedSec,
+    idle,
+    idlePose
+  );
+  return;
+}
+
+function drawIdleMiniSipCup(
+  ctx: CanvasRenderingContext2D,
+  cupX: number,
+  cupY: number
+): void {
+  ctx.save();
+  // Cute mini boba cup with straw
+  ctx.beginPath();
+  ctx.moveTo(cupX - 9, cupY - 12);
+  ctx.lineTo(cupX + 9, cupY - 12);
+  ctx.lineTo(cupX + 7, cupY + 12);
+  ctx.lineTo(cupX - 7, cupY + 12);
+  ctx.closePath();
+  ctx.fillStyle = '#F7DFC2';
+  ctx.fill();
+  ctx.lineWidth = 2.0;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  // Straw pointing up toward mouth
+  ctx.beginPath();
+  ctx.moveTo(cupX - 1, cupY - 12);
+  ctx.lineTo(cupX - 4, cupY - 23);
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#F0788C';
+  ctx.stroke();
+
+  // Tiny tapioca pearls inside
+  ctx.fillStyle = '#3B2820';
+  ctx.beginPath();
+  ctx.arc(cupX - 2.5, cupY + 7, 1.7, 0, Math.PI * 2);
+  ctx.arc(cupX + 2.5, cupY + 7, 1.7, 0, Math.PI * 2);
+  ctx.arc(cupX, cupY + 4.5, 1.7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawIdlePinkPhone(
+  ctx: CanvasRenderingContext2D,
+  phoneX: number,
+  phoneY: number,
+  elapsedSec: number
+): void {
+  ctx.save();
+  ctx.translate(phoneX, phoneY);
+  ctx.rotate(-0.18);
+  roundedRectPath(ctx, -9, -15, 18, 30, 4);
+  ctx.fillStyle = '#F9B8CB';
+  ctx.fill();
+  ctx.lineWidth = 2.0;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  // Glowing pastel screen
+  const screenGlow = 0.78 + Math.sin(elapsedSec * 5) * 0.14;
+  roundedRectPath(ctx, -6.5, -11.5, 13, 21, 2.5);
+  ctx.fillStyle = `rgba(224, 247, 255, ${screenGlow.toFixed(2)})`;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawIdleWaveArms(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  headY: number,
+  hipY: number,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number,
+  phaseElapsed: number,
+  isTowardNeko: boolean
+): void {
+  const waveAngle = Math.sin(phaseElapsed * 7.2) * 14;
+  if (isTowardNeko) {
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 34, hipY + 2, -1);
+    drawHandCircle(ctx, handL.x, handL.y);
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 48 + waveAngle * 0.4, headY + 4 + waveAngle * 0.5, 1, 118);
+    drawHandCircle(ctx, handR.x, handR.y);
+    return;
+  }
+  const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 34, hipY + 2, -1);
+  drawHandCircle(ctx, handL.x, handL.y);
+  const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 46 + waveAngle * 0.45, headY - 12 + waveAngle * 0.65, 1, 122);
+  drawHandCircle(ctx, handR.x, handR.y);
+}
+
+function drawIdlePhaseArms(
+  ctx: CanvasRenderingContext2D,
+  phase: IdleBaristaPhase,
+  cx: number,
+  headY: number,
+  torsoY: number,
+  hipY: number,
+  counterSurfaceY: number,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number,
+  elapsedSec: number,
+  idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null,
+  idlePose: typeof reusableIdlePose
+): void {
+  if (phase === 'WAVE_CALL') {
+    drawIdleWaveArms(ctx, cx, headY, hipY, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, idle?.phaseElapsed ?? elapsedSec, false);
+    return;
+  }
+
+  if (phase === 'PET_NEKO') {
+    drawIdleWaveArms(ctx, cx, headY, hipY, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, idle?.phaseElapsed ?? elapsedSec, true);
+    return;
+  }
+
+  if (phase === 'TIDY_STATION') {
+    const t = idle?.phaseElapsed ?? elapsedSec;
+    const reachOffset = Math.sin(t * 4.2) * 10;
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 32, counterSurfaceY - 4, -1, 108);
+    drawHandCircle(ctx, handL.x, handL.y);
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 36 + reachOffset, counterSurfaceY - 12 - Math.abs(reachOffset) * 0.4, 1, 114);
+    drawHandCircle(ctx, handR.x, handR.y);
+    return;
+  }
+
+  if (phase === 'SIP_DRINK') {
+    const t = idle?.phaseElapsed ?? elapsedSec;
+    const sipLift = Math.max(0, Math.sin(t * 2.1)) * 10;
+    const cupX = cx + 10;
+    const cupY = headY + 34 - sipLift;
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 32, hipY + 2, -1);
+    drawHandCircle(ctx, handL.x, handL.y);
+    drawIdleMiniSipCup(ctx, cupX, cupY);
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cupX + 9, cupY + 2, 1, 112);
+    drawHandCircle(ctx, handR.x, handR.y);
+    return;
+  }
+
+  if (phase === 'IDLE_GROOVE') {
+    const groove = Math.sin(elapsedSec * 4.4);
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 40, hipY - 6 + groove * 8, -1, 108);
+    drawHandCircle(ctx, handL.x, handL.y);
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 40, hipY - 6 - groove * 8, 1, 108);
+    drawHandCircle(ctx, handR.x, handR.y);
+    return;
+  }
+
+  if (phase === 'CHECK_PHONE') {
+    const phoneX = cx + 6;
+    const phoneY = torsoY + 34 + Math.sin(elapsedSec * 2.8) * 1.5;
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, phoneX - 10, phoneY + 4, -1, 106);
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, phoneX + 10, phoneY + 4, 1, 106);
+    drawIdlePinkPhone(ctx, phoneX, phoneY, elapsedSec);
+    drawHandCircle(ctx, handL.x, handL.y);
+    drawHandCircle(ctx, handR.x, handR.y);
+    return;
+  }
+
+  if (phase === 'CHIN_REST') {
+    const tap = Math.abs(Math.sin(elapsedSec * 5.0)) * 4;
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 12, headY + 22, -1, 114);
+    drawHandCircle(ctx, handL.x, handL.y);
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 32, counterSurfaceY - 2 - tap, 1, 108);
+    drawHandCircle(ctx, handR.x, handR.y);
+    return;
+  }
+
+  if (phase === 'WAKE_LOOK') {
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 40, leftShoulderY + 12, -1);
+    drawHandCircle(ctx, handL.x, handL.y);
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 40, rightShoulderY + 12, 1);
+    drawHandCircle(ctx, handR.x, handR.y);
+    return;
+  }
+
   if (phase === 'DOZE') {
     // Folded arms glide seamlessly from hipY+4 down onto counter pillow beneath head
     const dozeBlend = idlePose.dozeBlend;
@@ -2537,7 +3807,6 @@ function drawIdleBaristaArms(
     drawHandCircle(ctx, armEnd5.x, armEnd5.y);
     const armEnd6 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, rightX, rightY, 1, 72);
     drawHandCircle(ctx, armEnd6.x, armEnd6.y);
-    return;
   }
 }
 
@@ -2572,7 +3841,7 @@ function drawIdleBaristaArms(
     return;
   }
 
-  // STEP 2 (20–42%): Máy đánh tơi cầm tay trong bát chawan/ca inox / Máy lắc đôi / Ép cam tươi
+  // STEP 2 (20–42%): Máy đánh tơi cầm tay trong bát chawan/ca inox / Máy lắc đôi / Ép & xay trái cây
   if (action === 'tool_prep') {
     drawStep2PrepAction(
       ctx,
@@ -2581,6 +3850,7 @@ function drawIdleBaristaArms(
       leftShoulderY,
       rightShoulderX,
       rightShoulderY,
+      stepProg,
       isFastBoost,
       freq,
       elapsedSec
@@ -2590,6 +3860,21 @@ function drawIdleBaristaArms(
 
   // STEP 3 (42–56%): Với Trà Sữa múc trân châu (42..49%) rồi mới múc đá (49..56%); các món khác múc đá (42..56%)!
   if (action === 'add_ice') {
+    if (recipe.id === 'coconut_coffee') {
+      const jugX = 500;
+      const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
+      const extractFill = clamp01((drink.progress - 42) / 14);
+      drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#5B331E', extractFill * 0.72);
+      const armEndCoffeeL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 16, jugBottomY - 14, -1);
+      drawHandCircle(ctx, armEndCoffeeL.x, armEndCoffeeL.y);
+
+      const machineHandX = 568;
+      const machineHandY = STAGE_METRICS.COUNTER_TOP_Y - 38 + Math.sin(elapsedSec * 4) * 2;
+      const armEndCoffeeR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, machineHandX, machineHandY, 1);
+      drawHandCircle(ctx, armEndCoffeeR.x, armEndCoffeeR.y);
+      return;
+    }
+
     if (isBobaScoopSubstep(drink)) {
       const jarRimX = BAR_STATION_COORDS.BOBA_JAR_X + 10;
       const jarRimY = STAGE_METRICS.COUNTER_TOP_Y - 12;
@@ -2606,6 +3891,43 @@ function drawIdleBaristaArms(
 
       const bobaHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, scoopX, scoopY, 1);
       drawBobaLadleScoopAction(ctx, bobaHand.x, bobaHand.y, scoopCycle > 0.72, elapsedSec);
+      return;
+    }
+
+    if (isBrownSugarCoatSubstep(drink)) {
+      const steadyX = CUP1_CX - CUP_TOP_HALF_W - 2;
+      const steadyY = CUP_TOP_Y + 12;
+      const armEndSteady = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, steadyX, steadyY, -1);
+      drawHandCircle(ctx, armEndSteady.x, armEndSteady.y);
+
+      const swirlAngle = elapsedSec * 7.5;
+      const brushX = CUP1_CX + Math.cos(swirlAngle) * 15;
+      const brushY = CUP_TOP_Y - 11 + Math.sin(swirlAngle) * 3.5;
+      const brushHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, brushX, brushY, 1);
+      drawBrownSugarWallBrushAction(ctx, brushHand.x, brushHand.y, swirlAngle, elapsedSec);
+      return;
+    }
+
+    if (drink.iceLevel === 'NONE') {
+      const warmBob = isHotDrinkOrder(drink) ? Math.sin(elapsedSec * 4.5) * 2.2 : 0;
+      const armEndIdleL = drawCartoonArm(
+        ctx,
+        leftShoulderX,
+        leftShoulderY,
+        CUP1_CX - CUP_TOP_HALF_W - 2,
+        CUP_TOP_Y + 14 + warmBob,
+        -1
+      );
+      drawHandCircle(ctx, armEndIdleL.x, armEndIdleL.y);
+      const armEndIdleR = drawCartoonArm(
+        ctx,
+        rightShoulderX,
+        rightShoulderY,
+        CUP1_CX + CUP_TOP_HALF_W + 2,
+        CUP_TOP_Y + 14 - warmBob,
+        1
+      );
+      drawHandCircle(ctx, armEndIdleR.x, armEndIdleR.y);
       return;
     }
 
@@ -2629,7 +3951,7 @@ function drawIdleBaristaArms(
       iceHand.x,
       iceHand.y,
       1,
-      drink.iceLevel !== 'NONE',
+      true,
       scoopCycle > 0.72,
       elapsedSec
     );
@@ -2653,9 +3975,11 @@ function drawIdleBaristaArms(
       return;
     }
 
-    // 4b. Milk Tea (74..77%): Cất bình shaker rỗng & cầm ca kem cheese lên
+    // 4b. Milk Tea Boba (74..77%): Cất bình shaker rỗng & cầm ca kem cheese lên
+    const pipeline = recipe.recipeType;
+    const creamCapColor = recipe.layers.foamColor ?? recipe.secondaryColor;
     if (
-      drink.recipeId === 'thai_tea' &&
+      pipeline === 'milktea_boba' &&
       drink.progress >= THAI_TEA_POUR_END_PROGRESS &&
       drink.progress < THAI_TEA_CREAM_START_PROGRESS
     ) {
@@ -2666,7 +3990,7 @@ function drawIdleBaristaArms(
       drawSwapToCreamerAction(
         ctx,
         swapT,
-        '#FFF6DC',
+        creamCapColor,
         leftShoulderX,
         leftShoulderY,
         rightShoulderX,
@@ -2675,21 +3999,21 @@ function drawIdleBaristaArms(
       return;
     }
 
-    // 4c. Milk Tea (77..84%): Rót lớp Kem Cheese mịn lên trên cùng sau khi đã rót xong trà sữa!
-    if (drink.recipeId === 'thai_tea' && drink.progress >= THAI_TEA_CREAM_START_PROGRESS) {
+    // 4c. Milk Tea Boba (77..84%): Rót lớp Kem Cheese mịn lên trên cùng sau khi đã rót xong trà sữa!
+    if (pipeline === 'milktea_boba' && drink.progress >= THAI_TEA_CREAM_START_PROGRESS) {
       const armEnd9 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - CUP_TOP_HALF_W - 2, CUP_TOP_Y + 12, -1);
       drawHandCircle(ctx, armEnd9.x, armEnd9.y);
 
       const creamerX = CUP1_CX + 26 + Math.sin(elapsedSec * 4.5) * 4;
       const creamerY = CUP_TOP_Y - 38 + Math.cos(elapsedSec * 4.5) * 2.5;
       const creamHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, creamerX, creamerY, 1);
-      drawBaristaCreamerJugAction(ctx, creamHand.x, creamHand.y, CUP1_CX, 1, elapsedSec, '#FFF6DC');
+      drawBaristaCreamerJugAction(ctx, creamHand.x, creamHand.y, CUP1_CX, 1, elapsedSec, creamCapColor);
       return;
     }
 
     // 4d. Matcha swap beat (0.36..0.48): Cất bịch sữa OATSIDE xong mới cầm bát Matcha lên rót!
     if (
-      drink.recipeId === 'matcha' &&
+      pipeline === 'matcha' &&
       pourRatio > MATCHA_MILK_SPLIT_RATIO &&
       pourRatio <= MATCHA_SWAP_END_RATIO
     ) {
@@ -2708,14 +4032,15 @@ function drawIdleBaristaArms(
       return;
     }
 
-    // 4e. Soda 2-color swap beat (0.32..0.44): Rót xong màu 1 (siro dâu), cất ca màu 1 rồi cầm chai Soda xanh màu 2!
+    // 4e. Soda 2-color swap beat (0.32..0.44 of 56..78%): Rót xong màu 1 (siro), cất ca màu 1 rồi cầm chai Soda màu 2!
+    const sodaPourRatio = pipeline === 'soda' ? resolveSodaPourRatio(drink) : pourRatio;
     if (
-      drink.recipeId === 'berry_soda' &&
-      pourRatio > SODA_SYRUP_SPLIT_RATIO &&
-      pourRatio <= SODA_SWAP_END_RATIO
+      pipeline === 'soda' &&
+      sodaPourRatio > SODA_SYRUP_SPLIT_RATIO &&
+      sodaPourRatio <= SODA_SWAP_END_RATIO
     ) {
       const swapT = clamp01(
-        (pourRatio - SODA_SYRUP_SPLIT_RATIO) / (SODA_SWAP_END_RATIO - SODA_SYRUP_SPLIT_RATIO)
+        (sodaPourRatio - SODA_SYRUP_SPLIT_RATIO) / (SODA_SWAP_END_RATIO - SODA_SYRUP_SPLIT_RATIO)
       );
       drawSodaTwoColorSwapAction(
         ctx,
@@ -2728,9 +4053,10 @@ function drawIdleBaristaArms(
       return;
     }
 
-    // 4f. Cafe & Cacao (75..78%): Cất ca inox & cầm ca kem sữa lên
+    // 4f. Cafe & Cacao with cream cap (75..78%): Cất ca inox & cầm ca kem sữa lên
     if (
-      (drink.recipeId === 'coffee_milk' || drink.recipeId === 'cacao') &&
+      (pipeline === 'coffee' || pipeline === 'cacao') &&
+      recipe.hasCreamCap &&
       drink.progress >= CAFE_POUR_END_PROGRESS &&
       drink.progress < CAFE_CREAM_START_PROGRESS
     ) {
@@ -2738,11 +4064,10 @@ function drawIdleBaristaArms(
         (drink.progress - CAFE_POUR_END_PROGRESS) /
           (CAFE_CREAM_START_PROGRESS - CAFE_POUR_END_PROGRESS)
       );
-      const creamColor = drink.recipeId === 'cacao' ? '#F3DFCE' : '#FFF6E8';
       drawSwapToCreamerAction(
         ctx,
         swapT,
-        creamColor,
+        creamCapColor,
         leftShoulderX,
         leftShoulderY,
         rightShoulderX,
@@ -2751,9 +4076,10 @@ function drawIdleBaristaArms(
       return;
     }
 
-    // 4g. Cafe & Cacao (78..84%): Rót lớp kem mịn lên trên cùng sau khi rót xong!
+    // 4g. Cafe & Cacao with cream cap (78..84%): Rót lớp kem mịn lên trên cùng sau khi rót xong!
     if (
-      (drink.recipeId === 'coffee_milk' || drink.recipeId === 'cacao') &&
+      (pipeline === 'coffee' || pipeline === 'cacao') &&
+      recipe.hasCreamCap &&
       drink.progress >= CAFE_CREAM_START_PROGRESS
     ) {
       const armEnd10 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - CUP_TOP_HALF_W - 2, CUP_TOP_Y + 12, -1);
@@ -2762,18 +4088,33 @@ function drawIdleBaristaArms(
       const creamerX = CUP1_CX + 26 + Math.sin(elapsedSec * 4.5) * 4;
       const creamerY = CUP_TOP_Y - 38 + Math.cos(elapsedSec * 4.5) * 2.5;
       const creamHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, creamerX, creamerY, 1);
-      const creamColor = drink.recipeId === 'cacao' ? '#F3DFCE' : '#FFF6E8';
-      drawBaristaCreamerJugAction(ctx, creamHand.x, creamHand.y, CUP1_CX, 1, elapsedSec, creamColor);
+      drawBaristaCreamerJugAction(ctx, creamHand.x, creamHand.y, CUP1_CX, 1, elapsedSec, creamCapColor);
       return;
     }
 
-    // 4h. Fresh fruit slice rim garnish (78%+ of P4 for Orange, Peach Tea, and Lime Tea)
+    // 4h. Fresh fruit slice rim garnish (78%+ of P4 for Fruit Tea, Soda, Juice & Smoothie, & Strawberry Milk Tea)
     if (
-      (drink.recipeId === 'blue_citrus' ||
-        drink.recipeId === 'peach_tea' ||
-        drink.recipeId === 'lime_tea') &&
+      (recipe.hasFruitGarnish || pipeline === 'juice_smoothie') &&
       drink.progress >= 78
     ) {
+      if (
+        (recipe.id === 'strawberry_milk_tea' || recipe.id === 'lychee_tea') &&
+        drink.progress < 81
+      ) {
+        const grabT = clamp01((drink.progress - 78) / 3);
+        const handleX = BAR_STATION_COORDS.FRIDGE_X + 12;
+        const handleY = BAR_STATION_COORDS.FRIDGE_TOP_Y + 112;
+        const armEndHandle = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, handleX, handleY, -1);
+        drawHandCircle(ctx, armEndHandle.x, armEndHandle.y);
+
+        const pullOut = Math.sin(grabT * Math.PI) * 14;
+        const reachX = BAR_STATION_COORDS.FRIDGE_X + 36 - pullOut;
+        const reachY = BAR_STATION_COORDS.FRIDGE_TOP_Y + 124 + Math.cos(elapsedSec * 5) * 2;
+        const fruitHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, reachX, reachY, 1);
+        drawPlaceFruitGarnishAction(ctx, fruitHand.x, fruitHand.y, 1, recipe.fruitType, recipe.accentColor);
+        return;
+      }
+
       const armEnd11 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - CUP_TOP_HALF_W - 2, CUP_TOP_Y + 12, -1);
       drawHandCircle(ctx, armEnd11.x, armEnd11.y);
 
@@ -2785,8 +4126,20 @@ function drawIdleBaristaArms(
         garnishHand.x,
         garnishHand.y,
         1,
-        RECIPE_MAP[drink.recipeId].fruitType
+        recipe.fruitType,
+        recipe.accentColor
       );
+      return;
+    }
+
+    if (recipe.id === 'coconut_coffee' && drink.progress >= 70 && drink.progress < 73) {
+      const jugX = 500;
+      const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
+      drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#5B331E', 0.72);
+      const armEndPickL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 16, jugBottomY - 14, -1);
+      drawHandCircle(ctx, armEndPickL.x, armEndPickL.y);
+      const armEndPickR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, jugX + 12, jugBottomY - 16, 1);
+      drawHandCircle(ctx, armEndPickR.x, armEndPickR.y);
       return;
     }
 
@@ -2804,16 +4157,27 @@ function drawIdleBaristaArms(
     const armEnd12 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, steadyX, steadyY, 1);
     drawHandCircle(ctx, armEnd12.x, armEnd12.y);
 
-    // Primary (left) hand tilts vessel smoothly downward (shaker drains 0.94 -> 0.0 across pour span!)
-    const shakerPourEnd = drink.recipeId === 'peach_tea' ? 78 : THAI_TEA_POUR_END_PROGRESS;
-    const shakerDrainFrac =
-      pourVessel === 'shaker'
-        ? clamp01(
-            (drink.progress - SHAKER_LIFT_END_PROGRESS) /
-              (shakerPourEnd - SHAKER_LIFT_END_PROGRESS)
-          )
-        : 0;
-    const vesselFillRatio = pourVessel === 'shaker' ? Math.max(0, 0.94 * (1 - shakerDrainFrac)) : 0.85;
+    // Primary (left) hand tilts vessel smoothly downward (shaker, blender jar, measuring jug drain cleanly as cup fills!)
+    let pourStartProg = pourVessel === 'shaker' ? SHAKER_LIFT_END_PROGRESS : 56;
+    let pourEndProg = 78;
+    if (recipe.id === 'coconut_coffee') {
+      pourStartProg = pourVessel === 'shaker' ? SHAKER_LIFT_END_PROGRESS : 73;
+      pourEndProg = pourVessel === 'shaker' ? 70 : 84;
+    } else if (pipeline === 'milktea_boba') {
+      pourEndProg = THAI_TEA_POUR_END_PROGRESS;
+    } else if (pipeline === 'coffee' || pipeline === 'cacao') {
+      pourEndProg = recipe.hasCreamCap ? CAFE_POUR_END_PROGRESS : 82;
+    }
+    const drainFrac = clamp01(
+      (drink.progress - pourStartProg) / Math.max(4, pourEndProg - pourStartProg)
+    );
+    const vesselFillRatio =
+      pourVessel === 'shaker' ||
+      pourVessel === 'blender_jar' ||
+      pourVessel === 'measuring_jug' ||
+      pourVessel === 'steel_pitcher'
+        ? Math.max(0, 0.94 * (1 - drainFrac))
+        : 0.85;
 
     const pourHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, handX, handY, -1);
     drawPourLiquidEffect(ctx, {
@@ -2876,7 +4240,29 @@ function drawIdleBaristaArms(
     return;
   }
 
-  // Beat 3 (96..100%): Clean straw pickup & downward insertion into sealed dome lid hole
+  // Beat 3 (96..100%): Cold drinks get takeaway straw insertion; hot drinks skip straw and hold warm cup ready!
+  if (isHotDrinkOrder(drink)) {
+    const armEndHotL = drawCartoonArm(
+      ctx,
+      leftShoulderX,
+      leftShoulderY,
+      CUP1_CX - CUP_TOP_HALF_W - 2,
+      CUP_TOP_Y + 14,
+      -1
+    );
+    drawHandCircle(ctx, armEndHotL.x, armEndHotL.y);
+    const armEndHotR = drawCartoonArm(
+      ctx,
+      rightShoulderX,
+      rightShoulderY,
+      CUP1_CX + CUP_TOP_HALF_W + 2,
+      CUP_TOP_Y + 14,
+      1
+    );
+    drawHandCircle(ctx, armEndHotR.x, armEndHotR.y);
+    return;
+  }
+
   drawStrawInsertAction(
     ctx,
     drink,
@@ -2982,21 +4368,41 @@ function drawLidPickupAction(
   const lidY = startY + (endY - startY) * easeT - Math.sin(easeT * Math.PI) * 26;
   const lidR = 11 + (CUP_TOP_HALF_W - 11) * easeT;
 
-  // Draw carried dome lid matching exact reduced cup rim width (NO straw, #3B2820 2.5px outline)
+  // Draw carried lid matching cup type (hot sipper cap for hot drinks, dome lid for iced drinks)
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(lidCx, lidY, lidR, Math.PI, 0, false);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255, 253, 249, 0.72)';
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
+  if (isHotDrinkOrder(drink)) {
+    ctx.beginPath();
+    ctx.moveTo(lidCx - lidR, lidY);
+    ctx.lineTo(lidCx - lidR + 3, lidY - 7);
+    ctx.lineTo(lidCx + lidR - 5, lidY - 9);
+    ctx.lineTo(lidCx + lidR - 2, lidY - 9);
+    ctx.lineTo(lidCx + lidR, lidY);
+    ctx.closePath();
+    ctx.fillStyle = '#FFF5E6';
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
 
-  roundedRectPath(ctx, lidCx - lidR - 2.2, lidY - 3.2, (lidR + 2.2) * 2, 6.8, 3.4);
-  ctx.fillStyle = 'rgba(255, 253, 249, 0.92)';
-  ctx.fill();
-  ctx.stroke();
+    roundedRectPath(ctx, lidCx - lidR - 2.2, lidY - 3.2, (lidR + 2.2) * 2, 6.8, 3.4);
+    ctx.fillStyle = '#FFF9EE';
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(lidCx, lidY, lidR, Math.PI, 0, false);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.72)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+
+    roundedRectPath(ctx, lidCx - lidR - 2.2, lidY - 3.2, (lidR + 2.2) * 2, 6.8, 3.4);
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.92)';
+    ctx.fill();
+    ctx.stroke();
+  }
   ctx.restore();
 
   // Right hand lifts & centers dome lid above cup; left hand meets left rim cleanly at end of carry (0px jump into Beat 2)
@@ -3032,11 +4438,12 @@ function drawShakerLiftAction(
   const shakerY = startY + (endY - startY) * easeT - Math.sin(easeT * Math.PI) * 26;
 
   // Draw carried realistic 3-piece tapered boba shaker (cap pops off right before pour)
+  const shakerRecipe = RECIPE_MAP[drink.recipeId];
   ctx.save();
   ctx.translate(shakerX, shakerY);
   ctx.rotate(easeT * 0.35);
   drawRealisticBobaShaker(ctx, {
-    liquidColor: RECIPE_MAP[drink.recipeId].baseColor,
+    liquidColor: shakerRecipe.layers.prepLiquidColor ?? shakerRecipe.baseColor,
     fillRatio: 0.92,
     isCapClosed: easeT < 0.72,
     isPouringTilted: false,
@@ -3287,21 +4694,77 @@ function drawCupPickupAction(
   drawHandCircle(ctx, armEnd31.x, armEnd31.y);
 }
 
-const PREP_LIQUID_COLOR_MAP: Readonly<Record<string, string>> = {
-  matcha: '#A7D397',
-  lime_tea: '#A4D466',
-  coffee_milk: '#5A321C',
-  cacao: '#7B462B',
-  berry_soda: '#E04F6D',
-};
+function resolveSyrupStationCoords(syrupSlot: 1 | 2 | 3 | 4 | 5 = 1): number {
+  const slotMap: Record<1 | 2 | 3 | 4 | 5, number> = {
+    1: BAR_STATION_COORDS.SYRUP_1_X,
+    2: BAR_STATION_COORDS.SYRUP_2_X,
+    3: BAR_STATION_COORDS.SYRUP_3_X,
+    4: BAR_STATION_COORDS.SYRUP_4_X,
+    5: BAR_STATION_COORDS.SYRUP_5_X,
+  };
+  return slotMap[syrupSlot] ?? BAR_STATION_COORDS.SYRUP_1_X;
+}
 
-const PREP_FOAM_COLOR_MAP: Readonly<Record<string, string>> = {
-  matcha: '#DCF0CE',
-  lime_tea: '#EFF9DC',
-  coffee_milk: '#FFF6E8',
-  cacao: '#F3DFCE',
-  berry_soda: '#FFD6E0',
-};
+function drawCoconutMilkCarton(
+  ctx: CanvasRenderingContext2D,
+  hx: number,
+  hy: number
+): void {
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  roundedRectPath(ctx, -8, -13, 16, 22, 3);
+  ctx.fillStyle = '#FFFDF7';
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#9ED8E8';
+  ctx.fillRect(-7, -3, 14, 7);
+  ctx.beginPath();
+  ctx.arc(0, 0.5, 2.8, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFF8EE';
+  ctx.fill();
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.restore();
+  drawHandCircle(ctx, hx, hy);
+}
+
+function drawOatsideMilkPourPrep(
+  ctx: CanvasRenderingContext2D,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number,
+  fillRatio: number,
+  elapsedSec: number
+): void {
+  const jugX = BAR_STATION_COORDS.PREP_PAD_X;
+  const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
+  const clampedFill = clamp01(fillRatio);
+  drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#FFFDF7', 0.22 + clampedFill * 0.68);
+  const armEndLeft = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 16, jugBottomY - 14, -1);
+  drawHandCircle(ctx, armEndLeft.x, armEndLeft.y);
+
+  const cartonX = jugX + 34;
+  const cartonY = jugBottomY - 64 + Math.sin(elapsedSec * 4) * 2;
+  const milkHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cartonX, cartonY, 1);
+  drawPourLiquidEffect(ctx, {
+    toolType: 'oatside_milk',
+    handX: milkHand.x,
+    handY: milkHand.y,
+    cupCx: jugX,
+    side: 1,
+    liquidColor: '#FFFDF7',
+    accentColor: '#FFFDF7',
+    targetSurfaceY: jugBottomY - 8 - (0.22 + clampedFill * 0.68) * 22,
+    isFastBoost: false,
+    isSodaFizz: false,
+    elapsedSec,
+  });
+  drawHandCircle(ctx, milkHand.x, milkHand.y);
+}
 
 function drawStep1DispenseAction(
   ctx: CanvasRenderingContext2D,
@@ -3315,12 +4778,17 @@ function drawStep1DispenseAction(
 ): void {
   const fillLevel = 0.25 + stepProg * 0.68;
 
-  // Sub-step 15..20% (non-matcha): Press Sugar Dispenser Button on counter (x=171)!
+  // Sub-step 15..20% (non-matcha/cacao/brown sugar): Press Sugar Dispenser Button on counter!
   if (isSugarButtonSubstep(drink)) {
     const jugX = BAR_STATION_COORDS.SUGAR_BTN_X + 26;
     const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
-    const jugColor = RECIPE_MAP[drink.recipeId].baseColor;
-    drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, jugColor, 0.72);
+    const sugarRecipe = RECIPE_MAP[drink.recipeId];
+    const isJuiceSmoothieSugar = sugarRecipe.recipeType === 'juice_smoothie';
+    const jugColor = isJuiceSmoothieSugar
+      ? '#F7E3B5'
+      : (sugarRecipe.layers.prepLiquidColor ?? sugarRecipe.baseColor);
+    const jugFill = isJuiceSmoothieSugar ? 0.16 : 0.72;
+    drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, jugColor, jugFill);
 
     // Right hand steadies measuring cup beside sugar chute
     const armEnd32 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, jugX + 14, jugBottomY - 16, 1);
@@ -3335,80 +4803,162 @@ function drawStep1DispenseAction(
     return;
   }
 
-  // Matcha Sub-step 1 (10.5..13%): Reach up & bring green MATCHA canister down from shelf to prep zone
-  if (isMatchaGrabSubstep(drink)) {
-    drawMatchaShelfTransferAction(
+  // Powdered Tea / Cacao Sub-step 1 (10.5..13%): Reach up & bring MATCHA / CACAO canister down from shelf to prep zone
+  if (isMatchaGrabSubstep(drink) || isCacaoGrabSubstep(drink)) {
+    drawCanisterShelfTransferAction(
       ctx,
       drink,
       leftShoulderX,
       leftShoulderY,
       rightShoulderX,
       rightShoulderY,
-      true
+      true,
+      isCacaoGrabSubstep(drink) ? 'cacao' : 'matcha'
     );
     return;
   }
 
-  // Matcha Sub-step 2 (13..17.5%): Scoop green matcha powder with bamboo spoon into chawan bowl + fine green dust
-  if (isMatchaScoopSubstep(drink)) {
-    drawMatchaPowderScoopAction(
+  // Powdered Tea / Cacao Sub-step 2 (13..17.5%): Scoop powder with bamboo spoon into prep vessel
+  if (isMatchaScoopSubstep(drink) || isCacaoScoopSubstep(drink)) {
+    drawPowderScoopAction(
       ctx,
       drink,
       leftShoulderX,
       leftShoulderY,
       rightShoulderX,
       rightShoulderY,
-      elapsedSec
+      elapsedSec,
+      isCacaoScoopSubstep(drink) ? 'cacao' : 'matcha'
     );
     return;
   }
 
-  // Matcha Sub-step 3 (17.5..20%): Close bamboo lid & set MATCHA canister neatly back onto lower shelf
-  if (isMatchaReturnSubstep(drink)) {
-    drawMatchaShelfTransferAction(
+  // Powdered Tea / Cacao Sub-step 3 (17.5..20%): Close lid & return canister neatly onto shelf
+  if (isMatchaReturnSubstep(drink) || isCacaoReturnSubstep(drink)) {
+    drawCanisterShelfTransferAction(
       ctx,
       drink,
       leftShoulderX,
       leftShoulderY,
       rightShoulderX,
       rightShoulderY,
-      false
+      false,
+      isCacaoReturnSubstep(drink) ? 'cacao' : 'matcha'
     );
     return;
   }
 
-  if (drink.recipeId === 'thai_tea') {
-    const jugX = BAR_STATION_COORDS.TEA_URN_1_SPIGOT_X;
+  const recipe = RECIPE_MAP[drink.recipeId];
+  const pipeline = recipe.recipeType;
+
+  if (pipeline === 'milktea_boba') {
+    // 1. Taro milk tea: pour Oatside milk first (7..11.5%), then pump Taro syrup (11.5..15%)
+    if (recipe.id === 'taro_milk_tea') {
+      if (drink.progress < TEA_URN_DISPENSE_END_PROGRESS) {
+        const milkFill =
+          (drink.progress - CUP_PICKUP_END_PROGRESS) /
+          (TEA_URN_DISPENSE_END_PROGRESS - CUP_PICKUP_END_PROGRESS);
+        drawOatsideMilkPourPrep(
+          ctx,
+          leftShoulderX,
+          leftShoulderY,
+          rightShoulderX,
+          rightShoulderY,
+          milkFill,
+          elapsedSec
+        );
+        return;
+      }
+
+      const syrupX = resolveSyrupStationCoords(recipe.syrupSlot);
+      const jugBottomY = 446;
+      drawGraduatedMeasuringCup(ctx, syrupX, jugBottomY, recipe.baseColor, fillLevel);
+      const armEndTaroL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, syrupX - 18, jugBottomY - 16, -1);
+      drawHandCircle(ctx, armEndTaroL.x, armEndTaroL.y);
+
+      const pumpHandY = 350 + Math.abs(Math.sin(elapsedSec * 8)) * 4;
+      const armEndTaroR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, syrupX + 4, pumpHandY, 1);
+      drawHandCircle(ctx, armEndTaroR.x, armEndTaroR.y);
+      return;
+    }
+
+    // 2. Brown sugar boba milk: pour fresh Oatside milk directly (7..20%)
+    if (recipe.id === 'brown_sugar_milk') {
+      const milkFill =
+        (drink.progress - CUP_PICKUP_END_PROGRESS) /
+        (DISPENSE_END_PROGRESS - CUP_PICKUP_END_PROGRESS);
+      drawOatsideMilkPourPrep(
+        ctx,
+        leftShoulderX,
+        leftShoulderY,
+        rightShoulderX,
+        rightShoulderY,
+        milkFill,
+        elapsedSec
+      );
+      return;
+    }
+
+    // 3. Strawberry Milk Tea: Urn 1 (TRÀ SỮA) then pink Syrup #1 on shelf
+    if (recipe.id === 'strawberry_milk_tea') {
+      if (drink.progress < 13.76) {
+        const jugX = BAR_STATION_COORDS.TEA_URN_1_SPIGOT_X;
+        const jugBottomY = 444;
+        drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#D7A378', fillLevel);
+        const armEndSmL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 18, jugBottomY - 16, -1);
+        drawHandCircle(ctx, armEndSmL.x, armEndSmL.y);
+
+        const armEndSmR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, jugX + 6, 368, 1);
+        drawHandCircle(ctx, armEndSmR.x, armEndSmR.y);
+        return;
+      }
+
+      const syrupX = resolveSyrupStationCoords(recipe.syrupSlot);
+      const jugBottomY = 446;
+      drawGraduatedMeasuringCup(ctx, syrupX, jugBottomY, recipe.baseColor, fillLevel);
+      const armEndSyL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, syrupX - 18, jugBottomY - 16, -1);
+      drawHandCircle(ctx, armEndSyL.x, armEndSyL.y);
+
+      const pumpHandY = 350 + Math.abs(Math.sin(elapsedSec * 8)) * 4;
+      const armEndSyR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, syrupX + 4, pumpHandY, 1);
+      drawHandCircle(ctx, armEndSyR.x, armEndSyR.y);
+      return;
+    }
+
+    // 4. Traditional Milk Tea (Urn 1: TRÀ SỮA) & Thai Green Tea (Urn 2: THÁI XANH)
+    const isThaiGreen = recipe.id === 'thai_green_tea';
+    const jugX = isThaiGreen
+      ? BAR_STATION_COORDS.TEA_URN_2_SPIGOT_X
+      : BAR_STATION_COORDS.TEA_URN_1_SPIGOT_X;
     const jugBottomY = 444;
-    drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#D89E68', fillLevel);
+    drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, recipe.baseColor, fillLevel);
     const armEnd34 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 18, jugBottomY - 16, -1);
     drawHandCircle(ctx, armEnd34.x, armEnd34.y);
 
-    const leverX = BAR_STATION_COORDS.TEA_URN_1_SPIGOT_X + 6;
+    const leverX = jugX + 6;
     const leverY = 368;
     const armEnd35 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, leverX, leverY, 1);
     drawHandCircle(ctx, armEnd35.x, armEnd35.y);
     return;
   }
 
-  if (drink.recipeId === 'peach_tea' || drink.recipeId === 'lime_tea') {
+  if (pipeline === 'fruit_tea') {
     if (drink.progress < TEA_URN_DISPENSE_END_PROGRESS) {
-      const jugX = BAR_STATION_COORDS.TEA_URN_2_SPIGOT_X;
+      const jugX = BAR_STATION_COORDS.TEA_URN_3_SPIGOT_X;
       const jugBottomY = 444;
       drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#C98A4B', fillLevel);
       const armEnd36 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 18, jugBottomY - 16, -1);
       drawHandCircle(ctx, armEnd36.x, armEnd36.y);
 
-      const leverX = BAR_STATION_COORDS.TEA_URN_2_SPIGOT_X + 6;
+      const leverX = BAR_STATION_COORDS.TEA_URN_3_SPIGOT_X + 6;
       const leverY = 368;
       const armEnd37 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, leverX, leverY, 1);
       drawHandCircle(ctx, armEnd37.x, armEnd37.y);
       return;
     }
 
-    const isPeach = drink.recipeId === 'peach_tea';
-    const syrupX = isPeach ? BAR_STATION_COORDS.SYRUP_2_X : BAR_STATION_COORDS.SYRUP_3_X;
-    const syrupColor = isPeach ? '#FF9D5C' : '#A4D466';
+    const syrupX = resolveSyrupStationCoords(recipe.syrupSlot);
+    const syrupColor = recipe.baseColor;
     const jugBottomY = 446;
     drawGraduatedMeasuringCup(ctx, syrupX, jugBottomY, syrupColor, fillLevel);
     const armEnd38 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, syrupX - 18, jugBottomY - 16, -1);
@@ -3420,10 +4970,59 @@ function drawStep1DispenseAction(
     return;
   }
 
-  if (drink.recipeId === 'coffee_milk' || drink.recipeId === 'cacao') {
+  if (recipe.id === 'coconut_coffee') {
+    if (drink.progress < TEA_URN_DISPENSE_END_PROGRESS) {
+      const grabT = clamp01(
+        (drink.progress - CUP_PICKUP_END_PROGRESS) /
+          (TEA_URN_DISPENSE_END_PROGRESS - CUP_PICKUP_END_PROGRESS)
+      );
+      const handleX = BAR_STATION_COORDS.FRIDGE_X + 12;
+      const handleY = BAR_STATION_COORDS.FRIDGE_TOP_Y + 112;
+      const armEndHandle = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, handleX, handleY, -1);
+      drawHandCircle(ctx, armEndHandle.x, armEndHandle.y);
+
+      const pullOut = Math.sin(grabT * Math.PI) * 14;
+      const reachX = BAR_STATION_COORDS.FRIDGE_X + 36 - pullOut;
+      const reachY = BAR_STATION_COORDS.FRIDGE_TOP_Y + 174 + Math.cos(elapsedSec * 5) * 2;
+      const cartonHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, reachX, reachY, 1);
+      drawCoconutMilkCarton(ctx, cartonHand.x, cartonHand.y);
+      return;
+    }
+
+    if (drink.progress < 15.5) {
+      const binRimX = BAR_STATION_COORDS.ICE_BIN_X + 10;
+      const binRimY = STAGE_METRICS.COUNTER_TOP_Y - 12;
+      const armEndBin = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, binRimX, binRimY, -1);
+      drawHandCircle(ctx, armEndBin.x, armEndBin.y);
+
+      const scoopCycle = (Math.sin(elapsedSec * 5.6) + 1) * 0.5;
+      const startX = BAR_STATION_COORDS.ICE_BIN_X + 8;
+      const endX = 188;
+      const startY = STAGE_METRICS.COUNTER_TOP_Y - 22;
+      const endY = STAGE_METRICS.COUNTER_TOP_Y - 36;
+      const scoopX = startX + (endX - startX) * scoopCycle;
+      const scoopY = startY + (endY - startY) * scoopCycle - Math.sin(scoopCycle * Math.PI) * 18;
+      const iceHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, scoopX, scoopY, 1);
+      drawIceScoopAndCubes(ctx, iceHand.x, iceHand.y, 1, true, scoopCycle > 0.72, elapsedSec);
+      return;
+    }
+
+    const shakerX = 186;
+    const shakerTopY = STAGE_METRICS.COUNTER_TOP_Y - 40;
+    const armEndSteady = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, shakerX - 10, shakerTopY + 16, -1);
+    drawHandCircle(ctx, armEndSteady.x, armEndSteady.y);
+
+    const pourHandX = shakerX + 10;
+    const pourHandY = shakerTopY - 20 + Math.sin(elapsedSec * 5) * 2;
+    const cartonHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, pourHandX, pourHandY, 1);
+    drawCoconutMilkCarton(ctx, cartonHand.x, cartonHand.y);
+    return;
+  }
+
+  if (pipeline === 'coffee') {
     const jugX = 500;
     const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
-    const jugLiquidColor = drink.recipeId === 'cacao' ? '#9C6140' : '#F5E4CC';
+    const jugLiquidColor = recipe.layers.prepLiquidColor ?? recipe.baseColor;
     drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, jugLiquidColor, fillLevel * 0.65);
     const armEnd40 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 16, jugBottomY - 14, -1);
     drawHandCircle(ctx, armEnd40.x, armEnd40.y);
@@ -3435,61 +5034,78 @@ function drawStep1DispenseAction(
     return;
   }
 
-  if (drink.recipeId === 'berry_soda') {
-    const jugX = BAR_STATION_COORDS.SYRUP_1_X;
+  if (pipeline === 'soda') {
+    const jugX = resolveSyrupStationCoords(recipe.syrupSlot);
     const jugBottomY = 446;
-    drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#E04F6D', fillLevel);
+    drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, recipe.layers.bottomColor, fillLevel);
     const armEnd42 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 18, jugBottomY - 16, -1);
     drawHandCircle(ctx, armEnd42.x, armEnd42.y);
 
     const pumpHandY = 350 + Math.abs(Math.sin(elapsedSec * 8)) * 4;
-    const armEnd43 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, BAR_STATION_COORDS.SYRUP_1_X + 4, pumpHandY, 1);
+    const armEnd43 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, jugX + 4, pumpHandY, 1);
     drawHandCircle(ctx, armEnd43.x, armEnd43.y);
     return;
   }
 
-  if (drink.recipeId === 'blue_citrus') {
-    const jugX = 276;
-    const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
-    drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#FF9526', fillLevel * 0.6);
-    const armEnd44 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 16, jugBottomY - 14, -1);
-    drawHandCircle(ctx, armEnd44.x, armEnd44.y);
+  if (pipeline === 'juice_smoothie') {
+    if (isFridgeGrabSubstep(drink)) {
+      const grabT = clamp01(
+        (drink.progress - CUP_PICKUP_END_PROGRESS) /
+          (TEA_URN_DISPENSE_END_PROGRESS - CUP_PICKUP_END_PROGRESS)
+      );
+      const shelfTargetYMap: Readonly<Partial<Record<FruitGarnishType, number>>> = {
+        orange: BAR_STATION_COORDS.FRIDGE_TOP_Y + 72,
+        mango: BAR_STATION_COORDS.FRIDGE_TOP_Y + 72,
+        passion: BAR_STATION_COORDS.FRIDGE_TOP_Y + 72,
+        watermelon: BAR_STATION_COORDS.FRIDGE_TOP_Y + 124,
+        berry: BAR_STATION_COORDS.FRIDGE_TOP_Y + 124,
+        blueberry: BAR_STATION_COORDS.FRIDGE_TOP_Y + 124,
+        lychee: BAR_STATION_COORDS.FRIDGE_TOP_Y + 124,
+        avocado: BAR_STATION_COORDS.FRIDGE_TOP_Y + 176,
+        guava: BAR_STATION_COORDS.FRIDGE_TOP_Y + 176,
+      };
+      const fruitShelfY = shelfTargetYMap[recipe.fruitType] ?? (BAR_STATION_COORDS.FRIDGE_TOP_Y + 100);
+      const handleX = BAR_STATION_COORDS.FRIDGE_X + 12;
+      const handleY = BAR_STATION_COORDS.FRIDGE_TOP_Y + 112;
+      const armEndHandle = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, handleX, handleY, -1);
+      drawHandCircle(ctx, armEndHandle.x, armEndHandle.y);
 
-    const orangeX = 302;
-    const orangeY = STAGE_METRICS.COUNTER_TOP_Y - 26 + Math.sin(elapsedSec * 5) * 3;
-    const orangeHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, orangeX, orangeY, 1);
-    drawPlaceFruitGarnishAction(ctx, orangeHand.x, orangeHand.y, 1, 'orange');
+      const pullOut = Math.sin(grabT * Math.PI) * 14;
+      const reachX = BAR_STATION_COORDS.FRIDGE_X + 36 - pullOut;
+      const reachY = fruitShelfY + Math.cos(elapsedSec * 5) * 2;
+      const fruitHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, reachX, reachY, 1);
+      drawPlaceFruitGarnishAction(ctx, fruitHand.x, fruitHand.y, 1, recipe.fruitType, recipe.accentColor);
+      return;
+    }
+
+    const juicerCx = BAR_STATION_COORDS.JUICER_X;
+    const counterBaseY = STAGE_METRICS.COUNTER_TOP_Y + 14;
+    const pitcherX = juicerCx + 36;
+    drawGraduatedMeasuringCup(ctx, pitcherX, counterBaseY, recipe.baseColor, 0);
+    const armEndLeft = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, pitcherX - 10, counterBaseY - 12, -1);
+    drawHandCircle(ctx, armEndLeft.x, armEndLeft.y);
+
+    // Right hand feeds fresh fruit slice directly into top cylindrical feed chute of multi-purpose machine!
+    const feedX = juicerCx + 4;
+    const feedY = counterBaseY - 82 + Math.sin(elapsedSec * 5) * 4;
+    const fruitHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, feedX, feedY, 1);
+    drawPlaceFruitGarnishAction(ctx, fruitHand.x, fruitHand.y, 1, recipe.fruitType, recipe.accentColor);
     return;
   }
 
   // Matcha Sub-step 7..10.5%: Pour OATSIDE milk into graduated measuring cup on open right-center prep pad
-  const milkFill = clamp01(
+  const milkFill =
     (drink.progress - CUP_PICKUP_END_PROGRESS) /
-      (MATCHA_MILK_PREP_END_PROGRESS - CUP_PICKUP_END_PROGRESS)
+    (MATCHA_MILK_PREP_END_PROGRESS - CUP_PICKUP_END_PROGRESS);
+  drawOatsideMilkPourPrep(
+    ctx,
+    leftShoulderX,
+    leftShoulderY,
+    rightShoulderX,
+    rightShoulderY,
+    milkFill,
+    elapsedSec
   );
-  const jugX = BAR_STATION_COORDS.PREP_PAD_X;
-  const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
-  drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#FFFDF7', 0.22 + milkFill * 0.68);
-  const armEnd45 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 16, jugBottomY - 14, -1);
-  drawHandCircle(ctx, armEnd45.x, armEnd45.y);
-
-  const cartonX = jugX + 34;
-  const cartonY = jugBottomY - 64 + Math.sin(elapsedSec * 4) * 2;
-  const milkHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cartonX, cartonY, 1);
-  drawPourLiquidEffect(ctx, {
-    toolType: 'oatside_milk',
-    handX: milkHand.x,
-    handY: milkHand.y,
-    cupCx: jugX,
-    side: 1,
-    liquidColor: '#FFFDF7',
-    accentColor: '#FFFDF7',
-    targetSurfaceY: jugBottomY - 8 - (0.22 + milkFill * 0.68) * 22,
-    isFastBoost: false,
-    isSodaFizz: false,
-    elapsedSec,
-  });
-  drawHandCircle(ctx, milkHand.x, milkHand.y);
 }
 
 // Dedicated clear counter prep zone (404..482) strictly clear of MENU (282..316), Center Cup (337..383), and Cup Stack (486+)
@@ -3497,8 +5113,6 @@ const MATCHA_CHAWAN_COUNTER_X = BAR_STATION_COORDS.PREP_PAD_X; // 420
 const MATCHA_CHAWAN_COUNTER_BOTTOM_Y = STAGE_METRICS.COUNTER_TOP_Y + 12;
 const MATCHA_TIN_COUNTER_X = 466;
 const MATCHA_TIN_COUNTER_CY = STAGE_METRICS.COUNTER_TOP_Y - 13;
-const MATCHA_TIN_SHELF_X = BAR_STATION_COORDS.MATCHA_TIN_X;
-const MATCHA_TIN_SHELF_Y = BAR_STATION_COORDS.MATCHA_TIN_Y + 1;
 
 function drawHeldMatchaChawan(
   ctx: CanvasRenderingContext2D,
@@ -3579,25 +5193,134 @@ function drawCounterChawanWithPowder(
   ctx.restore();
 }
 
-function drawMatchaShelfTransferAction(
+type PowderCanisterVariant = 'matcha' | 'cacao';
+
+interface PowderCanisterPreset {
+  shelfX: number;
+  shelfY: number;
+  powderFill: string;
+  dustMain: string;
+  dustAlt: string;
+  dustCloudRgb: string;
+}
+
+const POWDER_CANISTER_PRESETS: Record<PowderCanisterVariant, PowderCanisterPreset> = {
+  matcha: {
+    shelfX: BAR_STATION_COORDS.MATCHA_TIN_X,
+    shelfY: BAR_STATION_COORDS.MATCHA_TIN_Y + 1,
+    powderFill: '#75B45D',
+    dustMain: '#5F9A49',
+    dustAlt: '#8BC478',
+    dustCloudRgb: '139, 196, 120',
+  },
+  cacao: {
+    shelfX: BAR_STATION_COORDS.CACAO_TIN_X,
+    shelfY: BAR_STATION_COORDS.CACAO_TIN_Y,
+    powderFill: '#7B462B',
+    dustMain: '#63341D',
+    dustAlt: '#9C6242',
+    dustCloudRgb: '123, 70, 43',
+  },
+};
+
+function drawCacaoCanister(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  isLidOpen = false
+): void {
+  const w = 32;
+  const h = 34;
+  const x = cx - w * 0.5;
+  const y = cy - h * 0.5;
+
+  ctx.save();
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+  roundedRectPath(ctx, x, y + 6, w, h - 6, 6);
+  ctx.fillStyle = '#7B462B';
+  ctx.fill();
+  ctx.stroke();
+
+  if (isLidOpen) {
+    ctx.beginPath();
+    ctx.ellipse(cx, y + 7, w * 0.42, 4.0, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#4E2918';
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+  } else {
+    roundedRectPath(ctx, x - 1, y + 1, w + 2, 7.5, 3.5);
+    ctx.fillStyle = '#D99B66';
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  roundedRectPath(ctx, x + 3.5, y + 14, w - 7, 13, 3);
+  ctx.fillStyle = '#F3DFCE';
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  ctx.font = '900 5.8px "Fredoka", "Nunito", sans-serif';
+  ctx.fillStyle = '#4E2918';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('CACAO', cx, y + 20.8);
+  ctx.restore();
+}
+
+function drawCounterPrepVesselForPowder(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  bottomY: number,
+  powderFillRatio: number,
+  variant: PowderCanisterVariant
+): void {
+  if (variant === 'matcha') {
+    drawCounterChawanWithPowder(ctx, cx, bottomY, powderFillRatio);
+    return;
+  }
+  drawGraduatedMeasuringCup(ctx, cx, bottomY, '#FFFDF7', 0.58);
+  const clampedPowder = clamp01(powderFillRatio);
+  if (clampedPowder > 0.05) {
+    ctx.save();
+    ctx.fillStyle = '#7B462B';
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.lineWidth = 1.5;
+    const rx = 5 + clampedPowder * 7.5;
+    const ry = 2 + clampedPowder * 2.8;
+    ctx.beginPath();
+    ctx.ellipse(cx, bottomY - 22, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawCanisterShelfTransferAction(
   ctx: CanvasRenderingContext2D,
   drink: ActiveDrink,
   leftShoulderX: number,
   leftShoulderY: number,
   rightShoulderX: number,
   rightShoulderY: number,
-  isGrabbingDown: boolean
+  isGrabbingDown: boolean,
+  variant: PowderCanisterVariant = 'matcha'
 ): void {
+  const preset = POWDER_CANISTER_PRESETS[variant];
   const startProg = isGrabbingDown ? MATCHA_MILK_PREP_END_PROGRESS : MATCHA_SCOOP_END_PROGRESS;
   const endProg = isGrabbingDown ? MATCHA_GRAB_END_PROGRESS : MATCHA_SHELF_END_PROGRESS;
   const rawT = clamp01((drink.progress - startProg) / Math.max(0.5, endProg - startProg));
 
-  // Keep chawan resting visibly on counter while tin is picked from shelf / returned to shelf
-  drawCounterChawanWithPowder(
+  // Keep prep vessel resting visibly on counter while tin is picked from shelf / returned to shelf
+  drawCounterPrepVesselForPowder(
     ctx,
     MATCHA_CHAWAN_COUNTER_X,
     MATCHA_CHAWAN_COUNTER_BOTTOM_Y,
-    isGrabbingDown ? 0 : 1
+    isGrabbingDown ? 0 : 1,
+    variant
   );
 
   let tinCx: number;
@@ -3606,53 +5329,58 @@ function drawMatchaShelfTransferAction(
   if (isGrabbingDown) {
     const reachPhase = 0.25;
     if (rawT < reachPhase) {
-      tinCx = MATCHA_TIN_SHELF_X;
-      tinCy = MATCHA_TIN_SHELF_Y;
+      tinCx = preset.shelfX;
+      tinCy = preset.shelfY;
     } else {
       const carryT = clamp01((rawT - reachPhase) / (1 - reachPhase));
       const easeT = carryT * carryT * (3 - 2 * carryT);
-      tinCx = MATCHA_TIN_SHELF_X + (MATCHA_TIN_COUNTER_X - MATCHA_TIN_SHELF_X) * easeT;
+      tinCx = preset.shelfX + (MATCHA_TIN_COUNTER_X - preset.shelfX) * easeT;
       tinCy =
-        MATCHA_TIN_SHELF_Y +
-        (MATCHA_TIN_COUNTER_CY - MATCHA_TIN_SHELF_Y) * easeT -
+        preset.shelfY +
+        (MATCHA_TIN_COUNTER_CY - preset.shelfY) * easeT -
         Math.sin(easeT * Math.PI) * 18;
     }
   } else {
     const liftEnd = 0.78;
     if (rawT > liftEnd) {
-      tinCx = MATCHA_TIN_SHELF_X;
-      tinCy = MATCHA_TIN_SHELF_Y;
+      tinCx = preset.shelfX;
+      tinCy = preset.shelfY;
     } else {
       const carryT = clamp01(rawT / liftEnd);
       const easeT = carryT * carryT * (3 - 2 * carryT);
-      tinCx = MATCHA_TIN_COUNTER_X + (MATCHA_TIN_SHELF_X - MATCHA_TIN_COUNTER_X) * easeT;
+      tinCx = MATCHA_TIN_COUNTER_X + (preset.shelfX - MATCHA_TIN_COUNTER_X) * easeT;
       tinCy =
         MATCHA_TIN_COUNTER_CY +
-        (MATCHA_TIN_SHELF_Y - MATCHA_TIN_COUNTER_CY) * easeT -
+        (preset.shelfY - MATCHA_TIN_COUNTER_CY) * easeT -
         Math.sin(easeT * Math.PI) * 20;
     }
   }
 
-  // Left hand steadies chawan (or waits naturally near counter center)
+  // Left hand steadies prep vessel near counter center
   const leftHandX = MATCHA_CHAWAN_COUNTER_X - 20;
   const leftHandY = MATCHA_CHAWAN_COUNTER_BOTTOM_Y - 12;
   const armEnd46 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, leftHandX, leftHandY, -1);
   drawHandCircle(ctx, armEnd46.x, armEnd46.y);
 
-  // Right arm reaches up & carries sage-green MATCHA canister smoothly
+  // Right arm reaches up & carries canister smoothly
   const gripX = tinCx + 15;
   const gripY = tinCy - 2;
   const tinHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, gripX, gripY, 1);
-  drawMatchaCanister(ctx, tinCx, tinCy, false);
+  if (variant === 'cacao') {
+    drawCacaoCanister(ctx, tinCx, tinCy, false);
+  } else {
+    drawMatchaCanister(ctx, tinCx, tinCy, false);
+  }
   drawHandCircle(ctx, tinHand.x, tinHand.y);
 }
 
-function drawMatchaScoopSpoon(
+function drawPowderScoopSpoon(
   ctx: CanvasRenderingContext2D,
   hx: number,
   hy: number,
   hasPowderOnSpoon: boolean,
-  tiltRad: number
+  tiltRad: number,
+  powderColor: string
 ): void {
   ctx.save();
   ctx.translate(hx, hy);
@@ -3660,7 +5388,7 @@ function drawMatchaScoopSpoon(
   ctx.lineWidth = 2.0;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
-  // Warm bamboo chashaku scoop handle & curved bowl tip
+  // Warm bamboo scoop handle & curved bowl tip
   roundedRectPath(ctx, -20, -2.5, 23, 5, 2.2);
   ctx.fillStyle = '#E5B887';
   ctx.fill();
@@ -3676,7 +5404,7 @@ function drawMatchaScoopSpoon(
     ctx.beginPath();
     ctx.ellipse(-22, -1.6, 4.4, 2.8, 0, Math.PI, 0, false);
     ctx.closePath();
-    ctx.fillStyle = '#75B45D';
+    ctx.fillStyle = powderColor;
     ctx.fill();
     ctx.lineWidth = 1.4;
     ctx.stroke();
@@ -3684,28 +5412,27 @@ function drawMatchaScoopSpoon(
   ctx.restore();
 }
 
-function drawMatchaPowderDust(
+function drawPowderDust(
   ctx: CanvasRenderingContext2D,
   originX: number,
   originY: number,
   targetX: number,
   targetY: number,
-  elapsedSec: number
+  elapsedSec: number,
+  preset: PowderCanisterPreset
 ): void {
   ctx.save();
-  // Soft emerald dust cloud puff right at sprinkle point
   const cloudPulse = 0.65 + Math.sin(elapsedSec * 14) * 0.25;
-  ctx.fillStyle = `rgba(139, 196, 120, ${(0.42 * cloudPulse).toFixed(2)})`;
+  ctx.fillStyle = `rgba(${preset.dustCloudRgb}, ${(0.42 * cloudPulse).toFixed(2)})`;
   ctx.beginPath();
   ctx.ellipse(targetX, targetY - 6, 11, 5.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Falling fine jade-green matcha powder particles into ceramic chawan
   for (let i = 0; i < 6; i += 1) {
     const p = (elapsedSec * 4.2 + i * 0.16) % 1;
     const px = originX + (targetX - originX) * p + Math.sin(elapsedSec * 11 + i * 1.3) * 3.5;
     const py = originY + (targetY - originY) * p;
-    ctx.fillStyle = i % 2 === 0 ? '#5F9A49' : '#8BC478';
+    ctx.fillStyle = i % 2 === 0 ? preset.dustMain : preset.dustAlt;
     ctx.beginPath();
     ctx.arc(px, py, i % 3 === 0 ? 2.2 : 1.6, 0, Math.PI * 2);
     ctx.fill();
@@ -3713,30 +5440,36 @@ function drawMatchaPowderDust(
   ctx.restore();
 }
 
-function drawMatchaPowderScoopAction(
+function drawPowderScoopAction(
   ctx: CanvasRenderingContext2D,
   drink: ActiveDrink,
   leftShoulderX: number,
   leftShoulderY: number,
   rightShoulderX: number,
   rightShoulderY: number,
-  elapsedSec: number
+  elapsedSec: number,
+  variant: PowderCanisterVariant = 'matcha'
 ): void {
+  const preset = POWDER_CANISTER_PRESETS[variant];
   const scoopProg = clamp01(
     (drink.progress - MATCHA_GRAB_END_PROGRESS) /
       (MATCHA_SCOOP_END_PROGRESS - MATCHA_GRAB_END_PROGRESS)
   );
 
-  // 1. Chawan on left with rising emerald matcha powder mound
-  drawCounterChawanWithPowder(
+  drawCounterPrepVesselForPowder(
     ctx,
     MATCHA_CHAWAN_COUNTER_X,
     MATCHA_CHAWAN_COUNTER_BOTTOM_Y,
-    scoopProg
+    scoopProg,
+    variant
   );
 
-  // 2. Open sage-green MATCHA canister on counter + bamboo lid resting cleanly in front-right (zero overlap with Cup Stack x=486+)
-  drawMatchaCanister(ctx, MATCHA_TIN_COUNTER_X, MATCHA_TIN_COUNTER_CY, true);
+  // Open canister on counter + lid resting neatly beside it
+  if (variant === 'cacao') {
+    drawCacaoCanister(ctx, MATCHA_TIN_COUNTER_X, MATCHA_TIN_COUNTER_CY + 6, true);
+  } else {
+    drawMatchaCanister(ctx, MATCHA_TIN_COUNTER_X, MATCHA_TIN_COUNTER_CY, true);
+  }
   ctx.save();
   ctx.lineWidth = 2.0;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
@@ -3750,13 +5483,13 @@ function drawMatchaPowderScoopAction(
   ctx.stroke();
   ctx.restore();
 
-  // Left hand holds ceramic chawan steady
+  // Left hand holds prep vessel steady
   const leftHandX = MATCHA_CHAWAN_COUNTER_X - 21;
   const leftHandY = MATCHA_CHAWAN_COUNTER_BOTTOM_Y - 12;
   const armEnd47 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, leftHandX, leftHandY, -1);
   drawHandCircle(ctx, armEnd47.x, armEnd47.y);
 
-  // 3. Smooth looping 2-scoop bamboo chashaku arc from open canister -> directly centered above chawan mouth -> sprinkle!
+  // Smooth looping 2-scoop arc from open canister -> prep vessel mouth
   const cycle = (scoopProg * 2) % 1;
   const tinScoopX = MATCHA_TIN_COUNTER_X + 18;
   const tinScoopY = MATCHA_TIN_COUNTER_CY - 22;
@@ -3771,14 +5504,12 @@ function drawMatchaPowderScoopAction(
   let isSprinkling = false;
 
   if (cycle < 0.32) {
-    // Dip spoon into green matcha canister mouth
     const dipT = cycle / 0.32;
     handX = tinScoopX + 2;
     handY = tinScoopY + Math.sin(dipT * Math.PI) * 10;
     spoonTilt = 0.42;
     hasPowderOnSpoon = dipT > 0.5;
   } else if (cycle < 0.66) {
-    // Lift brimming matcha heap in arc directly above ceramic chawan mouth
     const moveT = (cycle - 0.32) / 0.34;
     const easeT = moveT * moveT * (3 - 2 * moveT);
     handX = tinScoopX + (bowlPourX - tinScoopX) * easeT;
@@ -3786,7 +5517,6 @@ function drawMatchaPowderScoopAction(
     spoonTilt = 0.2 - easeT * 0.55;
     hasPowderOnSpoon = true;
   } else {
-    // Gentle tap & tilt with spoon tip locked straight above chawan mouth center
     const tapT = (cycle - 0.66) / 0.34;
     handX = bowlPourX + Math.sin(tapT * Math.PI * 4) * 2.2;
     handY = bowlPourY + Math.abs(Math.sin(tapT * Math.PI * 2)) * 3.5;
@@ -3797,18 +5527,26 @@ function drawMatchaPowderScoopAction(
 
   if (isSprinkling) {
     const spoonTip = transformRotatedAnchor(handX, handY, spoonTilt, -22, 0.5);
-    drawMatchaPowderDust(
+    drawPowderDust(
       ctx,
       spoonTip.x,
       spoonTip.y,
       MATCHA_CHAWAN_COUNTER_X,
       chawanMouthY,
-      elapsedSec
+      elapsedSec,
+      preset
     );
   }
 
   const spoonHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, handX, handY, 1);
-  drawMatchaScoopSpoon(ctx, spoonHand.x, spoonHand.y, hasPowderOnSpoon, spoonTilt);
+  drawPowderScoopSpoon(
+    ctx,
+    spoonHand.x,
+    spoonHand.y,
+    hasPowderOnSpoon,
+    spoonTilt,
+    preset.powderFill
+  );
   drawHandCircle(ctx, spoonHand.x, spoonHand.y);
 }
 
@@ -3819,43 +5557,47 @@ function drawStep2PrepAction(
   leftShoulderY: number,
   rightShoulderX: number,
   rightShoulderY: number,
+  stepProg: number,
   isFastBoost: boolean,
   freq: number,
   elapsedSec: number
 ): void {
-  if (drink.recipeId === 'thai_tea' || drink.recipeId === 'peach_tea') {
+  const recipe = RECIPE_MAP[drink.recipeId];
+  if (recipe.usesShaker) {
     const leftHandX = 112;
     const leftHandY = STAGE_METRICS.COUNTER_TOP_Y - 46;
     const armEnd48 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, leftHandX, leftHandY, -1);
     drawHandCircle(ctx, armEnd48.x, armEnd48.y);
 
-    const btnX = 136;
+    const btnX = BAR_STATION_COORDS.SUGAR_BTN_X;
     const btnY = STAGE_METRICS.COUNTER_TOP_Y - 26 + Math.sin(elapsedSec * 6) * 2;
     const armEnd49 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, btnX, btnY, 1);
     drawHandCircle(ctx, armEnd49.x, armEnd49.y);
     return;
   }
 
-  if (drink.recipeId === 'blue_citrus') {
-    const juicerX = 276;
-    const juicerBaseY = STAGE_METRICS.COUNTER_TOP_Y + 12;
-    const pressBob = Math.abs(Math.sin(elapsedSec * freq)) * 4;
-    const pressX = juicerX + 3;
-    const pressY = juicerBaseY - 45 + pressBob;
+  if (recipe.recipeType === 'juice_smoothie') {
+    const juicerCx = BAR_STATION_COORDS.JUICER_X;
+    const counterBaseY = STAGE_METRICS.COUNTER_TOP_Y + 14;
+    const pressBob = Math.abs(Math.sin(elapsedSec * freq)) * 4.5;
 
-    // Pressing hand behind orange rind so vivid orange slice segments stay 100% visible
-    const armEnd50 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, pressX, pressY, 1);
-    drawHandCircle(ctx, armEnd50.x, armEnd50.y);
+    // Multi-purpose machine: Left hand holds graduated pitcher at spout while right hand presses top feed pusher
+    const pitcherX = juicerCx + 36;
+    const fillRatio = stepProg < 0.2 ? 0 : clamp01((stepProg - 0.2) / 0.8) * 0.9;
+    drawGraduatedMeasuringCup(ctx, pitcherX, counterBaseY, recipe.baseColor, fillRatio);
 
-    drawCitrusJuicerOnCounter(ctx, juicerX, juicerBaseY, elapsedSec);
+    const armEndLeft = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, pitcherX - 10, counterBaseY - 12, -1);
+    drawHandCircle(ctx, armEndLeft.x, armEndLeft.y);
 
-    const armEnd51 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, juicerX - 20, juicerBaseY - 12, -1);
-    drawHandCircle(ctx, armEnd51.x, armEnd51.y);
+    const plungerX = juicerCx + 4;
+    const plungerY = counterBaseY - 82 + pressBob;
+    const armEndRight = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, plungerX, plungerY, 1);
+    drawHandCircle(ctx, armEndRight.x, armEndRight.y);
     return;
   }
 
   // Matcha P2: Froth smoothly inside ceramic chawan bowl using bamboo Chasen whisk on dedicated open prep pad!
-  if (drink.recipeId === 'matcha') {
+  if (recipe.recipeType === 'matcha') {
     const bowlX = MATCHA_CHAWAN_COUNTER_X;
     const bowlBottomY = MATCHA_CHAWAN_COUNTER_BOTTOM_Y;
 
@@ -3868,11 +5610,11 @@ function drawStep2PrepAction(
     return;
   }
 
-  // Cafe & Soda P2: Whip silky foam in brushed stainless pitcher on open prep pad!
+  // Cafe, Cacao & Soda P2: Whip silky foam in brushed stainless pitcher on open prep pad!
   const pitcherX = BAR_STATION_COORDS.PREP_PAD_X;
   const pitcherBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
-  const liquidColor = PREP_LIQUID_COLOR_MAP[drink.recipeId] ?? '#5A321C';
-  const foamColor = PREP_FOAM_COLOR_MAP[drink.recipeId] ?? '#FFF6E8';
+  const liquidColor = recipe.layers.prepLiquidColor ?? recipe.baseColor;
+  const foamColor = recipe.layers.prepFoamColor ?? recipe.secondaryColor;
 
   const armEnd54 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, pitcherX - 18, pitcherBottomY - 14, -1);
   drawHandCircle(ctx, armEnd54.x, armEnd54.y);
@@ -3992,96 +5734,65 @@ function drawIceScoopAndCubes(
   drawHandCircle(ctx, hx, hy);
 }
 
-function drawCitrusJuicerOnCounter(
+function drawBrownSugarWallBrushAction(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
+  hx: number,
+  hy: number,
+  swirlAngle: number,
   elapsedSec: number
 ): void {
-  const pitcherCx = cx + 30;
-  const spoutStartX = cx + 18;
-  const spoutStartY = cy - 16;
-  const fillH = 8 + Math.abs(Math.sin(elapsedSec * 1.6)) * 8;
-  const pitcherSurfaceY = cy - 2 - fillH;
+  const nozzleTilt = 2.35 + Math.sin(swirlAngle) * 0.25;
 
   ctx.save();
-  roundedRectPath(ctx, cx - 18, cy - 28, 36, 28, 8);
-  ctx.fillStyle = '#FFFDF9';
-  ctx.fill();
-  ctx.lineWidth = 2.5;
+  ctx.translate(hx, hy);
+  ctx.rotate(nozzleTilt);
+  ctx.lineWidth = 2.2;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+  // Cute squeeze bottle / syrup ladle coated with glossy brown sugar caramel
+  roundedRectPath(ctx, -6.5, -16, 13, 22, 5);
+  ctx.fillStyle = '#6D3E20';
+  ctx.fill();
   ctx.stroke();
 
-  ctx.beginPath();
-  ctx.moveTo(cx - 10, cy - 28);
-  ctx.lineTo(cx, cy - 40);
-  ctx.lineTo(cx + 10, cy - 28);
-  ctx.closePath();
-  ctx.fillStyle = '#E4E7EB';
+  // Pastel brown-sugar label band
+  roundedRectPath(ctx, -5.5, -8, 11, 7, 2);
+  ctx.fillStyle = '#F7DFC2';
   ctx.fill();
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-
-  // Prominent fresh halved orange slice with crisp segments & #3B2820 2.5px outline
-  const squeeze = Math.abs(Math.sin(elapsedSec * 5.2)) * 4;
-  const orangeY = cy - 29 + squeeze;
-
-  ctx.beginPath();
-  ctx.arc(cx, orangeY, 16, Math.PI, 0, false);
-  ctx.closePath();
-  ctx.fillStyle = '#FF7A1A';
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(cx, orangeY, 13, Math.PI, 0, false);
-  ctx.closePath();
-  ctx.fillStyle = '#FFF8EE';
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(cx, orangeY, 11.4, Math.PI, 0, false);
-  ctx.closePath();
-  ctx.fillStyle = '#FFA633';
-  ctx.fill();
-
-  ctx.strokeStyle = '#FFF8EE';
   ctx.lineWidth = 1.4;
-  for (let a = Math.PI * 0.18; a < Math.PI * 0.9; a += Math.PI * 0.21) {
-    ctx.beginPath();
-    ctx.moveTo(cx, orangeY);
-    ctx.lineTo(cx + Math.cos(Math.PI - a) * 11, orangeY - Math.sin(Math.PI - a) * 11);
-    ctx.stroke();
-  }
-
-  for (let d = 0; d < 3; d += 1) {
-    const dPhase = (elapsedSec * 4.5 + d * 0.33) % 1;
-    const dx = (d === 0 ? -1 : d === 1 ? 1 : 0) * (6 + dPhase * 8);
-    const dy = cy - 30 + dPhase * 10 - Math.sin(dPhase * Math.PI) * 5;
-    ctx.beginPath();
-    ctx.arc(cx + dx, dy, 1.9, 0, Math.PI * 2);
-    ctx.fillStyle = '#FF9526';
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(spoutStartX, spoutStartY);
-  ctx.lineTo(spoutStartX + 5, spoutStartY + 1);
   ctx.stroke();
 
-  drawGraduatedMeasuringCup(ctx, pitcherCx, cy, '#FF9526', fillH / 22);
-
-  ctx.strokeStyle = '#FF9526';
-  ctx.lineWidth = 3.4;
+  // Tapered nozzle tip
+  ctx.lineWidth = 2.1;
   ctx.beginPath();
-  ctx.moveTo(spoutStartX + 5, spoutStartY + 1);
-  ctx.quadraticCurveTo(pitcherCx, spoutStartY + 2, pitcherCx, pitcherSurfaceY + 1);
+  ctx.moveTo(-3.5, 6);
+  ctx.lineTo(0, 15);
+  ctx.lineTo(3.5, 6);
+  ctx.closePath();
+  ctx.fillStyle = '#FFF1DC';
+  ctx.fill();
   ctx.stroke();
   ctx.restore();
+
+  // Glossy brown sugar drizzle ribbon sweeping onto upper rim collar
+  ctx.save();
+  const tipX = hx - Math.sin(nozzleTilt) * 15;
+  const tipY = hy + Math.cos(nozzleTilt) * 15;
+  const dropSwing = Math.sin(elapsedSec * 9) * 2.5;
+  ctx.strokeStyle = '#5C2F14';
+  ctx.lineWidth = 3.8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.quadraticCurveTo(tipX + dropSwing, tipY + 8, CUP1_CX + Math.cos(swirlAngle) * 16, CUP_TOP_Y + 9);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#B86A2E';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.restore();
+
+  drawHandCircle(ctx, hx, hy);
 }
 
 function drawBaristaCreamerJugAction(
@@ -4159,69 +5870,42 @@ function drawPlaceFruitGarnishAction(
   hx: number,
   hy: number,
   side: -1 | 1,
-  fruitType: 'leaf' | 'peach' | 'bean' | 'berry' | 'lime' | 'orange' = 'orange'
+  fruitType: FruitGarnishType = 'orange',
+  accentColor?: string
 ): void {
-  const rindColorMap: Record<string, string> = {
-    orange: '#FF7A1A',
-    peach: '#F26D30',
-    lime: '#7FB86B',
-  };
-  const fleshColorMap: Record<string, string> = {
-    orange: '#FFA633',
-    peach: '#FFC27A',
-    lime: '#A7D397',
-  };
-  const rindColor = rindColorMap[fruitType] ?? '#FF7A1A';
-  const fleshColor = fleshColorMap[fruitType] ?? '#FFA633';
+  drawChibiFruitPiece(ctx, hx, hy, 1, fruitType, accentColor, -side * 0.22);
+  drawHandCircle(ctx, hx, hy);
+}
 
+function drawIdolStarLightstick(
+  ctx: CanvasRenderingContext2D,
+  hx: number,
+  hy: number,
+  tiltAngleRad: number,
+  starColor: string,
+  glowColor: string
+): void {
   ctx.save();
   ctx.translate(hx, hy);
-  ctx.rotate(-side * 0.22);
+  ctx.rotate(tiltAngleRad);
 
-  ctx.beginPath();
-  ctx.arc(0, 0, 14, Math.PI, 0, false);
-  ctx.closePath();
-  ctx.fillStyle = rindColor;
+  // Cute pastel handle stick
+  roundedRectPath(ctx, -2.5, -14, 5, 18, 2.5);
+  ctx.fillStyle = '#FFFDF9';
   ctx.fill();
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2.0;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
-  if (fruitType !== 'peach') {
-    ctx.beginPath();
-    ctx.arc(0, 0, 11.2, Math.PI, 0, false);
-    ctx.closePath();
-    ctx.fillStyle = '#FFF8EE';
-    ctx.fill();
-  }
-
+  // Soft outer glow around lightstick star
   ctx.beginPath();
-  ctx.arc(0, 0, fruitType === 'peach' ? 10.6 : 9.6, Math.PI, 0, false);
-  ctx.closePath();
-  ctx.fillStyle = fleshColor;
+  ctx.arc(0, -18, 12, 0, Math.PI * 2);
+  ctx.fillStyle = glowColor;
   ctx.fill();
 
-  if (fruitType !== 'peach') {
-    ctx.strokeStyle = '#FFF8EE';
-    ctx.lineWidth = 1.4;
-    for (let a = Math.PI * 0.2; a < Math.PI * 0.9; a += Math.PI * 0.22) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(Math.PI - a) * 9.5, -Math.sin(Math.PI - a) * 9.5);
-      ctx.stroke();
-    }
-  }
-
-  ctx.beginPath();
-  ctx.ellipse(8.5, -13, 4.6, 2.5, 0.6, 0, Math.PI * 2);
-  ctx.fillStyle = '#7FB86B';
-  ctx.fill();
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
+  // Glowing 4-point idol star head
+  drawDanceSparkleStar(ctx, 0, -18, 8.5, starColor);
   ctx.restore();
-
-  drawHandCircle(ctx, hx, hy);
 }
 
 function drawSynchronizedTikTokDanceArms(
@@ -4231,16 +5915,19 @@ function drawSynchronizedTikTokDanceArms(
   torsoY: number,
   dance: DanceMotion
 ): void {
-  const isPartyHype = dance.style === 'party_hype';
-  const shoulderSpan = 36 * (isPartyHype ? dance.turnScaleX : 1);
-  const shoulderShiftX = isPartyHype && dance.isBackFacing ? dance.hipShakeX * 0.28 : 0;
+  const usesTurnScale = dance.style === 'party_hype' || dance.style === 'super_spin';
+  const shoulderSpan = 36 * (usesTurnScale ? dance.turnScaleX : 1);
+  const shoulderShiftX = usesTurnScale && dance.isBackFacing ? dance.hipShakeX * 0.28 : 0;
   const shoulderAnchorX = cx + shoulderShiftX;
   const leftShoulderX = shoulderAnchorX - shoulderSpan;
   const leftShoulderY = torsoY + 22;
   const rightShoulderX = shoulderAnchorX + shoulderSpan;
   const rightShoulderY = torsoY + 22;
 
-  if (dance.style === 'heart_sway' && dance.heartArchCubic?.enabled) {
+  const isHeartArchEnabled =
+    (dance.style === 'heart_sway' || dance.style === 'super_spin') &&
+    dance.heartArchCubic?.enabled;
+  if (isHeartArchEnabled && dance.heartArchCubic) {
     const c = dance.heartArchCubic;
     drawCubicBezierArm(
       ctx,
@@ -4265,11 +5952,18 @@ function drawSynchronizedTikTokDanceArms(
       c.endRy
     );
 
+    if (dance.fingerHeartMix > FINGER_HEART_HAND_SHOW_MIX) {
+      drawFingerHeartHand(ctx, c.endLx, c.endLy, -1, dance.leftFingerHeartPop);
+      drawFingerHeartHand(ctx, c.endRx, c.endRy, 1, dance.rightFingerHeartPop);
+      drawRisingFingerHearts(ctx, c.endLx, c.endLy, -1, dance.beatPhase, dance.fingerHeartMix);
+      drawRisingFingerHearts(ctx, c.endRx, c.endRy, 1, dance.beatPhase + Math.PI, dance.fingerHeartMix);
+    }
+
     if (dance.showCenterHeart) {
-      if (dance.isHeartAtChest) {
-        drawFloatingHeart(ctx, cx, torsoY + 4, 11 * dance.heartPulseScale);
-      } else {
-        drawFloatingHeart(ctx, cx, headY - 32, 13 * dance.heartPulseScale);
+      const crownY = headY - 34;
+      drawFloatingHeart(ctx, cx, crownY, 13.5 * dance.heartPulseScale);
+      if (dance.style === 'super_spin') {
+        drawDanceSparkleStar(ctx, cx, crownY - 5, 5.8 * dance.heartPulseScale, '#FFD166');
       }
     }
     return;
@@ -4284,6 +5978,16 @@ function drawSynchronizedTikTokDanceArms(
     dance.leftElbowBiasX,
     dance.leftElbowBiasY
   );
+  if (dance.style === 'super_spin' && dance.leftHandY < torsoY + 38) {
+    drawIdolStarLightstick(
+      ctx,
+      dance.leftHandX,
+      dance.leftHandY,
+      -0.38 + Math.sin(dance.beatPhase) * 0.22,
+      '#FF7EB6',
+      'rgba(255, 126, 182, 0.35)'
+    );
+  }
   drawHandCircle(ctx, dance.leftHandX, dance.leftHandY);
 
   drawArticulatedDanceArm(
@@ -4295,6 +5999,16 @@ function drawSynchronizedTikTokDanceArms(
     dance.rightElbowBiasX,
     dance.rightElbowBiasY
   );
+  if (dance.style === 'super_spin' && dance.rightHandY < torsoY + 38) {
+    drawIdolStarLightstick(
+      ctx,
+      dance.rightHandX,
+      dance.rightHandY,
+      0.38 - Math.sin(dance.beatPhase) * 0.22,
+      '#70D6FF',
+      'rgba(112, 214, 255, 0.35)'
+    );
+  }
   drawHandCircle(ctx, dance.rightHandX, dance.rightHandY);
 }
 
@@ -4455,7 +6169,12 @@ function drawTikTokDanceMusicNotesAndSparkles(
     ctx.fillText(DANCE_NOTE_SYMBOLS[i], nx, ny);
   }
 
-  if (tier === 'LARGE' || dance.style === 'party_hype') {
+  if (tier === 'SUPER' || dance.style === 'super_spin') {
+    drawDanceSparkleStar(ctx, cx - 84, 380 + floatB, 8.5, '#F7C95B');
+    drawDanceSparkleStar(ctx, cx + 84, 382 - floatA, 8.5, '#FF7EB6');
+    drawDanceSparkleStar(ctx, cx - 44, 360 - floatA, 7.0, '#70D6FF');
+    drawDanceSparkleStar(ctx, cx + 44, 360 + floatB, 7.0, '#FFD166');
+  } else if (tier === 'LARGE' || dance.style === 'party_hype') {
     drawDanceSparkleStar(ctx, cx - 78, 382 + floatB, 6.5, '#F7C95B');
     drawDanceSparkleStar(ctx, cx + 78, 384 - floatA, 6.5, '#F0788C');
   }
@@ -4481,6 +6200,90 @@ function drawFloatingHeart(
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
   ctx.restore();
+}
+
+function strokeOutlinedFinger(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.lineWidth = 6.4;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.lineWidth = 3.8;
+  ctx.strokeStyle = BARISTA_SKIN;
+  ctx.stroke();
+}
+
+/**
+ * K-pop finger heart (bắn tim): small fist facing the viewer with thumb & index crossed at the tips,
+ * a mini heart popping out above them. `side` -1 = left hand, 1 = right; `pop` 0..1 is the beat flick.
+ */
+function drawFingerHeartHand(
+  ctx: CanvasRenderingContext2D,
+  hx: number,
+  hy: number,
+  side: -1 | 1,
+  pop: number
+): void {
+  ctx.save();
+  ctx.translate(hx, hy);
+  // Fingertips lean in toward the body center, like the reference pose
+  ctx.rotate(-side * FINGER_HEART_TILT_RAD);
+  ctx.scale(FINGER_HEART_HAND_SCALE, FINGER_HEART_HAND_SCALE);
+
+  // Curled fist covering the round dance hand
+  roundedRectPath(ctx, -7.6, -5.4, 15.2, 12.8, 5.2);
+  ctx.fillStyle = BARISTA_SKIN;
+  ctx.fill();
+  ctx.lineWidth = 2.3;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  // Knuckle creases of the curled fingers
+  ctx.beginPath();
+  ctx.moveTo(-3.4, 1.2);
+  ctx.lineTo(-3.4, 4.6);
+  ctx.moveTo(0.4, 1.6);
+  ctx.lineTo(0.4, 5);
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Index finger, then thumb drawn on top so the tips visibly cross
+  strokeOutlinedFinger(ctx, -3.6, -4.2, 1.8, -12.6);
+  strokeOutlinedFinger(ctx, 3.8, -3.8, -1.6, -12.2);
+
+  drawFloatingHeart(ctx, 0, -18 - pop * 5, 4.4 + pop * 2.8);
+  ctx.restore();
+}
+
+/** Small hearts drifting up and outward from a finger heart, staggered and fading as they rise. */
+function drawRisingFingerHearts(
+  ctx: CanvasRenderingContext2D,
+  hx: number,
+  hy: number,
+  side: -1 | 1,
+  phase: number,
+  alpha: number
+): void {
+  const prevAlpha = ctx.globalAlpha;
+  const cycle = phase / (Math.PI * 2);
+  for (let k = 0; k < FINGER_HEART_TRAIL_COUNT; k += 1) {
+    const raw = cycle + k / FINGER_HEART_TRAIL_COUNT;
+    const t = raw - Math.floor(raw);
+    const x = hx + side * (10 + t * 22) + Math.sin(t * Math.PI * 2 + k) * 2.5;
+    const y = hy - 32 - t * 48;
+    // Fade in quickly (so trail hearts never stack on the fingertip heart) and fade out while rising
+    const fadeIn = Math.min(1, t * 5);
+    ctx.globalAlpha = prevAlpha * alpha * fadeIn * (1 - t);
+    drawFloatingHeart(ctx, x, y, 3.2 + (1 - t) * 2.4);
+  }
+  ctx.globalAlpha = prevAlpha;
 }
 
 function drawDanceSparkleStar(
@@ -4578,33 +6381,69 @@ function drawHandCircle(ctx: CanvasRenderingContext2D, x: number, y: number): vo
   ctx.stroke();
 }
 
+const SPEECH_BANNER_FIXED_WIDTH = 196;
+const SPEECH_BANNER_PAD_X = 10;
+const SPEECH_BANNER_HEIGHT = 23;
+const SPEECH_BANNER_TOP_Y = 97;
+const SPEECH_BANNER_RADIUS = 11;
+const SPEECH_BANNER_ELLIPSIS = '...';
+
+function fitBannerTextWithEllipsis(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  maxWidth: number
+): string {
+  const normalized = rawText.trim();
+  if (!normalized || ctx.measureText(normalized).width <= maxWidth) {
+    return normalized;
+  }
+  const chars = Array.from(normalized);
+  let endIdx = chars.length;
+  while (endIdx > 1) {
+    endIdx -= 1;
+    const candidate = `${chars.slice(0, endIdx).join('').trimEnd()}${SPEECH_BANNER_ELLIPSIS}`;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      return candidate;
+    }
+  }
+  return SPEECH_BANNER_ELLIPSIS;
+}
+
 function drawCelebrationSpeechBanner(
   ctx: CanvasRenderingContext2D,
   text: string,
   tier: GiftTier
 ): void {
   ctx.save();
-  ctx.font = '800 13px "Fredoka", "Nunito", sans-serif';
-  const textW = ctx.measureText(text).width;
-  const w = Math.min(260, Math.max(132, textW + 30));
-  const h = 30;
+  ctx.font = '800 10.5px "Fredoka", "Nunito", sans-serif';
+  const w = SPEECH_BANNER_FIXED_WIDTH;
+  const maxTextWidth = w - SPEECH_BANNER_PAD_X * 2;
+  const displayText = fitBannerTextWithEllipsis(ctx, text, maxTextWidth);
+  const h = SPEECH_BANNER_HEIGHT;
   const x = STAGE_WORK_CENTER_X - w * 0.5;
-  const y = 172;
+  const y = SPEECH_BANNER_TOP_Y;
 
-  roundedRectPath(ctx, x, y + 3, w, h, 14);
-  ctx.fillStyle = 'rgba(59, 40, 32, 0.16)';
+  // Soft subtle shadow
+  roundedRectPath(ctx, x, y + 2, w, h, SPEECH_BANNER_RADIUS);
+  ctx.fillStyle = 'rgba(59, 40, 32, 0.12)';
   ctx.fill();
 
-  roundedRectPath(ctx, x, y, w, h, 14);
-  ctx.fillStyle = tier === 'LARGE' ? '#FFF1C2' : '#FFFDF9';
+  const isHighlightTier = tier === 'LARGE' || tier === 'SUPER';
+  roundedRectPath(ctx, x, y, w, h, SPEECH_BANNER_RADIUS);
+  ctx.fillStyle = isHighlightTier ? '#FFF1C2' : '#FFFDF9';
   ctx.fill();
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 1.6; // Viền nhỏ, thanh thoát hơn
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
+  // Clip text strictly inside inner padding so glyphs never bleed past the pill outline
+  ctx.save();
+  roundedRectPath(ctx, x + 4, y + 1.5, w - 8, h - 3, SPEECH_BANNER_RADIUS - 1.5);
+  ctx.clip();
   ctx.fillStyle = DRINK_BAR_PALETTE.TEXT_PRIMARY;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, STAGE_WORK_CENTER_X, y + h * 0.5 + 0.5);
+  ctx.fillText(displayText, STAGE_WORK_CENTER_X, y + h * 0.5 + 0.5);
+  ctx.restore();
   ctx.restore();
 }

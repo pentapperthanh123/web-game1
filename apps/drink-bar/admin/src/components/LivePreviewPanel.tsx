@@ -61,6 +61,9 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
     drinkBarAdminBridge.syncConfigToPreviewOnly('SET_SAFE_ZONE', {
       showSafeZone: config.showSafeZone,
     });
+    drinkBarAdminBridge.syncConfigToPreviewOnly('SET_VIP_LEADERBOARD', {
+      showVipLeaderboard: config.showVipLeaderboard,
+    });
     drinkBarAdminBridge.syncConfigToPreviewOnly('SET_DEFAULT_CAPACITY', {
       defaultCapacityMl: config.defaultCapacityMl,
     });
@@ -72,6 +75,10 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
     });
     drinkBarAdminBridge.syncConfigToPreviewOnly('SET_MAX_ORDERS_PER_USER', {
       maxOrdersPerUser: config.maxOrdersPerUser,
+    });
+    drinkBarAdminBridge.syncConfigToPreviewOnly('SET_ORDERS_PAUSED', {
+      ordersPaused: Boolean(config.ordersPaused),
+      ordersPausedUpdatedAt: config.ordersPausedUpdatedAt ?? 0,
     });
   };
 

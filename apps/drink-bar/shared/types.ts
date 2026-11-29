@@ -1,14 +1,60 @@
 export type Language = 'EN' | 'VI';
 
-export type RecipeId =
+export type DrinkCategoryId =
+  | 'coffee'
+  | 'milktea'
+  | 'tea_soda'
+  | 'smoothie_juice';
+
+export type RecipePipelineType =
+  | 'coffee'
+  | 'cacao'
   | 'matcha'
+  | 'milktea_boba'
+  | 'fruit_tea'
+  | 'soda'
+  | 'juice_smoothie';
+
+export type FruitGarnishType =
+  | 'leaf'
+  | 'peach'
+  | 'bean'
+  | 'berry'
+  | 'blueberry'
+  | 'passion'
+  | 'lime'
+  | 'orange'
+  | 'watermelon'
+  | 'avocado'
+  | 'mango'
+  | 'lychee'
+  | 'guava';
+
+export type RecipeId =
+  | 'coffee_black'
+  | 'coffee_milk'
+  | 'bac_xiu'
+  | 'coffee_salt'
+  | 'cacao'
+  | 'coconut_coffee'
   | 'thai_tea'
+  | 'matcha'
+  | 'thai_green_tea'
+  | 'taro_milk_tea'
+  | 'brown_sugar_milk'
+  | 'strawberry_milk_tea'
   | 'peach_tea'
   | 'lime_tea'
-  | 'coffee_milk'
-  | 'cacao'
+  | 'strawberry_tea'
+  | 'lychee_tea'
   | 'berry_soda'
-  | 'blue_citrus';
+  | 'passion_soda'
+  | 'blue_citrus'
+  | 'watermelon_juice'
+  | 'avocado_smoothie'
+  | 'strawberry_smoothie'
+  | 'mango_smoothie'
+  | 'guava_juice';
 
 export type BrewToolType =
   | 'chasen'
@@ -34,15 +80,18 @@ export type BartenderMood =
   | 'BREWING'
   | 'HAPPY'
   | 'CHEERING'
-  | 'TIKTOK_DANCE';
+  | 'TIKTOK_DANCE'
+  | 'TIRED';
+
+export type RushBanterKind = 'RECRUIT' | 'RAISE_PAY' | 'SELF_CHEER';
 
 export type DrinkPhase = 'IDLE' | 'BREWING' | 'SHOWCASE';
 
 export type AutoBotPace = 'SLOW' | 'NORMAL' | 'FAST';
 
-export type GiftTier = 'SMALL' | 'MEDIUM' | 'LARGE';
+export type GiftTier = 'SMALL' | 'MEDIUM' | 'LARGE' | 'SUPER';
 
-export type DanceStyle = 'heart_sway' | 'groove_wave' | 'party_hype';
+export type DanceStyle = 'heart_sway' | 'groove_wave' | 'party_hype' | 'super_spin';
 
 export type SfxKind =
   | 'cup_place'
@@ -151,6 +200,12 @@ export interface DrinkOrder {
   toppings: ToppingId[];
   sugarLevel: SugarLevel;
   iceLevel: IceLevel;
+  isHot?: boolean;
+  isSeparateIce?: boolean;
+  isExtraBold?: boolean;
+  isExtraCreamy?: boolean;
+  hasChatSizeRequest?: boolean;
+  hasChatToppingRequest?: boolean;
   isVip: boolean;
   isSignature: boolean;
   isGlowUpgraded: boolean;
@@ -208,10 +263,32 @@ export interface DrinkBarConfig {
   masterVolume: number;
   micMode: boolean;
   showSafeZone: boolean;
+  /** Host switch for the "KHÁCH HÀNG VIP" board; even when on, it only appears once someone is on it. */
+  showVipLeaderboard: boolean;
   defaultCapacityMl: number;
   autoRestockEnabled: boolean;
   unlimitedInventory: boolean;
   maxOrdersPerUser: number; // 0 = unlimited orders per viewer
+  ordersPaused?: boolean;
+  ordersPausedUpdatedAt?: number;
+}
+
+export interface PendingDanceItem {
+  id: string;
+  nickname: string;
+  tier: GiftTier;
+  style: DanceStyle;
+  durationMs: number;
+  thanksText: string;
+  isManual?: boolean;
+  createdAt: number;
+}
+
+export interface VipLeaderEntry {
+  userId: string;
+  nickname: string;
+  avatarUrl?: string;
+  totalCoins: number;
 }
 
 export interface DrinkBarLiveState {
@@ -225,14 +302,21 @@ export interface DrinkBarLiveState {
   finishedShelf: FinishedDrink[];
   inventory: DrinkInventoryMap;
   todayDoneCount: number;
+  sessionVipCount?: number;
   bartenderMood: BartenderMood;
   bartenderSpeech: BartenderSpeech | null;
   speedBoostUntil: number;
   waveUntil: number;
+  tiredUntil?: number;
+  rushAction?: RushBanterKind;
+  heartGoalProgress?: number;
+  turboUntil?: number;
   danceUntil: number;
   danceStartedAt: number;
   danceTier: GiftTier;
   danceStyle: DanceStyle;
+  pendingDances?: PendingDanceItem[];
+  vipLeaderboard?: VipLeaderEntry[];
   guestBubbles: GuestBubble[];
   lastEventAt: number;
 }
@@ -247,12 +331,15 @@ export type DrinkBarAdminActionName =
   | 'SET_MASTER_VOLUME'
   | 'SET_MIC_MODE'
   | 'SET_SAFE_ZONE'
+  | 'SET_VIP_LEADERBOARD'
   | 'COMPLETE_NOW'
   | 'ADD_TOPPING'
   | 'NEXT_CUSTOMER'
   | 'CLEAR_SHELF'
   | 'RESET_DEFAULT'
   | 'FORCE_IDLE_SLEEP'
+  | 'TRIGGER_RUSH_FATIGUE'
+  | 'TRIGGER_TURBO_BOOST'
   | 'TRIGGER_TIKTOK_DANCE'
   | 'SET_BREW_PROGRESS'
   | 'RESTOCK_RECIPE'
@@ -260,7 +347,8 @@ export type DrinkBarAdminActionName =
   | 'SET_DEFAULT_CAPACITY'
   | 'SET_AUTO_RESTOCK'
   | 'SET_UNLIMITED_INVENTORY'
-  | 'SET_MAX_ORDERS_PER_USER';
+  | 'SET_MAX_ORDERS_PER_USER'
+  | 'SET_ORDERS_PAUSED';
 
 export interface DrinkBarAdminActionPayload {
   language?: Language;
@@ -272,6 +360,7 @@ export interface DrinkBarAdminActionPayload {
   masterVolume?: number;
   micMode?: boolean;
   showSafeZone?: boolean;
+  showVipLeaderboard?: boolean;
   toppingId?: ToppingId;
   danceTier?: GiftTier;
   danceStyle?: DanceStyle;
@@ -282,6 +371,8 @@ export interface DrinkBarAdminActionPayload {
   autoRestockEnabled?: boolean;
   unlimitedInventory?: boolean;
   maxOrdersPerUser?: number;
+  ordersPaused?: boolean;
+  ordersPausedUpdatedAt?: number;
 }
 
 export type DrinkBarSyncMessage =

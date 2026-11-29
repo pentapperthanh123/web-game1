@@ -1,18 +1,18 @@
 import React from 'react';
 import { Crown, Sparkles } from 'lucide-react';
 import { getMessages } from '@shared/i18n';
-import { formatBrewStepBadge, getRecipeLabel, RECIPE_MAP } from '@shared/recipes';
-import type { ActiveDrink, DrinkOrder, Language } from '@shared/types';
+import { getRecipeLabel, RECIPE_MAP } from '@shared/recipes';
+import type { DrinkOrder, Language, RecipeId } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 
 const CompactActiveBrewBar: React.FC<{
-  drink: ActiveDrink;
+  nickname: string;
+  recipeId: RecipeId;
+  pct: number;
   language: Language;
-}> = ({ drink, language }) => {
-  const msg = getMessages(language);
-  const badge = formatBrewStepBadge(drink, language, msg.readyLabel);
-  const recipeShort = getRecipeLabel(drink.recipeId, language, true);
-  const barColor = RECIPE_MAP[drink.recipeId].baseColor;
+}> = React.memo(({ nickname, recipeId, pct, language }) => {
+  const recipeShort = getRecipeLabel(recipeId, language, true);
+  const barColor = RECIPE_MAP[recipeId].baseColor;
 
   return (
     <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
@@ -22,31 +22,40 @@ const CompactActiveBrewBar: React.FC<{
             className="w-2.5 h-2.5 rounded-full border-[1.5px] border-[#3B2820] shrink-0"
             style={{ backgroundColor: barColor }}
           />
-          <span className="text-[#2B1B15] truncate">{drink.user.nickname}</span>
+          <span className="text-[#2B1B15] truncate">{nickname}</span>
           <span className="text-[#7A3548] text-[11px] font-black shrink-0">
             · {recipeShort}
           </span>
         </span>
-        <span className="text-[#9E3A5A] text-[11px] font-black shrink-0">{badge.pct}%</span>
+        <span className="text-[#9E3A5A] text-[11px] font-black shrink-0">{pct}%</span>
       </div>
 
       <div className="w-full h-[6px] rounded-full bg-[#F5DCE4] border border-[#3B2820]/25 overflow-hidden relative">
         <div
           className="h-full rounded-full transition-[width] duration-150 relative"
-          style={{ width: `${badge.pct}%`, backgroundColor: barColor }}
+          style={{ width: `${pct}%`, backgroundColor: barColor }}
         >
           <span className="absolute inset-x-0 top-0 h-[1.5px] bg-white/45 rounded-full" />
         </div>
       </div>
     </div>
   );
-};
+});
 
 const NextQueueStrip: React.FC<{
-  visibleQueue: readonly DrinkOrder[];
+  vipQueue: readonly DrinkOrder[];
+  normalQueue: readonly DrinkOrder[];
   emptyHint: string;
   nextLabel: string;
-}> = ({ visibleQueue, emptyHint, nextLabel }) => {
+}> = React.memo(({ vipQueue, normalQueue, emptyHint, nextLabel }) => {
+  const visibleQueue: DrinkOrder[] = [];
+  for (let i = 0; i < vipQueue.length && visibleQueue.length < 3; i += 1) {
+    visibleQueue.push(vipQueue[i]);
+  }
+  for (let i = 0; i < normalQueue.length && visibleQueue.length < 3; i += 1) {
+    visibleQueue.push(normalQueue[i]);
+  }
+
   if (visibleQueue.length === 0) {
     return (
       <div className="flex-1 min-w-0 rounded-full border border-dashed border-[#3B2820]/20 py-1 px-2.5 text-center bg-[#FFFDF9]/70">
@@ -94,17 +103,24 @@ const NextQueueStrip: React.FC<{
       </div>
     </div>
   );
-};
+});
 
 export const LeftGiftAndQueuePanel: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
-  const activeSlots = useDrinkBarStore((s) => s.activeSlots);
+  const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
+  const hasActiveDrink = useDrinkBarStore((s) => s.activeDrink !== null);
+  const activeNickname = useDrinkBarStore((s) => s.activeDrink?.user.nickname ?? '');
+  const activeRecipeId = useDrinkBarStore((s) => s.activeDrink?.recipeId ?? 'matcha');
+  const activePct = useDrinkBarStore((s) => {
+    const d = s.activeDrink;
+    if (!d) return 0;
+    if (d.phase === 'SHOWCASE') return 100;
+    return Math.min(100, Math.max(0, Math.round(d.progress)));
+  });
   const vipQueue = useDrinkBarStore((s) => s.vipQueue);
   const normalQueue = useDrinkBarStore((s) => s.normalQueue);
 
-  const primaryDrink = activeSlots[0];
   const msg = getMessages(language);
-  const visibleQueue: DrinkOrder[] = [...vipQueue, ...normalQueue].slice(0, 3);
 
   return (
     <section
@@ -114,12 +130,29 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
       {/* Tier 2: Docked Active Brew + Next-Up Strip */}
       <div className="h-[44px] px-3 bg-[#FFF4F7]/94 border-b-[2px] border-[#3B2820] shadow-[0_2px_0_rgba(59,40,32,0.1)] flex items-center gap-2.5">
         <div className="flex-1 min-w-0 flex items-center">
-          {primaryDrink ? (
-            <CompactActiveBrewBar drink={primaryDrink} language={language} />
+          {hasActiveDrink ? (
+            <CompactActiveBrewBar
+              nickname={activeNickname}
+              recipeId={activeRecipeId}
+              pct={activePct}
+              language={language}
+            />
           ) : (
-            <div className="w-full rounded-full bg-[#FFFDF9]/80 border border-[#3B2820]/20 px-3 py-1 text-center">
-              <span className="text-[10.5px] font-extrabold text-[#855E68]">
-                {msg.stationIdleLabel} · {msg.waitingIdle}
+            <div
+              className={`w-full rounded-full border px-3 py-1 text-center ${
+                ordersPaused
+                  ? 'bg-[#FDE2E6]/90 border-[#C23B5A]/45'
+                  : 'bg-[#FFFDF9]/80 border-[#3B2820]/20'
+              }`}
+            >
+              <span
+                className={`text-[10.5px] font-extrabold ${
+                  ordersPaused ? 'text-[#9F1239]' : 'text-[#855E68]'
+                }`}
+              >
+                {ordersPaused
+                  ? msg.ordersPausedIdleShort
+                  : `${msg.stationIdleLabel} · ${msg.waitingIdle}`}
               </span>
             </div>
           )}
@@ -128,8 +161,9 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
         <span className="w-[1.5px] h-[24px] bg-[#3B2820]/15 shrink-0" aria-hidden="true" />
 
         <NextQueueStrip
-          visibleQueue={visibleQueue}
-          emptyHint={msg.queueEmptyHint}
+          vipQueue={vipQueue}
+          normalQueue={normalQueue}
+          emptyHint={ordersPaused ? msg.ordersPausedQueueEmptyHint : msg.queueEmptyHint}
           nextLabel={msg.nextUpLabel}
         />
       </div>

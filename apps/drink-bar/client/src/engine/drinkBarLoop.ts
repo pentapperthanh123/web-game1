@@ -1,7 +1,14 @@
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
 import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
-import { getBrewStep, RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
-import type { ActiveDrink, DanceStyle, DrinkBarLiveState, RecipeId, SfxKind } from '@shared/types';
+import { getUserBatchCupsCount, normalizeUserId } from '@shared/queue';
+import { getBrewStep, isHotDrinkOrder, RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
+import type {
+  ActiveDrink,
+  DanceStyle,
+  DrinkBarLiveState,
+  RecipePipelineType,
+  SfxKind,
+} from '@shared/types';
 import { drinkBarAudio } from '../services/audioManager';
 import { drinkBarTts } from '../services/ttsEngine';
 import { useDrinkBarStore } from '../store/drinkBarStore';
@@ -26,8 +33,15 @@ import {
   drawBartenderBody,
   drawBartenderForegroundArmsAndSpeech,
   IDLE_PHASE_TIMINGS,
+  resolveIdleBaristaPhase,
   isBobaScoopSubstep,
+  isBrownSugarCoatSubstep,
+  isCacaoGrabSubstep,
+  isCacaoReturnSubstep,
+  isCacaoScoopSubstep,
+  isCacaoShelfSubstep,
   isCupPickupSubstep,
+  isFridgeGrabSubstep,
   isHoldingOatsideSubstep,
   isHoldingSodaBottleSubstep,
   isLidPickupSubstep,
@@ -48,15 +62,14 @@ import {
 import { drawBarDrinkCups } from './drawDrinkCup';
 import { drinkParticles, type CupStationId } from './particlePool';
 
-const STEP2_PREP_SFX_MAP: Record<RecipeId, SfxKind> = {
+const PIPELINE_STEP2_PREP_SFX_MAP: Record<RecipePipelineType, SfxKind> = {
   matcha: 'chasen',
-  thai_tea: 'shaker',
-  peach_tea: 'shaker',
-  lime_tea: 'whip_froth',
-  coffee_milk: 'whip_froth',
+  milktea_boba: 'shaker',
+  fruit_tea: 'shaker',
+  coffee: 'whip_froth',
   cacao: 'whip_froth',
-  berry_soda: 'whip_froth',
-  blue_citrus: 'juicer',
+  soda: 'whip_froth',
+  juice_smoothie: 'juicer',
 };
 
 function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind | null {
@@ -65,36 +78,48 @@ function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind |
     isLidPickupSubstep(drink) ||
     isShakerLiftSubstep(drink) ||
     isMatchaGrabSubstep(drink) ||
-    isMatchaReturnSubstep(drink)
+    isMatchaReturnSubstep(drink) ||
+    isCacaoGrabSubstep(drink) ||
+    isCacaoReturnSubstep(drink) ||
+    isFridgeGrabSubstep(drink)
   ) {
     return 'cup_place';
   }
   if (isSugarButtonSubstep(drink)) {
     return 'sugar_click';
   }
-  if (isMatchaScoopSubstep(drink)) {
+  if (isMatchaScoopSubstep(drink) || isCacaoScoopSubstep(drink)) {
     return 'matcha_scoop';
   }
   if (isBobaScoopSubstep(drink)) {
     return 'topping';
   }
+  if (isBrownSugarCoatSubstep(drink)) {
+    return 'pour';
+  }
+  const recipe = RECIPE_MAP[drink.recipeId];
+  const pipeline = recipe.recipeType;
   switch (action) {
     case 'dispense':
-      if (drink.recipeId === 'coffee_milk') return 'cafe_drip';
-      if (drink.recipeId === 'blue_citrus') return 'juicer';
-      if (drink.recipeId === 'berry_soda') return 'soda_fizz';
+      if (pipeline === 'coffee') return 'cafe_drip';
+      if (pipeline === 'juice_smoothie') return 'juicer';
+      if (pipeline === 'soda') return 'soda_fizz';
       return 'pour';
     case 'tool_prep':
-      return STEP2_PREP_SFX_MAP[drink.recipeId];
+      if (pipeline === 'fruit_tea' && !recipe.usesShaker) return 'whip_froth';
+      return PIPELINE_STEP2_PREP_SFX_MAP[pipeline];
     case 'add_ice':
       return drink.iceLevel === 'NONE' ? null : 'ice_clink';
     case 'pour_mix':
-      return drink.recipeId === 'berry_soda' ? 'soda_fizz' : 'pour';
+      if ((recipe.hasFruitGarnish || pipeline === 'juice_smoothie') && drink.progress >= 78) {
+        return 'topping';
+      }
+      return pipeline === 'soda' ? 'soda_fizz' : 'pour';
     case 'topping':
       return 'topping';
     case 'seal':
       if (drink.progress >= STRAW_INSERT_START_PROGRESS) {
-        return 'straw_insert';
+        return isHotDrinkOrder(drink) ? null : 'straw_insert';
       }
       if (drink.progress >= LID_SNAP_MOMENT_PROGRESS) {
         return 'lid_snap';
@@ -108,9 +133,22 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   if (isMatchaGrabSubstep(drink)) return `${drink.orderId}:matcha_grab`;
   if (isMatchaScoopSubstep(drink)) return `${drink.orderId}:matcha_scoop`;
   if (isMatchaReturnSubstep(drink)) return `${drink.orderId}:matcha_return`;
+  if (isCacaoGrabSubstep(drink)) return `${drink.orderId}:cacao_grab`;
+  if (isCacaoScoopSubstep(drink)) return `${drink.orderId}:cacao_scoop`;
+  if (isCacaoReturnSubstep(drink)) return `${drink.orderId}:cacao_return`;
+  if (isFridgeGrabSubstep(drink)) return `${drink.orderId}:fridge_grab`;
   if (isSugarButtonSubstep(drink)) return `${drink.orderId}:sugar_press`;
   if (isBobaScoopSubstep(drink)) return `${drink.orderId}:boba_scoop`;
+  if (isBrownSugarCoatSubstep(drink)) return `${drink.orderId}:brown_sugar_coat`;
   if (isShakerLiftSubstep(drink)) return `${drink.orderId}:shaker_lift`;
+  const recipe = RECIPE_MAP[drink.recipeId];
+  if (
+    getBrewStep(drink.progress, drink.recipeId).action === 'pour_mix' &&
+    (recipe.hasFruitGarnish || recipe.recipeType === 'juice_smoothie') &&
+    drink.progress >= 78
+  ) {
+    return `${drink.orderId}:fruit_garnish`;
+  }
   if (isLidPickupSubstep(drink)) return `${drink.orderId}:lid_pickup`;
   if (
     drink.progress >= LID_PICKUP_END_PROGRESS &&
@@ -124,7 +162,7 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   ) {
     return `${drink.orderId}:lid_snap`;
   }
-  if (drink.progress >= STRAW_INSERT_START_PROGRESS) {
+  if (!isHotDrinkOrder(drink) && drink.progress >= STRAW_INSERT_START_PROGRESS) {
     return `${drink.orderId}:straw_insert`;
   }
   return `${drink.orderId}:${stepNumber}`;
@@ -165,6 +203,7 @@ export class DrinkBarCanvasLoop {
   private prevHasOrder = false;
   private prevSpeedBoostUntil = 0;
   private prevWaveUntil = 0;
+  private prewarmedReadyKey = '';
   // Reusable mutable equipment state object (zero per-frame object allocations)
   private readonly equipmentState: BarEquipmentState = {
     activeRecipeId: null,
@@ -174,18 +213,24 @@ export class DrinkBarCanvasLoop {
     isPickingCup: false,
     isPickingLid: false,
     isTakingMatchaFromShelf: false,
+    isTakingCacaoFromShelf: false,
     isHoldingOatside: false,
     isHoldingSodaBottle: false,
+    isHoldingBrownSugarBottle: false,
     isShakerDetached: false,
     shakerFillRatio: 0,
+    isBlenderDetached: false,
+    blenderFillRatio: 0,
     isPressingSugarButton: false,
     isUsingFrother: false,
     isScoopingBoba: false,
     isScoopingIce: false,
+    isOpeningFridge: false,
     danceStyle: null,
     danceBeatPulse: 0,
     manekiExcitedProgress: 0,
     hasQueuedGuests: false,
+    showVipLeaderboard: true,
   };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -279,7 +324,7 @@ export class DrinkBarCanvasLoop {
 
     const state = useDrinkBarStore.getState();
     const nowEpoch = Date.now();
-    const isFastBoost = nowEpoch < state.speedBoostUntil;
+    const isFastBoost = nowEpoch < state.speedBoostUntil || nowEpoch < (state.turboUntil ?? 0);
     const isWaving = nowEpoch < state.waveUntil;
     const isDancing = nowEpoch < state.danceUntil;
 
@@ -319,7 +364,7 @@ export class DrinkBarCanvasLoop {
 
     if (pendingForceSleepRequest) {
       pendingForceSleepRequest = false;
-      this.idleElapsedSec = IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC + 1.2;
+      this.idleElapsedSec = IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC + 0.5;
       this.wasDozing = true;
       this.wakeUpUntil = 0;
       this.prevHasOrder = false;
@@ -348,11 +393,15 @@ export class DrinkBarCanvasLoop {
     this.prevSpeedBoostUntil = state.speedBoostUntil;
     this.prevWaveUntil = state.waveUntil;
 
+    let currentIdlePhase = null;
     if (!isDancing && !isWaving && !primary) {
       this.idleElapsedSec += dtSec;
-      // WIPE phase (~0-4.5s): emit 1-2 clean sparkles periodically
+      const idleInfo = resolveIdleBaristaPhase(this.idleElapsedSec);
+      currentIdlePhase = idleInfo.phase;
+
+      // WIPE phase: emit clean sparkles periodically
       if (
-        this.idleElapsedSec < IDLE_PHASE_TIMINGS.WIPE_END_SEC &&
+        idleInfo.phase === 'WIPE' &&
         this.elapsedSec - this.lastWipeSparkleSec > IDLE_PHASE_TIMINGS.WIPE_SPARKLE_INTERVAL_SEC
       ) {
         this.lastWipeSparkleSec = this.elapsedSec;
@@ -365,7 +414,7 @@ export class DrinkBarCanvasLoop {
       this.idleElapsedSec = 0;
     }
 
-    const nextIsDozing = this.idleElapsedSec >= IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC;
+    const nextIsDozing = currentIdlePhase === 'DOZE';
     if (nextIsDozing !== this.wasDozing) {
       drinkBarTts.setBaristaDozing(nextIsDozing);
     }
@@ -392,14 +441,38 @@ export class DrinkBarCanvasLoop {
     this.equipmentState.hasQueuedGuests =
       Boolean(state.activeSlots[0]) ||
       state.vipQueue.length + state.normalQueue.length + state.departingGuests.length > 0;
+    this.equipmentState.vipLeaderboard = state.vipLeaderboard;
+    this.equipmentState.showVipLeaderboard = state.config.showVipLeaderboard ?? true;
     this.equipmentState.danceStyle = isDancing ? state.danceStyle : null;
     this.equipmentState.danceBeatPulse = isDancing ? danceMotion.beatPulse : 0;
     const excitedRemainingMs = Math.max(0, state.manekiExcitedUntil - nowEpoch);
-    this.equipmentState.manekiExcitedProgress = clamp01(
-      excitedRemainingMs / GAMEPLAY_LIMITS.MANEKI_NEKO_EXCITED_MS
-    );
+    const isPettingNeko = currentIdlePhase === 'PET_NEKO';
+    const nekoProgress = isPettingNeko
+      ? 0.75 + Math.sin(this.idleElapsedSec * 6.0) * 0.25
+      : clamp01(excitedRemainingMs / GAMEPLAY_LIMITS.MANEKI_NEKO_EXCITED_MS);
+    this.equipmentState.manekiExcitedProgress = nekoProgress;
 
     if (primary && primary.phase === 'BREWING') {
+      if (primary.progress >= GAMEPLAY_LIMITS.TTS_READY_PREWARM_PROGRESS) {
+        const userKey = normalizeUserId(primary.user);
+        const hasRemainingForUser =
+          state.vipQueue.some((o) => normalizeUserId(o.user) === userKey && o.orderId !== primary.orderId) ||
+          state.normalQueue.some((o) => normalizeUserId(o.user) === userKey && o.orderId !== primary.orderId);
+        const isFinalBatchCup = !hasRemainingForUser;
+        const batchCupsCount = getUserBatchCupsCount(primary.user);
+        const readyWarmKey = `${primary.orderId}:${isFinalBatchCup ? '1' : '0'}:${batchCupsCount}`;
+        if (readyWarmKey !== this.prewarmedReadyKey) {
+          this.prewarmedReadyKey = readyWarmKey;
+          drinkBarTts.prewarmReady(
+            primary.orderId,
+            primary.user.nickname,
+            primary.recipeId,
+            state.config.language,
+            isFinalBatchCup,
+            batchCupsCount
+          );
+        }
+      }
       const step = getBrewStep(primary.progress, primary.recipeId);
       const span = Math.max(1, step.maxProgress - step.minProgress);
       const isPausedForDance = isDancing;
@@ -413,6 +486,8 @@ export class DrinkBarCanvasLoop {
       this.equipmentState.isPickingCup = !isPausedForDance && isCupPickupSubstep(primary);
       this.equipmentState.isPickingLid = !isPausedForDance && isLidPickupSubstep(primary);
       this.equipmentState.isTakingMatchaFromShelf = !isPausedForDance && isMatchaShelfSubstep(primary);
+      this.equipmentState.isTakingCacaoFromShelf = !isPausedForDance && isCacaoShelfSubstep(primary);
+      this.equipmentState.isHoldingBrownSugarBottle = !isPausedForDance && isBrownSugarCoatSubstep(primary);
       this.equipmentState.isHoldingOatside = !isPausedForDance && isHoldingOatsideSubstep(primary);
       this.equipmentState.isHoldingSodaBottle = !isPausedForDance && isHoldingSodaBottleSubstep(primary);
       this.equipmentState.isShakerDetached = !isPausedForDance && isShakerDetachedSubstep(primary);
@@ -424,19 +499,58 @@ export class DrinkBarCanvasLoop {
       }
       this.equipmentState.shakerFillRatio = preservedShakerFill;
 
+      const primaryRecipe = RECIPE_MAP[primary.recipeId];
+      const primaryPipeline = primaryRecipe.recipeType;
+      const isJuiceOrSmoothieActive = primaryPipeline === 'juice_smoothie';
+      // Multi-purpose countertop extractor stays mounted; barista pours from measuring pitcher
+      this.equipmentState.isBlenderDetached = false;
+      if (isJuiceOrSmoothieActive) {
+        if (step.action === 'dispense') {
+          // Keep extraction chamber liquid-free while grabbing & dropping fruit pieces into chute
+          this.equipmentState.blenderFillRatio = 0;
+        } else if (step.action === 'tool_prep') {
+          // First 16% crushes visible fruit pieces inside dome, then extracted juice fills up smoothly
+          const liquidT = clamp01((this.equipmentState.stepProgress - 0.16) / 0.84);
+          this.equipmentState.blenderFillRatio = liquidT * 0.92;
+        } else if (step.action === 'add_ice') {
+          this.equipmentState.blenderFillRatio = 0.92;
+        } else {
+          // Empty during detached pour (56..78%) and after returning jar (78%+)
+          this.equipmentState.blenderFillRatio = 0;
+        }
+      } else {
+        this.equipmentState.blenderFillRatio = 0;
+      }
+
+      const isCoffeeOrCacao =
+        (primaryPipeline === 'coffee' && primary.recipeId !== 'coconut_coffee') ||
+        primaryPipeline === 'cacao';
+      const coffeeCacaoPourEnd = primaryRecipe.hasCreamCap ? CAFE_POUR_END_PROGRESS : 84;
+      const isFrotherToolPrep =
+        step.action === 'tool_prep' &&
+        (isCoffeeOrCacao || primaryPipeline === 'soda' || (primaryPipeline === 'fruit_tea' && !primaryRecipe.usesShaker));
       this.equipmentState.isPressingSugarButton = !isPausedForDance && isSugarButtonSubstep(primary);
       this.equipmentState.isUsingFrother =
         !isPausedForDance &&
-        ((step.action === 'tool_prep' &&
-          (primary.recipeId === 'coffee_milk' ||
-            primary.recipeId === 'cacao' ||
-            primary.recipeId === 'berry_soda')) ||
+        (isFrotherToolPrep ||
           (step.action === 'pour_mix' &&
-            (primary.recipeId === 'coffee_milk' || primary.recipeId === 'cacao') &&
-            primary.progress < CAFE_POUR_END_PROGRESS));
+            isCoffeeOrCacao &&
+            primary.progress < coffeeCacaoPourEnd));
       this.equipmentState.isScoopingBoba = !isPausedForDance && isBobaScoopSubstep(primary);
+      const isCoconutIceSubstep =
+        primary.recipeId === 'coconut_coffee' &&
+        step.action === 'dispense' &&
+        primary.progress >= 11.5 &&
+        primary.progress < 15.5;
       this.equipmentState.isScoopingIce =
-        !isPausedForDance && step.action === 'add_ice' && !isBobaScoopSubstep(primary);
+        !isPausedForDance &&
+        primary.iceLevel !== 'NONE' &&
+        (isCoconutIceSubstep ||
+          (step.action === 'add_ice' &&
+            primary.recipeId !== 'coconut_coffee' &&
+            !isBobaScoopSubstep(primary) &&
+            !isBrownSugarCoatSubstep(primary)));
+      this.equipmentState.isOpeningFridge = !isPausedForDance && isFridgeGrabSubstep(primary);
     } else {
       this.equipmentState.activeRecipeId = null;
       this.equipmentState.activeAction = null;
@@ -445,14 +559,22 @@ export class DrinkBarCanvasLoop {
       this.equipmentState.isPickingCup = false;
       this.equipmentState.isPickingLid = false;
       this.equipmentState.isTakingMatchaFromShelf = false;
+      this.equipmentState.isTakingCacaoFromShelf = false;
+      this.equipmentState.isHoldingBrownSugarBottle = false;
       this.equipmentState.isHoldingOatside = false;
       this.equipmentState.isHoldingSodaBottle = false;
       this.equipmentState.isShakerDetached = false;
       this.equipmentState.shakerFillRatio = 0;
+      this.equipmentState.isBlenderDetached = false;
+      this.equipmentState.blenderFillRatio = 0;
       this.equipmentState.isPressingSugarButton = false;
       this.equipmentState.isUsingFrother = false;
       this.equipmentState.isScoopingBoba = false;
       this.equipmentState.isScoopingIce = false;
+      this.equipmentState.isOpeningFridge = false;
+      if (!primary) {
+        this.prewarmedReadyKey = '';
+      }
     }
   }
 
@@ -462,7 +584,7 @@ export class DrinkBarCanvasLoop {
 
     const state = useDrinkBarStore.getState();
     const nowEpoch = Date.now();
-    const isFastBoost = nowEpoch < state.speedBoostUntil;
+    const isFastBoost = nowEpoch < state.speedBoostUntil || nowEpoch < (state.turboUntil ?? 0);
     const isWaving = nowEpoch < state.waveUntil;
     const isDancing = nowEpoch < state.danceUntil;
 
@@ -498,11 +620,18 @@ export class DrinkBarCanvasLoop {
       this.baristaPosX,
       this.baristaWalkVelocity,
       this.idleElapsedSec,
-      wakeUpProgress
+      wakeUpProgress,
+      state.rushAction ?? 'RECRUIT'
     );
 
     // Layer 3: Full-width wooden counter + shaker, sugar jar + button, ice bin, menu stand, cups/lids, espresso & plant
-    drawBarCounter(ctx, this.elapsedSec, this.equipmentState);
+    drawBarCounter(
+      ctx,
+      this.elapsedSec,
+      this.equipmentState,
+      state.config.language,
+      Boolean(state.config.ordersPaused)
+    );
 
     // Layer 4: Primary centered layered drink cup (~70% compact scale) on counter coaster
     drawBarDrinkCups(
@@ -528,7 +657,9 @@ export class DrinkBarCanvasLoop {
       this.baristaPosX,
       this.baristaWalkVelocity,
       this.idleElapsedSec,
-      wakeUpProgress
+      wakeUpProgress,
+      state.bartenderMood,
+      state.rushAction ?? 'RECRUIT'
     );
 
     // Layer 6: Fixed-pool particles (<= 60)
@@ -547,10 +678,16 @@ export class DrinkBarCanvasLoop {
     const step = getBrewStep(drink.progress, drink.recipeId);
     const accent = RECIPE_MAP[drink.recipeId].accentColor;
 
+    if (isBrownSugarCoatSubstep(drink) && Math.random() < 0.35) {
+      drinkParticles.emitAmbientPour(cupId, 632, '#7A3E1A', false, false);
+      return;
+    }
+
     // Ice-cube chill mist droplets when cubes drop into the cup
     if (
       step.action === 'add_ice' &&
       !isBobaScoopSubstep(drink) &&
+      !isBrownSugarCoatSubstep(drink) &&
       drink.iceLevel !== 'NONE' &&
       Math.random() < 0.24
     ) {
@@ -559,15 +696,25 @@ export class DrinkBarCanvasLoop {
     }
 
     if (step.action !== 'pour_mix') return;
+    const drinkRecipe = RECIPE_MAP[drink.recipeId];
+    const isCoffeeOrCacao = drinkRecipe.recipeType === 'coffee' || drinkRecipe.recipeType === 'cacao';
     if (
-      (drink.recipeId === 'coffee_milk' || drink.recipeId === 'cacao') &&
+      isCoffeeOrCacao &&
+      drinkRecipe.hasCreamCap &&
       drink.progress >= CAFE_POUR_END_PROGRESS
     )
       return;
+    if (
+      (drinkRecipe.hasFruitGarnish || drinkRecipe.recipeType === 'juice_smoothie') &&
+      drink.progress >= 78
+    ) {
+      return;
+    }
 
-    const isSodaPouring = drink.recipeId === 'berry_soda';
+    const isSodaPouring = drinkRecipe.recipeType === 'soda';
+    const particleColor = drinkRecipe.hasTigerStripe ? drinkRecipe.layers.bottomColor : accent;
     const surfaceY = computeLiquidFillSnapshot(drink.recipeId, drink.progress).surfaceY;
-    drinkParticles.emitAmbientPour(cupId, surfaceY, accent, isFastBoost, isSodaPouring);
+    drinkParticles.emitAmbientPour(cupId, surfaceY, particleColor, isFastBoost, isSodaPouring);
   }
 
   private emitDanceVfxParticles(dance: DanceMotion): void {
@@ -652,6 +799,56 @@ export class DrinkBarCanvasLoop {
       return;
     }
 
+    if (dance.style === 'super_spin') {
+      // Delicate shimmering ribbon trails from Idol lightstick tips clear of face
+      if (this.danceFrameCounter % 2 === 0) {
+        if (Math.abs(dance.leftHandX - cx) >= 24) {
+          drinkParticles.spawnDanceParticle(
+            'sparkle',
+            dance.leftHandX,
+            dance.leftHandY - 14,
+            -14 + Math.cos(dance.beatPhase) * 10,
+            -16,
+            4.8,
+            0.48,
+            '#FF7EB6'
+          );
+        }
+        if (Math.abs(dance.rightHandX - cx) >= 24) {
+          drinkParticles.spawnDanceParticle(
+            'sparkle',
+            dance.rightHandX,
+            dance.rightHandY - 14,
+            14 - Math.cos(dance.beatPhase) * 10,
+            -16,
+            4.8,
+            0.48,
+            '#70D6FF'
+          );
+        }
+      }
+      if (!isNewBeat) return;
+
+      // WOW Idol confetti + hearts + stars shower on every beat!
+      const idolColors = ['#FFD166', '#FF7EB6', '#70D6FF', '#FF99C8', '#A0E7E5'];
+      for (let i = 0; i < 6; i += 1) {
+        const angle = (Math.PI * 2 * i) / 6 + Math.random() * 0.35;
+        const speed = 48 + Math.random() * 44;
+        const kind = i % 2 === 0 ? 'star' : 'heart';
+        drinkParticles.spawnDanceParticle(
+          kind,
+          cx + (Math.random() - 0.5) * 44,
+          445 + dance.bounceY * 0.5,
+          Math.cos(angle) * speed,
+          Math.sin(angle) * speed - 36,
+          6.0 + Math.random() * 3.0,
+          0.95,
+          idolColors[i % idolColors.length]
+        );
+      }
+      return;
+    }
+
     // Style 3 ("Quẩy Nhiệt"): Beat-synced stars & hip-shake energy bursts
     if (!isNewBeat) return;
     for (let i = 0; i < 4; i += 1) {
@@ -719,11 +916,12 @@ export class DrinkBarCanvasLoop {
       return nextKey;
     }
 
+    const stepRecipe = RECIPE_MAP[drink.recipeId];
     const stepSfx = resolvePhaseSfx(drink, step.action);
     let sfxIntervalSec = 0.62;
     if (stepSfx === 'whip_froth') {
       sfxIntervalSec = 0.28;
-    } else if (drink.recipeId === 'thai_tea' || drink.recipeId === 'peach_tea') {
+    } else if (stepRecipe.usesShaker) {
       sfxIntervalSec = 0.46;
     }
     if (
@@ -732,6 +930,9 @@ export class DrinkBarCanvasLoop {
       !isShakerLiftSubstep(drink) &&
       !isMatchaGrabSubstep(drink) &&
       !isMatchaReturnSubstep(drink) &&
+      !isCacaoGrabSubstep(drink) &&
+      !isCacaoReturnSubstep(drink) &&
+      !isFridgeGrabSubstep(drink) &&
       (step.action === 'dispense' || step.action === 'tool_prep') &&
       this.elapsedSec - this.lastAmbientSfxSec >= sfxIntervalSec
     ) {
@@ -746,8 +947,15 @@ export class DrinkBarCanvasLoop {
       this.lastAmbientSfxSec = this.elapsedSec;
       drinkBarAudio.play('topping');
     } else if (
+      isBrownSugarCoatSubstep(drink) &&
+      this.elapsedSec - this.lastAmbientSfxSec >= 0.48
+    ) {
+      this.lastAmbientSfxSec = this.elapsedSec;
+      drinkBarAudio.play('pour', undefined, undefined, 0.92);
+    } else if (
       step.action === 'add_ice' &&
       !isBobaScoopSubstep(drink) &&
+      !isBrownSugarCoatSubstep(drink) &&
       drink.iceLevel !== 'NONE' &&
       this.elapsedSec - this.lastAmbientSfxSec >= 0.48
     ) {
@@ -756,6 +964,7 @@ export class DrinkBarCanvasLoop {
     } else if (
       step.action === 'pour_mix' &&
       !isShakerLiftSubstep(drink) &&
+      !((stepRecipe.hasFruitGarnish || stepRecipe.recipeType === 'juice_smoothie') && drink.progress >= 78) &&
       this.elapsedSec - this.lastAmbientSfxSec >= 0.52
     ) {
       this.lastAmbientSfxSec = this.elapsedSec;
@@ -763,7 +972,7 @@ export class DrinkBarCanvasLoop {
       const fillRatio = clamp01((CUP_BOTTOM_Y - fill.surfaceY) / Math.max(1, CUP_HEIGHT - 6));
       const pitchScale = 0.88 + fillRatio * 0.56;
       drinkBarAudio.play('pour', undefined, undefined, pitchScale);
-      if (drink.recipeId === 'berry_soda') {
+      if (stepRecipe.recipeType === 'soda') {
         drinkBarAudio.play('soda_fizz');
       }
     }

@@ -1,4 +1,14 @@
-import type { AutoBotPace, DanceStyle, Language, TikTokConnectionState } from './types';
+import type {
+  AutoBotPace,
+  DanceStyle,
+  IceLevel,
+  Language,
+  RecipeId,
+  RushBanterKind,
+  SugarLevel,
+  TikTokConnectionState,
+} from './types';
+import { getRecipeLabel } from './recipes';
 
 export interface DrinkBarMessages {
   brandTitle: string;
@@ -20,6 +30,8 @@ export interface DrinkBarMessages {
   giftRowMediumDesc: string;
   giftRowBigLabel: string;
   giftRowBigDesc: string;
+  giftRowSuperLabel: string;
+  giftRowSuperDesc: string;
   ctaOrderTitle: string;
   ctaOrderChatHint: string;
   ctaOrderCustomizeHint: string;
@@ -27,6 +39,7 @@ export interface DrinkBarMessages {
   ctaDanceSmall: string;
   ctaDanceMedium: string;
   ctaDanceLarge: string;
+  ctaDanceSuper: string;
   queueCardTitle: string;
   nowLabel: string;
   waitingIdle: string;
@@ -34,6 +47,9 @@ export interface DrinkBarMessages {
   lobbyIdleTitle: string;
   lobbyIdleDesc: string;
   lobbyIdleOneLine: string;
+  ordersPausedLobbyOneLine: string;
+  counterOrderBadge: string;
+  counterOrderText: string;
   nextUpLabel: string;
   safeZoneLabel: string;
   thanksPrefix: string;
@@ -46,6 +62,7 @@ export interface DrinkBarMessages {
   iceNone: string;
   iceNormal: string;
   orderMenuLabel: string;
+  categoryAllLabel: string;
   icePickerLabel: string;
   testChatTitle: string;
   testChatNamePlaceholder: string;
@@ -56,6 +73,7 @@ export interface DrinkBarMessages {
   btnDanceSmall: string;
   btnDanceMedium: string;
   btnDanceLarge: string;
+  btnDanceSuper: string;
   dancingPauseLabel: string;
   soldOutBadge: string;
   soldOutSpeech: string;
@@ -93,6 +111,7 @@ export interface DrinkBarMessages {
   btnGift1: string;
   btnGift2: string;
   btnGift3: string;
+  btnGift4: string;
   btnTestDance: string;
   liveControlsTitle: string;
   languageLabel: string;
@@ -108,6 +127,17 @@ export interface DrinkBarMessages {
   btnClearShelf: string;
   btnResetDefault: string;
   btnTestSleep: string;
+  btnTestFatigue: string;
+  btnTestTurbo: string;
+  btnPauseOrders: string;
+  btnResumeOrders: string;
+  ordersPausedBadge: string;
+  ordersPausedIdleShort: string;
+  ordersPausedQueueEmptyHint: string;
+  counterOrderPausedBadge: string;
+  counterOrderPausedText: string;
+  ordersPausedSpeech: string;
+  ordersResumedSpeech: string;
   audioLabel: string;
   sfxLabel: string;
   sfxMusicLabel: string;
@@ -119,6 +149,7 @@ export interface DrinkBarMessages {
   danceNameHeart: string;
   danceNameWave: string;
   danceNameHype: string;
+  danceNameSuper: string;
   ttsIdlePhrases: readonly string[];
   masterVolumeLabel: string;
   btnTestAudio: string;
@@ -127,12 +158,15 @@ export interface DrinkBarMessages {
   audioStatusLocked: string;
   micModeLabel: string;
   micModeHint: string;
+  vipBoardLabel: string;
+  vipBoardHint: string;
   safeZoneToggleLabel: string;
   tiktokConnectTitle: string;
   tiktokPlaceholder: string;
   btnCheckConfig: string;
   btnCheckingConfig: string;
   btnConnect: string;
+  btnConnectingLive: string;
   btnDisconnect: string;
   roomIdLabel: string;
   roomIdPending: string;
@@ -184,18 +218,21 @@ const EN_MESSAGES: DrinkBarMessages = {
   giftRowLikeLabel: 'Like',
   giftRowLikeDesc: 'Faster brew',
   giftRowRoseLabel: 'Rose (1+)',
-  giftRowRoseDesc: 'VIP + Topping',
+  giftRowRoseDesc: 'VIP',
   giftRowMediumLabel: 'Gift (5+)',
-  giftRowMediumDesc: 'VIP + Glow Layer',
+  giftRowMediumDesc: 'Jump Queue + Groove Wave',
   giftRowBigLabel: 'Big (10+)',
-  giftRowBigDesc: 'Top 1 + Signature',
-  ctaOrderTitle: 'HOW TO ORDER',
+  giftRowBigDesc: 'VIP Board + Party Hype',
+  giftRowSuperLabel: 'Super (20+)',
+  giftRowSuperDesc: 'Claim #1 Crown + Idol Spin',
+  ctaOrderTitle: 'MENU',
   ctaOrderChatHint: 'Comment a drink:',
   ctaOrderCustomizeHint: 'less ice · less sugar · no ice',
   ctaDonateTitle: 'TIPS FOR DANCE',
-  ctaDanceSmall: 'VIP + Heart Sway',
-  ctaDanceMedium: 'VIP + Groove Wave',
-  ctaDanceLarge: 'Top 1 + Party Hype',
+  ctaDanceSmall: 'Rose (1+): VIP + Heart Sway',
+  ctaDanceMedium: 'Gift (5+): Jump Queue #1 + Groove Wave',
+  ctaDanceLarge: 'Big (10+): VIP Board + Party Hype',
+  ctaDanceSuper: 'Super (20+): Claim #1 Crown + Idol Spin',
   queueCardTitle: 'ORDER QUEUE',
   nowLabel: 'NOW',
   waitingIdle: 'Type a drink keyword!',
@@ -203,6 +240,9 @@ const EN_MESSAGES: DrinkBarMessages = {
   lobbyIdleTitle: 'LOBBY IS OPEN — PLACE YOUR ORDER!',
   lobbyIdleDesc: 'Type a drink (matcha, tradao, cafe, soda...) in chat to join • Gift to dance!',
   lobbyIdleOneLine: 'LOBBY IS OPEN — TYPE A DRINK NAME TO QUEUE UP!',
+  ordersPausedLobbyOneLine: 'ORDERS PAUSED — PREPARING TO WRAP UP LIVE!',
+  counterOrderBadge: 'ORDER',
+  counterOrderText: 'Type drink name (matcha, peach tea, cafe...) to queue',
   nextUpLabel: 'NEXT UP',
   safeZoneLabel: 'TikTok LIVE Chat Safe Zone (960–1280)',
   thanksPrefix: 'Thanks',
@@ -215,16 +255,18 @@ const EN_MESSAGES: DrinkBarMessages = {
   iceNone: 'No ice',
   iceNormal: 'Normal ice',
   orderMenuLabel: 'Click to Order Specific Drink',
+  categoryAllLabel: 'All',
   icePickerLabel: 'Ice',
   testChatTitle: 'Test Viewer Comment & Order Commands',
   testChatNamePlaceholder: 'Viewer name...',
   testChatTextPlaceholder: 'Type comment (e.g. tradao it da, matcha it duong)...',
   btnSendTestChat: 'Send Comment',
   btnRandomViewer: 'Random Name',
-  donateDanceTitle: 'Donate & TikTok Dance (3 Hot Styles)',
+  donateDanceTitle: 'Send Gifts & TikTok Dance (4 Hot Styles)',
   btnDanceSmall: 'Dance 1: Heart Sway',
   btnDanceMedium: 'Dance 2: Groove Wave',
   btnDanceLarge: 'Dance 3: Party Hype',
+  btnDanceSuper: 'Dance 4: Idol Spin',
   dancingPauseLabel: 'Dancing ✨',
   soldOutBadge: 'Sold Out',
   soldOutSpeech: 'Sold out! Pick another!',
@@ -259,6 +301,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnGift1: 'Gift 1★ (VIP + Topping)',
   btnGift2: 'Gift 2★ (VIP + Glow)',
   btnGift3: 'Gift 3★ (Signature)',
+  btnGift4: 'Gift 4★ (Super Idol)',
   btnTestDance: 'Test TikTok Dance',
   liveControlsTitle: 'Live Bar Controls',
   languageLabel: 'Stage Language',
@@ -274,6 +317,17 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnClearShelf: 'Clear Shelf',
   btnResetDefault: 'Reset Empty Lobby',
   btnTestSleep: 'Test Sleep',
+  btnTestFatigue: 'Test Fatigue',
+  btnTestTurbo: 'Test Turbo',
+  btnPauseOrders: 'Stop New Orders (End Live)',
+  btnResumeOrders: 'Orders Paused · Resume',
+  ordersPausedBadge: 'Last Orders Closed',
+  ordersPausedIdleShort: 'Orders closed · Finishing up before ending live!',
+  ordersPausedQueueEmptyHint: 'New orders paused',
+  counterOrderPausedBadge: 'PAUSED',
+  counterOrderPausedText: 'Orders closed! Finishing remaining cups before ending live',
+  ordersPausedSpeech: 'Orders paused! Finishing remaining cups 🙏',
+  ordersResumedSpeech: 'Ready to take orders again! 🎉',
   audioLabel: 'Chill SFX & Voice',
   sfxLabel: 'Bar ASMR',
   sfxMusicLabel: 'Dance Music',
@@ -285,6 +339,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   danceNameHeart: 'Heart Sway',
   danceNameWave: 'Groove Wave',
   danceNameHype: 'Party Hype',
+  danceNameSuper: 'Idol Spin',
   ttsIdlePhrases: [
     'Hey cuties! The drink bar is open, drop matcha, tradao, coffee or soda in chat so I can mix one for you!',
     'Yawn... getting a tiny bit sleepy waiting for orders! Someone order an iced coffee to wake me up!',
@@ -298,12 +353,15 @@ const EN_MESSAGES: DrinkBarMessages = {
   audioStatusLocked: 'Click anywhere for Audio',
   micModeLabel: 'micMode',
   micModeHint: 'Ducks SFX while Host speaks',
+  vipBoardLabel: 'VIP Board',
+  vipBoardHint: 'Show the VIP board (it only appears once someone sends a gift)',
   safeZoneToggleLabel: 'Stage Safe-Zone Guide',
   tiktokConnectTitle: 'TikTok LIVE Connect (server/)',
-  tiktokPlaceholder: 'bap.daily.lifestyle99 or Room ID...',
+  tiktokPlaceholder: '@username or TikTok Live link...',
   btnCheckConfig: 'Check Room ID',
   btnCheckingConfig: 'Checking...',
-  btnConnect: 'Connect',
+  btnConnect: 'Connect LIVE',
+  btnConnectingLive: 'Finding LIVE...',
   btnDisconnect: 'Disconnect',
   roomIdLabel: 'Room ID',
   roomIdPending: 'Resolving...',
@@ -333,7 +391,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   telemetryDone: 'Done',
   statusConnected: 'Connected',
   statusConnecting: 'Connecting...',
-  statusReconnecting: 'Reconnecting...',
+  statusReconnecting: 'Waiting for LIVE...',
   statusError: 'Error',
   statusDisconnected: 'Offline',
   connectErrorMissingId: 'Please enter a TikTok @username or Room ID.',
@@ -355,25 +413,31 @@ const VI_MESSAGES: DrinkBarMessages = {
   giftRowLikeLabel: 'Like',
   giftRowLikeDesc: 'Pha nhanh hơn',
   giftRowRoseLabel: 'Rose (1+)',
-  giftRowRoseDesc: 'VIP + Topping',
+  giftRowRoseDesc: 'VIP',
   giftRowMediumLabel: 'Gift (5+)',
-  giftRowMediumDesc: 'VIP + Tầng đẹp',
+  giftRowMediumDesc: 'Chen Hàng + Sóng Tay',
   giftRowBigLabel: 'Big (10+)',
-  giftRowBigDesc: 'Top 1 + Signature',
-  ctaOrderTitle: 'CÁCH ORDER',
+  giftRowBigDesc: 'Bảng Vàng + Quẩy Nhiệt',
+  giftRowSuperLabel: 'Super (20+)',
+  giftRowSuperDesc: 'Soán Ngôi #1 + Vũ Đạo Idol',
+  ctaOrderTitle: 'MENU',
   ctaOrderChatHint: 'Gõ tên món vào chat:',
   ctaOrderCustomizeHint: 'ít đá · ít đường · không đá',
   ctaDonateTitle: 'TIẾT MỤC NHẢY',
-  ctaDanceSmall: 'VIP + Nhảy Bắn Tim',
-  ctaDanceMedium: 'VIP + Nhảy Sóng Tay',
-  ctaDanceLarge: 'Top 1 + Quẩy Nhiệt',
+  ctaDanceSmall: 'Rose (1+): VIP + Bắn Tim',
+  ctaDanceMedium: 'Gift (5+): Chen Hàng #1 + Sóng Tay',
+  ctaDanceLarge: 'Big (10+): Lên Bảng Vàng VIP + Quẩy Nhiệt',
+  ctaDanceSuper: 'Super (20+): Soán Ngôi Top 1 + Vũ Đạo Idol',
   queueCardTitle: 'HÀNG CHỜ PHA',
   nowLabel: 'NOW',
   waitingIdle: 'Gõ tên món trên Menu!',
   queueEmptyHint: 'Gõ matcha / trà đào / cà phê...',
   lobbyIdleTitle: 'SẢNH CHỜ ĐANG MỞ — MỜI BẠN ORDER!',
-  lobbyIdleDesc: 'Gõ tên món (matcha, tradao, cafe, soda...) vào chat để xếp hàng • Donate nhảy TikTok!',
+  lobbyIdleDesc: 'Gõ tên món (matcha, tradao, cafe, soda...) vào chat để xếp hàng • Tặng quà Barista nhảy TikTok!',
   lobbyIdleOneLine: 'SẢNH CHỜ ĐANG MỞ — GÕ TÊN MÓN ĐỂ XẾP HÀNG!',
+  ordersPausedLobbyOneLine: 'QUÁN ĐÃ NGƯNG ORDER — CHUẨN BỊ NGHỈ LIVE!',
+  counterOrderBadge: 'GỌI MÓN',
+  counterOrderText: 'Gõ tên món (matcha, trà đào, cafe...) để xếp hàng',
   nextUpLabel: 'TIẾP THEO',
   safeZoneLabel: 'Vùng an toàn Chat TikTok LIVE (960–1280)',
   thanksPrefix: 'Cảm ơn',
@@ -386,16 +450,18 @@ const VI_MESSAGES: DrinkBarMessages = {
   iceNone: 'Không đá',
   iceNormal: 'Đá vừa',
   orderMenuLabel: 'Chọn nước cần Order (1 click)',
+  categoryAllLabel: 'Tất cả',
   icePickerLabel: 'Mức đá',
   testChatTitle: 'Test Bình Luận Khán Giả (Thử Cú Pháp Chat)',
   testChatNamePlaceholder: 'Tên người xem...',
   testChatTextPlaceholder: 'Nhập comment (VD: cho e order 1 matcha, 1 cà phê, 1 cf cà phê)...',
   btnSendTestChat: 'Gửi Comment',
   btnRandomViewer: 'Đổi tên',
-  donateDanceTitle: 'Donate & Nhảy TikTok (3 Điệu Hot)',
+  donateDanceTitle: 'Tặng Quà & Nhảy TikTok (4 Điệu Hot)',
   btnDanceSmall: 'Nhảy 1: Bắn Tim',
   btnDanceMedium: 'Nhảy 2: Sóng Tay',
   btnDanceLarge: 'Nhảy 3: Quẩy Nhiệt',
+  btnDanceSuper: 'Nhảy 4: Vũ Đạo Idol',
   dancingPauseLabel: 'Đang nhảy ✨',
   soldOutBadge: 'Hết hàng',
   soldOutSpeech: 'Tạm hết món này nha!',
@@ -418,7 +484,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   adminTitle: 'Drink Bar — Bảng Điều Khiển',
   adminSubtitle: 'Tương tác TikTok LIVE · 720×1080 @ 30 FPS',
   autoBotTitle: 'Auto-Bot Bar',
-  autoBotSubtitle: 'Tự gõ từ khóa Menu & donate nhảy TikTok',
+  autoBotSubtitle: 'Tự gõ từ khóa Menu & tặng quà nhảy TikTok',
   autoBotOn: 'Đang chạy',
   autoBotOff: 'Đang tắt',
   paceLabel: 'Nhịp độ',
@@ -430,6 +496,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnGift1: 'Gift 1★ (VIP + Topping)',
   btnGift2: 'Gift 2★ (VIP + Glow)',
   btnGift3: 'Gift 3★ (Signature)',
+  btnGift4: 'Gift 4★ (Super Idol)',
   btnTestDance: 'Test NV Nhảy TikTok',
   liveControlsTitle: 'Điều Khiển Trực Tiếp',
   languageLabel: 'Ngôn ngữ sân khấu',
@@ -445,6 +512,17 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnClearShelf: 'Clear Shelf',
   btnResetDefault: 'Reset Trống Khách',
   btnTestSleep: 'Test Ngủ gật',
+  btnTestFatigue: 'Test Mệt xỉu',
+  btnTestTurbo: 'Test Turbo',
+  btnPauseOrders: 'Ngưng nhận đơn (Nghỉ Live)',
+  btnResumeOrders: 'Đang ngưng đơn · Mở lại',
+  ordersPausedBadge: 'Ngưng nhận đơn',
+  ordersPausedIdleShort: 'Đang ngưng nhận đơn · Chờ nghỉ live!',
+  ordersPausedQueueEmptyHint: 'Đã khóa order mới',
+  counterOrderPausedBadge: 'NGƯNG ĐƠN',
+  counterOrderPausedText: 'Quán ngưng nhận đơn mới — làm nốt ly đang chờ rồi nghỉ live!',
+  ordersPausedSpeech: 'Ngưng order nha cả nhà! 🙏',
+  ordersResumedSpeech: 'Đã sẵn sàng nhận đơn! 🎉',
   audioLabel: 'Âm thanh & Giọng Host',
   sfxLabel: 'Âm ASMR',
   sfxMusicLabel: 'Nhạc nhảy',
@@ -456,6 +534,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   danceNameHeart: 'Bắn Tim',
   danceNameWave: 'Sóng Tay',
   danceNameHype: 'Quẩy Nhiệt',
+  danceNameSuper: 'Vũ Đạo Idol',
   ttsIdlePhrases: [
     'Sảnh chờ đang vắng nè mấy bạn yêu ơi! Gõ matcha, trà đào, cafe hay soda vào chat để mình pha cho nha!',
     'Ngáp một cái nhẹ luôn á! Buồn ngủ quá trời rồi nè, ai order ly cafe sữa cho chủ quán tỉnh táo đi nào!',
@@ -471,12 +550,15 @@ const VI_MESSAGES: DrinkBarMessages = {
   audioStatusLocked: 'Chạm để kích hoạt loa',
   micModeLabel: 'micMode',
   micModeHint: 'Giảm âm lượng SFX khi Host nói',
+  vipBoardLabel: 'Bảng VIP',
+  vipBoardHint: 'Hiện bảng Khách hàng VIP (chỉ hiện khi đã có người tặng quà)',
   safeZoneToggleLabel: 'Vạch vùng chat trên Stage',
   tiktokConnectTitle: 'Kết nối TikTok LIVE (server/)',
-  tiktokPlaceholder: 'bap.daily.lifestyle99 hoặc Room ID...',
+  tiktokPlaceholder: '@username hoặc link LIVE TikTok...',
   btnCheckConfig: 'Kiểm Tra & Lấy Room ID',
   btnCheckingConfig: 'Đang kiểm tra...',
-  btnConnect: 'Kết nối',
+  btnConnect: 'Kết nối LIVE',
+  btnConnectingLive: 'Đang dò LIVE...',
   btnDisconnect: 'Ngắt',
   roomIdLabel: 'Room ID',
   roomIdPending: 'Đang tìm...',
@@ -506,7 +588,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   telemetryDone: 'Đã làm',
   statusConnected: 'Đã kết nối',
   statusConnecting: 'Đang kết nối...',
-  statusReconnecting: 'Đang thử lại...',
+  statusReconnecting: 'Đang dò LIVE...',
   statusError: 'Lỗi kết nối',
   statusDisconnected: 'Chưa kết nối',
   connectErrorMissingId: 'Vui lòng nhập TikTok @username hoặc Room ID.',
@@ -569,12 +651,45 @@ export function getDanceDisplayName(style: DanceStyle, language: Language): stri
     heart_sway: msg.danceNameHeart,
     groove_wave: msg.danceNameWave,
     party_hype: msg.danceNameHype,
+    super_spin: msg.danceNameSuper,
   };
   return nameMap[style];
 }
 
+const lastVariantIndexBySlot = new Map<string, number>();
+
 function pickRandomVariant(variants: readonly string[]): string {
   return variants[Math.floor(Math.random() * variants.length)];
+}
+
+function pickNonRepeatingVariant(variants: readonly string[], slotKey: string): string {
+  if (variants.length <= 1) {
+    return variants[0] ?? '';
+  }
+  const prevIdx = lastVariantIndexBySlot.get(slotKey) ?? -1;
+  let nextIdx = Math.floor(Math.random() * variants.length);
+  if (nextIdx === prevIdx) {
+    nextIdx = (nextIdx + 1 + Math.floor(Math.random() * (variants.length - 1))) % variants.length;
+  }
+  lastVariantIndexBySlot.set(slotKey, nextIdx);
+  return variants[nextIdx];
+}
+
+function hashSeedKey(seed: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function pickDeterministicVariant(variants: readonly string[], seedKey?: string): string {
+  if (!seedKey) {
+    return pickRandomVariant(variants);
+  }
+  const index = hashSeedKey(seedKey) % variants.length;
+  return variants[index];
 }
 
 /** Patterns matching external links, phone numbers, or social handles */
@@ -604,8 +719,6 @@ const SENSITIVE_ASCII_SUBSTRINGS: readonly string[] = [
   // Competitor platforms, redirection & live commerce policy violations
   'shopee',
   'lazada',
-  'tiki',
-  'sendo',
   'amazon',
   'ebay',
   'facebook',
@@ -615,7 +728,6 @@ const SENSITIVE_ASCII_SUBSTRINGS: readonly string[] = [
   'wechat',
   'whatsapp',
   // TikTok official impersonation & moderation triggers
-  'tiktok',
   'douyin',
   'bytedance',
   'quantri',
@@ -631,7 +743,6 @@ const SENSITIVE_ASCII_SUBSTRINGS: readonly string[] = [
   'rikvip',
   'nagavip',
   'socvip',
-  'nohu',
   '789club',
   'b52club',
   'bet168',
@@ -646,10 +757,7 @@ const SENSITIVE_ASCII_SUBSTRINGS: readonly string[] = [
   'bk8',
   'dafabet',
   'taixiu',
-  'banca',
   'danhbac',
-  'cado',
-  'lode',
   'soicau',
   'nhacai',
   'casino',
@@ -704,7 +812,6 @@ const SENSITIVE_ASCII_SUBSTRINGS: readonly string[] = [
   'bongcuoi',
   'hangtrang',
   'suicide',
-  'tutu',
 ];
 
 /** Substring keywords in collapsed Accented Vietnamese (separators removed) */
@@ -771,6 +878,14 @@ const SENSITIVE_ASCII_TOKENS = new Set<string>([
   'zl',
   'fb',
   'admin',
+  'tiki',
+  'sendo',
+  'tiktok',
+  'nohu',
+  'banca',
+  'cado',
+  'lode',
+  'tutu',
 ]);
 
 function toAsciiFolded(text: string): string {
@@ -847,6 +962,19 @@ export function isSensitiveTtsNickname(nickname: string): boolean {
   return false;
 }
 
+/**
+ * Digit runs up to this length are spelled one digit at a time ("user12345" → "user 1 2 3 4 5");
+ * longer runs (e.g. "user1312321321312") are dropped because they take seconds to read aloud.
+ */
+const TTS_MAX_SPELLED_DIGIT_RUN = 5;
+const TTS_LONG_DIGIT_RUN_PATTERN = new RegExp(`\\p{N}{${TTS_MAX_SPELLED_DIGIT_RUN + 1},}`, 'gu');
+// Separators glued to the digits ("User_9") are swallowed so they are not left dangling
+const TTS_DIGIT_RUN_PATTERN = /[._-]*(\p{N}+)[._-]*/gu;
+
+function spellDigitRuns(text: string): string {
+  return text.replace(TTS_DIGIT_RUN_PATTERN, (_match, run: string) => ` ${Array.from(run).join(' ')} `);
+}
+
 export function sanitizeTtsNickname(nickname: string, language: Language): string {
   const fallback = language === 'EN' ? 'friend' : 'bạn yêu';
   if (!nickname || typeof nickname !== 'string') return fallback;
@@ -871,11 +999,48 @@ export function sanitizeTtsNickname(nickname: string, language: Language): strin
 
   const clean = nickname
     .replace(/[^\p{L}\p{N}\s._-]/gu, ' ')
+    .replace(TTS_LONG_DIGIT_RUN_PATTERN, ' ')
+    .replace(/[\s._-]+$/u, '')
+    .replace(/^[\s._-]+/u, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 24);
-  if (clean) return clean;
-  return fallback;
+  if (!clean) return fallback;
+  // Spell after truncation so the added spaces never push letters past the length cap
+  return spellDigitRuns(clean).replace(/\s+/g, ' ').trim();
+}
+
+export function getTtsDonateVariants(
+  nickname: string,
+  danceStyle: DanceStyle,
+  language: Language,
+  isManual = false
+): string[] {
+  const danceName = getDanceDisplayName(danceStyle, language);
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  if (language === 'EN') {
+    if (isManual) {
+      return [
+        `Cue the music! Starting the cute ${danceName} dance right now!`,
+        `Yay! Time to groove with ${danceName} for everyone!`,
+      ];
+    }
+    return [
+      `Aww thank you so much ${cleanName} for the sweet gift! Let's dance ${danceName}!`,
+      `Yay ${cleanName} sent a gift! Raising the vibe with ${danceName} dance!`,
+    ];
+  }
+  if (isManual) {
+    return [
+      `Lên nhạc nè cả nhà ơi! Bắt đầu điệu nhảy ${danceName} siêu cưng nha!`,
+      `Quẩy lên nào! Nhân viên quầy nhảy điệu ${danceName} tặng mấy bạn yêu nè!`,
+    ];
+  }
+  return [
+    `Á á cảm ơn ${cleanName} nhiều lắm luôn nha! Lên nhạc nhảy ${danceName} tặng bạn yêu nè!`,
+    `Quà xịn từ ${cleanName} nè trời ơi! Quầy quẩy ngay điệu ${danceName} siêu cưng luôn nha!`,
+    `Thương ${cleanName} quá trời ơi! Mời cả nhà cùng xem điệu nhảy ${danceName} nhé!`,
+  ];
 }
 
 export function formatTtsDonateMessage(
@@ -885,48 +1050,468 @@ export function formatTtsDonateMessage(
   isManual = false,
   isShortFollowUp = false
 ): string {
-  const danceName = getDanceDisplayName(danceStyle, language);
   const cleanName = sanitizeTtsNickname(nickname, language);
   if (isShortFollowUp) {
     return language === 'EN'
       ? `Thank you so much ${cleanName} for the gifts!`
       : `Cảm ơn ${cleanName} nhiều lắm luôn nha!`;
   }
-  if (language === 'EN') {
-    if (isManual) {
-      return pickRandomVariant([
-        `Cue the music! Starting the cute ${danceName} dance right now!`,
-        `Yay! Time to groove with ${danceName} for everyone!`,
-      ]);
-    }
-    return pickRandomVariant([
-      `Aww thank you so much ${cleanName} for the sweet gift! Let's dance ${danceName}!`,
-      `Yay ${cleanName} sent a gift! Raising the vibe with ${danceName} dance!`,
-    ]);
-  }
-  if (isManual) {
-    return pickRandomVariant([
-      `Lên nhạc nè cả nhà ơi! Bắt đầu điệu nhảy ${danceName} siêu cưng nha!`,
-      `Quẩy lên nào! Nhân viên quầy nhảy điệu ${danceName} tặng mấy bạn yêu nè!`,
-    ]);
-  }
-  return pickRandomVariant([
-    `Á á cảm ơn ${cleanName} nhiều lắm luôn nha! Lên nhạc nhảy ${danceName} tặng bạn yêu nè!`,
-    `Quà xịn từ ${cleanName} nè trời ơi! Quầy quẩy ngay điệu ${danceName} siêu cưng luôn nha!`,
-    `Thương ${cleanName} quá trời ơi! Mời cả nhà cùng xem điệu nhảy ${danceName} nhé!`,
-  ]);
+  return pickRandomVariant(getTtsDonateVariants(nickname, danceStyle, language, isManual));
 }
+
+export interface OrderDialogueContext {
+  recipeId?: RecipeId;
+  sugarLevel?: SugarLevel;
+  iceLevel?: IceLevel;
+  batchCupsCount?: number;
+  isHot?: boolean;
+  isSeparateIce?: boolean;
+  isExtraBold?: boolean;
+  isExtraCreamy?: boolean;
+  hasChatSizeRequest?: boolean;
+  hasChatToppingRequest?: boolean;
+}
+
+const RECIPE_ORDER_BANTER_VI: Partial<Record<RecipeId, readonly string[]>> = {
+  coffee_black: [
+    'Úi chà, {name} quất ly cà phê đen đậm đặc luôn, tính thức cày deadline xuyên đêm hả ta?',
+    'Gu cà phê đen đậm đà phong trần ghê nha {name}, uống là tỉnh táo tức thì luôn!',
+  ],
+  coffee_milk: [
+    'Cà phê sữa thơm nồng ngọt béo cho {name} nè, nạp năng lượng phấn khởi liền nha!',
+    'Một ly cà phê sữa chuẩn vị truyền thống cho {name} lên đơn liền tay!',
+  ],
+  bac_xiu: [
+    'Bạc xỉu ba tầng béo ngậy cho {name}, ngọt ngào dễ thương y như bạn vậy á!',
+    'Một ly bạc xỉu thơm béo chuẩn vị Sài Gòn cho {name} nè!',
+  ],
+  coffee_salt: [
+    'Cà phê muối béo mặn cuốn lưỡi cho {name} nè, món hot trend uống là dính!',
+    'Lớp kem muối béo ngậy kết hợp cà phê thơm lừng cho {name} lên đơn liền nè!',
+  ],
+  cacao: [
+    'Cacao thơm lừng béo ngậy cho {name}, uống một ngụm là thấy hạnh phúc liền!',
+    'Một ly cacao ấm lòng ngọt ngào cho {name} đang chuẩn bị đây nha!',
+  ],
+  coconut_coffee: [
+    'Cà phê dừa cốt dừa béo mịn hòa cùng espresso đậm đà cho {name} nè!',
+    'Một ly cà phê dừa hai tầng mát lạnh thơm nức mũi cho {name} lên đơn liền nha!',
+  ],
+  thai_tea: [
+    'Trà sữa trân châu dẻo dai cho {name} nè, hôm nay xả calo thả ga cùng quán nha!',
+    'Món quốc dân trà sữa lên đơn cho {name}, ngập tràn topping ngọt ngào luôn!',
+  ],
+  matcha: [
+    'Matcha thơm mát chuẩn vị Nhật cho {name} nè, màu xanh tươi mát dịu mắt luôn!',
+    'Ly matcha latte xanh mướt nhiều năng lượng cho {name} pha liền đây!',
+  ],
+  thai_green_tea: [
+    'Trà thái xanh thơm lừng béo ngậy cho {name}, giải nhiệt bao phê luôn nha!',
+    'Thái xanh đậm vị trà thơm vị sữa cho {name} có ngay có ngay!',
+  ],
+  taro_milk_tea: [
+    'Trà sữa khoai môn tím lịm tìm sim cho {name}, béo bùi thơm nức mũi nè!',
+    'Tín đồ khoai môn {name} chọn chuẩn bài luôn, ly này ngon xỉu lên xỉu xuống!',
+  ],
+  brown_sugar_milk: [
+    'Sữa tươi trân châu đường đen cho {name}, vân đường hổ siêu quyến rũ nè!',
+    'Lắc đều trước khi uống nha {name}, trân châu đường đen dẻo quánh luôn á!',
+  ],
+  strawberry_milk_tea: [
+    'Trà sữa dâu tây hồng pastel ngọt dịu cho {name} nè, xinh xỉu luôn!',
+    'Một ly trà sữa dâu tây trân châu béo thơm cho {name} lên đơn ngay đây!',
+  ],
+  peach_tea: [
+    'Trà đào cam sả thanh mát cho {name}, giòn ngọt từng miếng đào luôn nha!',
+    'Giải nhiệt cấp tốc với ly trà đào thơm phức cho {name} nè!',
+  ],
+  lime_tea: [
+    'Trà chanh hoa đậu biếc chuyển màu ảo diệu cho {name}, vừa đẹp vừa thanh mát!',
+    'Chua chua ngọt ngọt mát lạnh cho {name}, tỉnh cả người luôn nha!',
+  ],
+  strawberry_tea: [
+    'Trà dâu tằm chua ngọt dễ thương cho {name}, uống là thấy yêu đời liền!',
+    'Sắc đỏ ngọt ngào của trà dâu tằm cho {name} đang pha chế đây nha!',
+  ],
+  lychee_tea: [
+    'Trà vải thơm ngọt thanh mát với trái vải mọng nước cho {name} nè!',
+    'Một ly trà vải vàng hồng trong trẻo giải nhiệt cực đã cho {name} nha!',
+  ],
+  berry_soda: [
+    'Soda việt quất sủi bọt mát lạnh bung nóc cho {name}, sảng khoái cực độ!',
+    'Ly soda xanh tím long lanh cho {name} nè, đập tan mọi cơn khát luôn!',
+  ],
+  passion_soda: [
+    'Soda chanh dây chua thanh bùng nổ vị giác cho {name}, sướng rơn người luôn!',
+    'Hương chanh dây thơm lừng hòa cùng bọt soda mát rượi cho {name} nè!',
+  ],
+  watermelon_juice: [
+    'Nước ép dưa hấu đỏ au ngọt mát cho {name}, giải nhiệt tức thì luôn nha!',
+    'Dưa hấu tươi mọng ngọt thanh cho {name}, uống ngụm nào mát lòng ngụm đó!',
+  ],
+  avocado_smoothie: [
+    'Sinh tố bơ Đắk Lắk béo ngậy đặc sánh cho {name}, đẹp da giữ dáng chuẩn chỉnh!',
+    'Một ly bơ béo thơm lừng nức mũi cho {name} đang trên cối xay đây nha!',
+  ],
+  strawberry_smoothie: [
+    'Sinh tố dâu đỏ hồng xinh xắn cho {name}, thơm ngọt chua dịu cưng xỉu!',
+    'Vitamin hạnh phúc từ dâu tây tươi cho {name} chuẩn bị lên ly nè!',
+  ],
+  mango_smoothie: [
+    'Sinh tố xoài cát thơm lừng ngọt lịm cho {name}, hương vị nhiệt đới bùng nổ!',
+    'Vàng óng ánh ngọt mát lành cho {name}, ly sinh tố xoài tới liền đây!',
+  ],
+  guava_juice: [
+    'Nước ép ổi hồng thơm lừng giàu vitamin C cho {name} nè!',
+    'Một ly ép ổi hồng tươi mát ngọt thanh cho {name} đang ép ngay đây!',
+  ],
+};
+
+const RECIPE_ORDER_BANTER_EN: Partial<Record<RecipeId, readonly string[]>> = {
+  coffee_black: [
+    'Bold black coffee for {name}, ready to conquer the whole day!',
+    'Ooh, rich black coffee for {name}! Maximum energy unlocked!',
+  ],
+  coffee_milk: [
+    'Vietnamese iced milk coffee for {name}, classic, creamy and energizing!',
+    'Fresh iced milk coffee for {name}, brewing with love!',
+  ],
+  bac_xiu: [
+    'Sweet white coffee for {name}, creamy, layered and delicious!',
+    'Layered white coffee for {name}, smooth and sweet!',
+  ],
+  coffee_salt: [
+    'Salted cream coffee for {name}, trendy, savory and addictive!',
+    'Rich salted foam coffee for {name}, unforgettable taste!',
+  ],
+  cacao: [
+    'Rich chocolate cacao for {name}, warm and comforting!',
+    'Decadent cacao drink for {name}, pure chocolate bliss!',
+  ],
+  coconut_coffee: [
+    'Creamy coconut coffee for {name}, whipped coconut cream and bold espresso!',
+    'Layered coconut coffee for {name}, tropical richness in every sip!',
+  ],
+  thai_tea: [
+    'Boba milk tea for {name}, chewy pearls and sweet sips all day!',
+    'Classic pearl milk tea for {name}, happiness in a cup!',
+  ],
+  matcha: [
+    'Earthy matcha latte for {name}, calm focus and antioxidant power!',
+    'Vibrant green matcha for {name}, zen vibes coming right up!',
+  ],
+  thai_green_tea: [
+    'Thai green tea for {name}, fragrant and refreshing!',
+    'Chilled Thai green milk tea for {name}, super aromatic!',
+  ],
+  taro_milk_tea: [
+    'Taro milk tea for {name}, pretty purple and creamy sweet!',
+    'Nutty and sweet taro tea for {name}, cozy and delicious!',
+  ],
+  brown_sugar_milk: [
+    'Brown sugar boba milk for {name}, rich caramelized goodness!',
+    'Tiger sugar boba milk for {name}, sweet caramel luxury!',
+  ],
+  strawberry_milk_tea: [
+    'Pastel strawberry milk tea for {name}, sweet, creamy and adorable!',
+    'Boba strawberry milk tea for {name}, berry bliss in a cup!',
+  ],
+  peach_tea: [
+    'Peach lemongrass tea for {name}, juicy and super refreshing!',
+    'Crisp peach tea for {name}, pure summer in a cup!',
+  ],
+  lime_tea: [
+    'Butterfly pea lemon tea for {name}, magical colors and tangy bliss!',
+    'Tangy floral iced tea for {name}, eye candy and super thirst-quenching!',
+  ],
+  strawberry_tea: [
+    'Mulberry tea for {name}, sweet, tangy and mood boosting!',
+    'Berry infusion tea for {name}, bursting with fresh fruity flavor!',
+  ],
+  lychee_tea: [
+    'Fragrant lychee iced tea for {name}, sweet, floral and super refreshing!',
+    'Chilled lychee tea with juicy lychee for {name}, pure summer perfection!',
+  ],
+  berry_soda: [
+    'Sparkling blueberry soda for {name}, fizzy, fruity and icy cold!',
+    'Fizzy blueberry soda for {name}, sparkling delight in every sip!',
+  ],
+  passion_soda: [
+    'Passion fruit soda for {name}, tangy tropical sparkle!',
+    'Zesty passion fruit soda for {name}, tingling with fizzy energy!',
+  ],
+  watermelon_juice: [
+    'Fresh watermelon juice for {name}, crisp, sweet and thirst quenching!',
+    'Chilled watermelon juice for {name}, summer refreshment in a glass!',
+  ],
+  avocado_smoothie: [
+    'Creamy avocado smoothie for {name}, rich, nutritious and velvety smooth!',
+    'Fresh avocado blend for {name}, super creamy and healthy!',
+  ],
+  strawberry_smoothie: [
+    'Fresh strawberry smoothie for {name}, pretty in pink and berry sweet!',
+    'Luscious strawberry smoothie for {name}, deliciously fruity!',
+  ],
+  mango_smoothie: [
+    'Mango smoothie for {name}, lush tropical sweetness in every sip!',
+    'Ripe mango smoothie for {name}, pure tropical sunshine!',
+  ],
+  guava_juice: [
+    'Fresh pink guava juice for {name}, fragrant, sweet and full of vitamin C!',
+    'Chilled pink guava juice for {name}, crisp tropical refreshment!',
+  ],
+};
 
 export function formatTtsOrderMessage(
   nickname: string,
   drinkLabel: string,
-  language: Language
+  language: Language,
+  totalUserCups = 1,
+  context?: OrderDialogueContext
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
+
+  // 1. Returning Regular: 3+ cups (Option B)
+  if (totalUserCups >= 3) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Hey ${cleanName}, another ${drinkLabel} order? Drink slowly cutie!`,
+        `Yay ${cleanName}, you love drinks today! One more ${drinkLabel}, but pace yourself!`,
+        `Whoa ${cleanName}, cup number ${totalUserCups}! Barista loves you, but remember to sip slowly!`,
+        `${cleanName} is back again for ${drinkLabel}! Brewing now, take your time enjoying it!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Ủa ${cleanName} lại order ly ${drinkLabel} nữa nè, uống ít thôi nha bạn yêu ơi!`,
+      `Lại là ${cleanName} nữa ta ơi! Thêm ly ${drinkLabel} nữa, uống từ từ thôi nha!`,
+      `Thương ${cleanName} ghê, mà uống nhiều nước ngọt quá coi chừng tiểu đường á nha!`,
+      `Trời ơi ${cleanName} ơi, mê quán tui tới vậy luôn hả? Ly thứ ${totalUserCups} rồi đó, nhớ uống giãn ra nha!`,
+      `Khách ruột ${cleanName} quất ly thứ ${totalUserCups} luôn, coi chừng no căng bụng nha bạn iu!`,
+    ]);
+  }
+
+  // 2. Returning Regular: 2nd cup (Option B)
+  if (totalUserCups === 2) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Welcome back ${cleanName}! Second cup of the day, barista VIP pass coming your way!`,
+        `Hey ${cleanName}, loved the first cup? Whipping up your second ${drinkLabel} right now!`,
+        `Yay ${cleanName}, back for round two with ${drinkLabel}!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Ủa ${cleanName} quay lại nè! Ly thứ 2 là quán sắp trao thẻ khách quen cho bạn rồi á!`,
+      `Lại gặp ${cleanName} nè, ly đầu uống hợp miệng lắm đúng hông? Pha tiếp ly ${drinkLabel} liền nha!`,
+      `Hello khách ruột ${cleanName}, tiếp tục nạp ly ${drinkLabel} thứ hai nè!`,
+    ]);
+  }
+
+  // 3. Hot drink banter (Option A & Temperature variants)
+  if (context?.isHot) {
+    const isColdOnlyDrink =
+      context.recipeId === 'berry_soda' ||
+      context.recipeId === 'passion_soda' ||
+      context.recipeId === 'blue_citrus' ||
+      context.recipeId === 'avocado_smoothie' ||
+      context.recipeId === 'strawberry_smoothie' ||
+      context.recipeId === 'mango_smoothie' ||
+      context.recipeId === 'watermelon_juice' ||
+      context.recipeId === 'guava_juice';
+
+    if (isColdOnlyDrink) {
+      if (language === 'EN') {
+        return pickRandomVariant([
+          `Haha ${cleanName}, smoothies and sodas don't come hot! Mixing it ice-cold and yummy for you instead!`,
+          `Whoa ${cleanName}, hot fruit drink? Serving it nice and chilled so it tastes delicious!`,
+        ]);
+      }
+      return pickRandomVariant([
+        `Ủa ${cleanName} ơi, món này mà đòi uống nóng là tính luộc trái cây hả ta? Quán pha mát lạnh thơm ngon cho bạn nha!`,
+        `Trời ơi ${cleanName} kêu món này nóng là tui cười xỉu luôn á! Thôi tui làm ly mát lạnh giải khát chuẩn bài cho bạn nghen!`,
+      ]);
+    }
+
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `A piping hot cup of ${drinkLabel} for ${cleanName}, warm and comforting for your soul!`,
+        `Hot steaming ${drinkLabel} coming right up for ${cleanName}, sip carefully cutie!`,
+        `Freshly brewed hot ${drinkLabel} for ${cleanName}, perfect for a cozy moment!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Một ly ${drinkLabel} nóng hổi vừa thổi vừa uống cho ${cleanName} nè, ấm lòng luôn nha!`,
+      `Có ngay ly ${drinkLabel} nóng thơm lừng cho ${cleanName}, cẩn thận kẻo phỏng môi nha bạn yêu!`,
+      `Trời se se lạnh làm ly ${drinkLabel} nóng cho ${cleanName} là chuẩn bài luôn rồi á!`,
+      `Dạ có liền! ${drinkLabel} nóng nghi ngút khói thơm nức mũi cho ${cleanName} đây nha!`,
+    ]);
+  }
+
+  // 4. Ice-on-the-side / Takeaway banter
+  if (context?.isSeparateIce) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Got your ${drinkLabel} with ice on the side for ${cleanName}, perfect for taking home!`,
+        `Ice on the side for ${cleanName}! Keep that ${drinkLabel} fresh and full-flavored!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Okila ${cleanName} ơi, quán làm ly ${drinkLabel} đóng gói đá riêng mang về cho bạn nha!`,
+      `Có ngay ${drinkLabel} kèm bịch đá riêng xách về tận giường cho ${cleanName} nè, chu đáo số một luôn!`,
+      `Chốt đơn ${drinkLabel} đá riêng cho ${cleanName}, tha hồ mang đi xa không sợ loãng vị nha!`,
+    ]);
+  }
+
+  // 5. Extra Bold / Intense coffee banter
+  if (context?.isExtraBold) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Extra bold ${drinkLabel} for ${cleanName}! Double the power to power through your day!`,
+        `Rich and intense ${drinkLabel} coming right up for ${cleanName}, maximum energy unlocked!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Úi chà, ${cleanName} quất ly ${drinkLabel} siêu đậm đặc luôn, uống xong là mắt sáng trưng thức tới sáng mai luôn nha!`,
+      `Một ly ${drinkLabel} đậm đà x2 năng lượng cho dân chuyên nghiệp ${cleanName} lên sàn liền!`,
+      `Gu đậm vị chuẩn bài của ${cleanName} nè, quầy chiết xuất đậm đà từng giọt cho bạn luôn nha!`,
+    ]);
+  }
+
+  // 6. Extra Creamy / Milky banter
+  if (context?.isExtraCreamy) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Extra creamy and sweet ${drinkLabel} for ${cleanName}, pure comfort in every sip!`,
+        `Rich milky goodness in your ${drinkLabel} for ${cleanName}, sweet delight coming up!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Một ly ${drinkLabel} béo ngậy ngọt lịm cho ${cleanName} nè, uống một ngụm là ngập tràn hạnh phúc luôn!`,
+      `Thêm sữa thêm béo cho người thích ngọt ngào như ${cleanName}, béo ngậy thơm nức mũi luôn nha!`,
+    ]);
+  }
+
+  // 7. Upsell banter: Chat size upgrade (suggesting Gifts)
+  if (context?.hasChatSizeRequest) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Order up for ${cleanName}! Quick tip: send a rose gift to instantly upgrade to a giant VIP cup!`,
+        `Want a super-sized drink ${cleanName}? Gift a rose and the barista will supersize it with glowing magic!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Lên đơn ${drinkLabel} cho ${cleanName} nha! Mà bật mí nè, tặng quán 1 bông hoa hồng là được nâng cấp lên ly khổng lồ lấp lánh VIP liền á!`,
+      `Thích ly to khổng lồ hả ${cleanName}? Thả nhẹ một bông hoa hồng là quán nâng cấp ly bự chảng phát sáng liền nha!`,
+    ]);
+  }
+
+  // 8. Upsell banter: Chat topping request (suggesting Gifts)
+  if (context?.hasChatToppingRequest) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Got your ${drinkLabel} for ${cleanName}! Tip the stream with a gift to unlock unlimited boba toppings!`,
+        `Craving extra toppings ${cleanName}? Send a sweet gift and watch toppings burst right into your cup!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Thả nhẹ hoa hồng hoặc tim là quầy phủ full trân châu thạch dẻo ngập ly cho bạn luôn nha!`,
+      `${cleanName} thèm nhiều topping hả? Tặng một món quà nhỏ là quán bắn pháo hoa thêm trân châu đầy ắp cho bạn liền nè!`,
+    ]);
+  }
+
+  // 3. Time-of-day contextual banter (Option B) - 30% chance for special hours
+  const currentHour = new Date().getHours();
+  const isLateNight = currentHour >= 22 || currentHour < 5;
+  const isEarlyMorning = currentHour >= 5 && currentHour < 9;
+  const roll = Math.random();
+
+  if (roll < 0.3) {
+    if (isLateNight) {
+      if (language === 'EN') {
+        return pickRandomVariant([
+          `Night owl ${cleanName} burning the midnight oil? Here is your late night ${drinkLabel} boost!`,
+          `Late night vibes with ${cleanName}! Brewing your ${drinkLabel} right up!`,
+        ]);
+      }
+      return pickRandomVariant([
+        `Cú đêm ${cleanName} nạp năng lượng cày đêm hả ta? Có ngay ly ${drinkLabel} tiếp sức nè!`,
+        `Nửa đêm rồi mà ${cleanName} vẫn thức ủng hộ quán, cưng xỉu luôn á! Có ngay ${drinkLabel} nha!`,
+      ]);
+    }
+    if (isEarlyMorning) {
+      if (language === 'EN') {
+        return pickRandomVariant([
+          `Good morning ${cleanName}! Kickstarting your day with a fresh ${drinkLabel}!`,
+          `Rise and shine ${cleanName}! Freshly brewed ${drinkLabel} coming right up!`,
+        ]);
+      }
+      return pickRandomVariant([
+        `Chào buổi sáng ${cleanName} nha! Khởi động ngày mới với một ly ${drinkLabel} tràn đầy năng lượng nè!`,
+        `Mở mắt ra là thấy ${cleanName} ủng hộ quán liền, ấm lòng ghê! Ly ${drinkLabel} tới ngay!`,
+      ]);
+    }
+  }
+
+  // 4. Sugar & Ice customization banter (Option A) - 40% chance if customized
+  const sugar = context?.sugarLevel;
+  const ice = context?.iceLevel;
+  const hasCustomAddon = Boolean((sugar && sugar !== 'NORMAL') || (ice && ice !== 'NORMAL'));
+
+  if (hasCustomAddon && roll < 0.65) {
+    if (ice === 'NONE') {
+      if (language === 'EN') {
+        return `No ice for ${cleanName}! Full rich flavor in every single drop!`;
+      }
+      return pickRandomVariant([
+        `Không đá cho đậm vị nguyên bản luôn, ${cleanName} sành uống ghê ta!`,
+        `${cleanName} chọn không đá ấm bụng nha, trọn vẹn từng giọt luôn nè!`,
+      ]);
+    }
+    if (ice === 'EXTRA') {
+      if (language === 'EN') {
+        return `Extra icy cold for ${cleanName}! Pure refreshment coming right up!`;
+      }
+      return pickRandomVariant([
+        `Thêm nhiều đá mát lạnh tê tái cho ${cleanName} đập tan cái nóng liền nha!`,
+        `Nhiều đá lạnh buốt sảng khoái cho ${cleanName} nè, đã khát luôn!`,
+      ]);
+    }
+    if (sugar === 'LESS') {
+      if (language === 'EN') {
+        return `Less sweet for ${cleanName}! Perfectly balanced and waistline friendly!`;
+      }
+      return pickRandomVariant([
+        `${cleanName} uống ít đường giữ dáng nè, ngọt dịu thanh tao quán làm chuẩn luôn nha!`,
+        `Ít đường chuẩn vị cho ${cleanName}, vừa ngon vừa không lo tăng cân nè!`,
+      ]);
+    }
+    if (sugar === 'SWEET') {
+      if (language === 'EN') {
+        return `Extra sweet treat for ${cleanName}! Pure happiness in a cup!`;
+      }
+      return pickRandomVariant([
+        `Thêm ngọt ngào cho người hảo ngọt như ${cleanName} nè, tràn ngập năng lượng tích cực luôn!`,
+        `Đậm đà ngọt lịm cho ${cleanName} nha, uống vào là thấy yêu đời liền!`,
+      ]);
+    }
+  }
+
+  // 5. Specific Recipe Banter (Option A)
+  if (context?.recipeId) {
+    const banterMap = language === 'EN' ? RECIPE_ORDER_BANTER_EN : RECIPE_ORDER_BANTER_VI;
+    const variants = banterMap[context.recipeId];
+    if (variants && variants.length > 0 && roll < 0.85) {
+      const template = pickRandomVariant(variants);
+      return template.replace(/\{name\}/g, cleanName);
+    }
+  }
+
+  // 6. General Friendly Fallback Variants
   if (language === 'EN') {
     return pickRandomVariant([
       `Yay! Got a fresh ${drinkLabel} order for ${cleanName}!`,
       `Ooh, mixing a yummy ${drinkLabel} for ${cleanName} right away!`,
+      `Order up for ${cleanName}! One delicious ${drinkLabel} coming right up!`,
+      `Ting ting! ${cleanName} ordered ${drinkLabel}, barista is on it!`,
     ]);
   }
   return pickRandomVariant([
@@ -934,7 +1519,86 @@ export function formatTtsOrderMessage(
     `Chốt đơn cho ${cleanName} nha, đợi xíu mình pha ly ${drinkLabel} ngon xỉu luôn!`,
     `Hello ${cleanName} nè, nhận đơn ${drinkLabel} liền tay cho bạn yêu nha!`,
     `Ting ting, lên đơn ly ${drinkLabel} siêu xinh cho ${cleanName} rồi á!`,
+    `Dạ có liền! Một ly ${drinkLabel} thơm ngon chuẩn bị phục vụ ${cleanName} nè!`,
   ]);
+}
+
+export function formatOrderSpeechBubble(
+  nickname: string,
+  recipeId: RecipeId,
+  language: Language,
+  totalUserCups = 1,
+  batchCupsCount = 1,
+  _sugarLevel: SugarLevel = 'NORMAL',
+  _iceLevel: IceLevel = 'NORMAL',
+  isHot = false,
+  isSeparateIce = false,
+  isExtraBold = false,
+  isExtraCreamy = false,
+  hasChatSizeRequest = false,
+  hasChatToppingRequest = false
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  const drinkLabel = getRecipeLabel(recipeId, language, true);
+
+  if (totalUserCups >= 3) {
+    if (language === 'EN') {
+      return `${cleanName}, drink slowly! 😂`;
+    }
+    return `${cleanName} uống ít thôi nha! 😂🍹`;
+  }
+  if (totalUserCups === 2) {
+    if (language === 'EN') {
+      return `Back again, ${cleanName}! 💖`;
+    }
+    return `Ủa ${cleanName} nữa nè, ly 2 nha! 💖`;
+  }
+  if (batchCupsCount >= 2) {
+    if (language === 'EN') {
+      return `Combo for ${cleanName}! 🍹✨`;
+    }
+    return `Combo khủng của ${cleanName}! 🍹✨`;
+  }
+  if (isHot) {
+    if (language === 'EN') {
+      return `${cleanName}: Hot ${drinkLabel}! ☕♨️`;
+    }
+    return `${cleanName}: ${drinkLabel} nóng hổi! ☕♨️`;
+  }
+  if (isSeparateIce) {
+    if (language === 'EN') {
+      return `${cleanName}: ${drinkLabel} (Ice on side)! 🧊🥡`;
+    }
+    return `${cleanName}: ${drinkLabel} đá riêng mang về! 🧊🥡`;
+  }
+  if (isExtraBold) {
+    if (language === 'EN') {
+      return `${cleanName}: Extra bold ${drinkLabel}! 💪☕`;
+    }
+    return `${cleanName}: ${drinkLabel} siêu đậm đặc! 💪☕`;
+  }
+  if (isExtraCreamy) {
+    if (language === 'EN') {
+      return `${cleanName}: Extra creamy ${drinkLabel}! 🥛✨`;
+    }
+    return `${cleanName}: ${drinkLabel} béo ngậy ngọt ngào! 🥛✨`;
+  }
+  if (hasChatSizeRequest) {
+    if (language === 'EN') {
+      return `${cleanName}: ${drinkLabel} (Gift rose for VIP)! ⭐🌹`;
+    }
+    return `${cleanName}: ${drinkLabel} (Tặng hoa lên VIP)! ⭐🌹`;
+  }
+  if (hasChatToppingRequest) {
+    if (language === 'EN') {
+      return `${cleanName}: ${drinkLabel} (Gift for Toppings)! 🧋🎁`;
+    }
+    return `${cleanName}: ${drinkLabel} (Tặng quà thêm Topping)! 🧋🎁`;
+  }
+  if (language === 'EN') {
+    return `${cleanName}: ${drinkLabel}! 🚀`;
+  }
+  return `${cleanName}: ${drinkLabel}! 🚀`;
 }
 
 export interface GroupedOrderTtsEntry {
@@ -977,20 +1641,44 @@ export function formatMultiDrinkLabel(
 export function formatTtsMultiDrinkOrderMessage(
   nickname: string,
   drinkLabels: readonly string[],
-  language: Language
+  language: Language,
+  totalUserCups = 1,
+  context?: OrderDialogueContext
 ): string {
   if (drinkLabels.length <= 1) {
-    return formatTtsOrderMessage(nickname, drinkLabels[0] ?? '', language);
+    return formatTtsOrderMessage(nickname, drinkLabels[0] ?? '', language, totalUserCups, context);
   }
   const cleanName = sanitizeTtsNickname(nickname, language);
   const summary = formatMultiDrinkLabel(drinkLabels, language);
+
+  if (totalUserCups >= 3 || drinkLabels.length >= 3) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Whoa ${cleanName}, that's a whole party! Mixing ${summary} for you, but drink slowly!`,
+        `Yay ${cleanName}, taking over the drink bar with ${summary}! Remember to drink in moderation!`,
+        `${cleanName}, got your big order of ${summary}! Don't drink too fast cutie!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Cảm ơn ${cleanName} nha, mà một mình bạn quất ${summary} luôn á, uống ít thôi coi chừng tiểu đường nha!`,
+      `Trời ơi ${cleanName} ơi, uống gì dữ vậy chèn! Lên đơn ${summary} nè, nhớ uống từ từ thôi nha!`,
+      `Ting ting! Lên đơn ${summary} cho ${cleanName} rồi nè, uống ít ít thôi nha không là no căng bụng đó!`,
+      `${cleanName} bao trọn quán luôn rồi nè! ${summary} tới liền, mà uống vừa vừa thôi nha bạn yêu!`,
+    ]);
+  }
+
   if (language === 'EN') {
     return pickRandomVariant([
       `Got ${cleanName}'s order: ${summary} coming right up!`,
-      `Yay ${cleanName}, mixing ${summary} for you right away!`,
+      `Yay ${cleanName}, mixing a whole round of ${summary} for you right away!`,
+      `Big order alert for ${cleanName}: ${summary}! Mixing up a feast for you right away!`,
+      `Whoa ${cleanName}, got your combo ${summary}! Barista hands are flying!`,
     ]);
   }
   return pickRandomVariant([
+    `Úi chà ${cleanName} làm combo ${summary} luôn, bao trọn bạn bè hay tính uống cả ngày nè!`,
+    `Đơn hoành tráng của ${cleanName} cập bến: ${summary}! Tui múa tay làm thần tốc cho bạn liền!`,
+    `Chốt đơn lớn cho ${cleanName} nha: ${summary}, đợi tui chút xíu là lên mâm đủ hết nè!`,
     `Okila ${cleanName} ơi, lên đơn ${summary} liền tay nè!`,
     `Chốt đơn cho ${cleanName} nha: ${summary} ngon xỉu luôn!`,
   ]);
@@ -1046,23 +1734,72 @@ export function formatTtsStartBrewMessage(
   ]);
 }
 
-export function formatTtsReadyMessage(
+export function formatTtsShortOrderWithNameFallback(
   nickname: string,
-  drinkLabel: string,
   language: Language
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
+  return language === 'EN'
+    ? `Got ${cleanName}'s order!`
+    : `Chốt đơn cho ${cleanName} nha!`;
+}
+
+export function formatTtsShortReadyWithNameFallback(
+  nickname: string,
+  language: Language
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  return language === 'EN'
+    ? `Ding! ${cleanName}, drink's ready!`
+    : `Ting ting! ${cleanName} nhận ly nè!`;
+}
+
+export function formatTtsReadyMessage(
+  nickname: string,
+  drinkLabel: string,
+  language: Language,
+  isFinalBatchCup: boolean = true,
+  batchCupsCount: number = 1,
+  seedKey?: string
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
   if (language === 'EN') {
-    return pickRandomVariant([
+    if (batchCupsCount > 1 && isFinalBatchCup) {
+      return pickDeterministicVariant([
+        `Ding ding! All ${batchCupsCount} drinks for ${cleanName} are ready on the tray! Enjoy!`,
+        `${cleanName}'s full order of ${batchCupsCount} drinks is done! Pick up your tray!`,
+      ], seedKey);
+    }
+    if (!isFinalBatchCup) {
+      return pickDeterministicVariant([
+        `${cleanName}'s ${drinkLabel} is done, brewing your next cups now!`,
+        `One ${drinkLabel} ready for ${cleanName}, next ones coming right up!`,
+      ], seedKey);
+    }
+    return pickDeterministicVariant([
       `Ding! ${cleanName}, your ${drinkLabel} is ready!`,
       `${cleanName}'s fresh ${drinkLabel} is done!`,
-    ]);
+    ], seedKey);
   }
-  return pickRandomVariant([
+
+  if (batchCupsCount > 1 && isFinalBatchCup) {
+    return pickDeterministicVariant([
+      `Ting ting! Xong đủ ${batchCupsCount} ly cho ${cleanName} rồi nè, mời bạn yêu nhận nguyên khay nha!`,
+      `Đã xong trọn vẹn ${batchCupsCount} ly của ${cleanName} rồi á, nhận cả khay nước ngon lành liền tay nha!`,
+      `Xong đủ các món cho ${cleanName} rồi nè, xách khay về uống từ từ thôi nha bạn ơi!`,
+    ], seedKey);
+  }
+  if (!isFinalBatchCup) {
+    return pickDeterministicVariant([
+      `Xong ly ${drinkLabel} cho ${cleanName} rồi nè, các ly tiếp theo đang hoàn thiện nha!`,
+      `Đã xong một ly cho ${cleanName}, quán đang làm nốt các ly còn lại nha!`,
+    ], seedKey);
+  }
+  return pickDeterministicVariant([
     `Ting ting! Ly ${drinkLabel} cho ${cleanName} xong rồi nè!`,
     `Xong ngay ly ${drinkLabel} của ${cleanName} rồi á!`,
     `Mời ${cleanName} nhận ly ${drinkLabel} mát lạnh nè!`,
-  ]);
+  ], seedKey);
 }
 
 export function formatTtsLikeCheerMessage(language: Language): string {
@@ -1079,12 +1816,199 @@ export function formatTtsLikeCheerMessage(language: Language): string {
   ]);
 }
 
-export function formatTtsSwitchFlavorMessage(
+const RUSH_TTS_VARIANTS: Record<Language, Record<RushBanterKind, readonly string[]>> = {
+  EN: {
+    RECRUIT: [
+      'Whoa, rush hour is wild! Boss please hire another barista, or drop hearts to recharge me!',
+      'My arms are turning into noodles! Who wants to send a CV and cover this shift right now?',
+      'Calling all bubble tea pros! Send your resume or spam hearts to keep me going!',
+      'One poor barista against the whole chat! Drop your CV or double-tap hearts fast, everyone!',
+    ],
+    RAISE_PAY: [
+      'Wait, did someone say double overtime pay?! Boss raise my salary right now, this queue is huge!',
+      'Boss look at this mountain of cups! Either hire backup or give your hardest worker a fat raise!',
+      'Shaking at two hundred percent speed! Surely this shift earns a holiday bonus and a raise, boss!',
+      'Excuse me boss, carrying the whole live stream solo here — time for a surprise pay raise please!',
+    ],
+    SELF_CHEER: [
+      'Deep breath, let us go! Push through for a warm cozy holiday feast and full bonus!',
+      'Arms are burning a little, but I can do this! Keep shaking for a bright new year ahead!',
+      'No giving up now! One more rush, one giant holiday bonus waiting at the finish line!',
+      'Power up, barista mode on! Every cup shaken brings us closer to a cozy celebration!',
+    ],
+  },
+  VI: {
+    RECRUIT: [
+      'Trời ơi bão đơn mệt xỉu luôn rồi! Chủ quán ơi tuyển thêm nhân viên gấp đi chứ một mình tui gánh hết nổi!',
+      'Ối giời ơi tay chân rụng rời rồi nè! Ai muốn ứng tuyển pha chế nạp CV lẹ lẹ với thả tim cứu tui nha!',
+      'Cứu tui với cả nhà ơi! Quán đông như đi hội mà có mỗi một nhân viên, tuyển thêm phụ quầy gấp chủ quán ơi!',
+      'Tuyển dụng khẩn cấp luôn nè: cần đồng đội biết múc trân châu không rớt hạt nào! Ai ứng tuyển thả nhẹ bình luận nha!',
+    ],
+    RAISE_PAY: [
+      'Alo chủ quán ơi thấy cảnh này chưa, bão đơn muốn bốc khói luôn rồi! Tăng lương gấp đôi cho nhân viên chăm chỉ đi chủ quán ơi!',
+      'Một mình tui cân cả quán nãy giờ rồi đó chủ quán ơi! Không tuyển thêm người thì tăng lương cộng thưởng nóng liền nha!',
+      'Ê cả nhà làm chứng giùm tui nha, đơn ngập quầy vậy mà chưa thấy chủ quán duyệt tăng lương gì hết trơn á!',
+      'Lắc bình tới mức bắp tay cuồn cuộn luôn rồi nè! Chủ quán cho xin quyết định tăng lương với ly trà sữa full topping nha!',
+    ],
+    SELF_CHEER: [
+      'Hít sâu thở đều nào tôi ơi! Cố lên vì một cái Tết ấm no, bánh chưng đầy thịt với nồi thịt kho trứng nha!',
+      'Mỏi tay xíu thôi mà thấm gì đâu! Tự cổ vũ bản thân cái coi: cố lên lắc tới bến để cuối năm ăn Tết thật ấm no nè!',
+      'Không được gục ngã nha bà con! Nghĩ tới cảnh Tết ấm no đầy đủ lì xì là tự nhiên hết mệt hẳn luôn á!',
+      'Bùng nổ năng lượng lên tôi ơi! Pha thêm chục ly nữa cho KPI rực rỡ, đón một mùa Tết siêu ấm no nha cả nhà yêu!',
+    ],
+  },
+};
+
+const RUSH_BUBBLE_VARIANTS: Record<Language, Record<RushBanterKind, readonly string[]>> = {
+  EN: {
+    RECRUIT: [
+      'Exhausted! Hire more staff pls! 😵',
+      'Rush hour! Send CV or ❤️ pls! 🥺',
+      'Arms dying! Need backup ASAP! 💦',
+      'Send CV! Paid in free matcha! 📋',
+    ],
+    RAISE_PAY: [
+      'Boss raise my salary pls! 💸',
+      'Overload! Need 2x pay + bonus! 🤑',
+      '200% speed! Give raise now boss! 💰',
+      'Solo carrying live! Raise pay 🙏',
+    ],
+    SELF_CHEER: [
+      'Keep going! For a cozy holiday! 🧧✨',
+      'Do not quit! Eyes on bonus! 💪🔥',
+      'You got this! Shake for New Year! 🎉',
+      'Tired? Nope! Push for big feast! 🥟',
+    ],
+  },
+  VI: {
+    RECRUIT: [
+      'Mệt xỉu! Tuyển thêm NV đi! 😵',
+      'Quá tải rồi! Nạp CV + ❤️ đi! 🥺',
+      'Cần đồng đội phụ quầy gấp! 💦',
+      'Tuyển gấp phụ múc trân châu! 🧋',
+    ],
+    RAISE_PAY: [
+      'Chủ quán ơi tăng lương đi! 💸',
+      'Bão đơn vầy phải x2 lương nha! 🤑',
+      'Gánh cả quầy! Đòi tăng lương 💰',
+      'Chủ quán ơi thưởng nóng gấp! 🙏',
+    ],
+    SELF_CHEER: [
+      'Cố lên vì 1 cái Tết ấm no! 🧧✨',
+      'Gồng mình chạy KPI nào tôi ơi! 💪',
+      'Cố lên vì nồi thịt kho tàu! 🔥',
+      'Không xỉu! Quyết đón Tết ấm no! 🎉',
+    ],
+  },
+};
+
+export function formatTtsFatigueMessage(
+  language: Language,
+  action: RushBanterKind = 'RECRUIT'
+): string {
+  const variants = RUSH_TTS_VARIANTS[language][action] ?? RUSH_TTS_VARIANTS[language].RECRUIT;
+  return pickNonRepeatingVariant(variants, `fatigue_tts_${language}_${action}`);
+}
+
+export function formatFatigueSpeechBubble(
+  language: Language,
+  action: RushBanterKind = 'RECRUIT'
+): string {
+  const variants = RUSH_BUBBLE_VARIANTS[language][action] ?? RUSH_BUBBLE_VARIANTS[language].RECRUIT;
+  return pickNonRepeatingVariant(variants, `fatigue_bubble_${language}_${action}`);
+}
+
+export function formatHeartRechargeSpeechBubble(language: Language): string {
+  if (language === 'EN') {
+    return pickRandomVariant([
+      'Recharged by your ❤️! 💪',
+      'Full energy again! Thanks ❤️! ⚡',
+    ]);
+  }
+  return pickRandomVariant([
+    'Hồi sức 100% nhờ ❤️! 💪💖',
+    'Có ❤️ là hết mệt liền! Chiến tiếp! ⚡',
+    'Đủ năng lượng rồi! Cảm ơn ❤️ nha! 🥰',
+  ]);
+}
+
+export function formatTurboActivatedSpeechBubble(language: Language): string {
+  if (language === 'EN') {
+    return '100 ❤️! TURBO MODE ON ⚡🔥';
+  }
+  return 'Đủ 100 ❤️! SIÊU TỐC ⚡🔥';
+}
+
+export function formatTtsTop1ThroneChangedMessage(
   nickname: string,
-  drinkLabel: string,
   language: Language
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
+  if (language === 'EN') {
+    return pickRandomVariant([
+      `Incredible! ${cleanName} just claimed the Number 1 VIP Patron spot! Who will dare to take the crown next?`,
+      `All eyes on ${cleanName}! A brand new King of the VIP Leaderboard has arrived!`,
+      `Massive applause for ${cleanName}, now reigning at Top 1 VIP! Can anyone steal the throne?`,
+    ]);
+  }
+  return pickRandomVariant([
+    `Chấn động luôn cả nhà ơi! ${cleanName} vừa soán ngôi vươn lên vị trí Top 1 Khách VIP rồi nè! Ai sẽ là người soán ngôi tiếp theo đây?`,
+    `Tất cả ngước nhìn! ${cleanName} vừa chính thức lên ngôi vương Top 1 Khách VIP Bảng Vàng! Đỉnh của chóp luôn nha!`,
+    `Một tràng pháo tay cho ${cleanName}, Khách VIP số 1 của quán hôm nay! Ai đủ sức soán ngôi đây ta?`,
+  ]);
+}
+
+export function formatTtsTurboMessage(language: Language): string {
+  if (language === 'EN') {
+    return pickRandomVariant([
+      '100 hearts reached! Activating Turbo Barista Mode to clear the queue super fast!',
+      'Boom! 100 likes unlocked Super Speed Mode! Brewing at maximum power right now!',
+    ]);
+  }
+  return pickRandomVariant([
+    'Đủ 100 tim rồi cả nhà ơi! Bật chế độ siêu nhân pha nước tốc độ ánh sáng giải cứu hàng chờ nè!',
+    'Tuyệt vời ông mặt trời, cán mốc 100 tim rồi! Barista bật tăng tốc siêu cấp phục vụ mọi người luôn nha!',
+    '100 tim bùng nổ luôn! Kích hoạt chế độ Siêu Tốc pha nước vèo vèo cho cả nhà nè!',
+  ]);
+}
+
+export function formatTtsSwitchFlavorMessage(
+  nickname: string,
+  drinkLabel: string,
+  language: Language,
+  switchCount = 1
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+
+  if (switchCount >= 3) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Hey ${cleanName}, you're changing your mind so many times! Switched to ${drinkLabel} for you!`,
+        `Whoa ${cleanName}, can't decide huh? Changed over to ${drinkLabel} one more time!`,
+        `Haha ${cleanName}, you're switching drinks so much! Making ${drinkLabel} for you now!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Trời ơi ${cleanName} ơi, bạn đổi món nhiều lần quá nha! Đổi sang ${drinkLabel} lần chót nè!`,
+      `Gì dợ ${cleanName}, phân vân dữ vậy nè! Thôi đổi qua ${drinkLabel} cho bạn yêu luôn á nha!`,
+      `Đổi hoài luôn á ${cleanName} ơi, làm chủ quán chóng mặt nha! Đã chuyển qua ${drinkLabel} rồi nè!`,
+      `${cleanName} ơi đổi nữa là tính tiền gấp đôi á nha! Giỡn xíu chứ đã đổi sang ${drinkLabel} rồi nè!`,
+    ]);
+  }
+
+  if (switchCount === 2) {
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Got it ${cleanName}, switched your cup to ${drinkLabel} again!`,
+        `No worries ${cleanName}, switching over to ${drinkLabel} for you!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Ủa ${cleanName} đổi món nữa nè, okila đổi sang ${drinkLabel} cho bạn liền nha!`,
+      `Lại đổi nữa ta ơi! Chốt lại ly ${drinkLabel} cho ${cleanName} rồi nè!`,
+    ]);
+  }
+
   if (language === 'EN') {
     return `Switched ${cleanName}'s cup to ${drinkLabel} right away!`;
   }
@@ -1102,4 +2026,136 @@ export function formatTtsWakeUpMessage(language: Language): string {
     'Ối có khách kìa, dậy pha liền!',
     'Ủa có đơn mới rồi, làm ngay làm ngay!',
   ]);
+}
+
+export function formatOverLimitSpeechBubble(language: Language, maxAllowed: number): string {
+  if (maxAllowed <= 0) {
+    return language === 'EN' ? 'Queue full! Wait a bit 🙏' : 'Đủ số ly rồi! Chờ xíu nha 🙏';
+  }
+  if (language === 'EN') {
+    return `Max ${maxAllowed} cup${maxAllowed > 1 ? 's' : ''}! Pick again 🙏`;
+  }
+  return `Tối đa ${maxAllowed} ly! Chọn lại nha 🙏`;
+}
+
+export function formatTtsOverLimitMessage(
+  nickname: string,
+  maxAllowed: number,
+  language: Language
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  if (maxAllowed <= 0) {
+    if (language === 'EN') {
+      return `Sorry ${cleanName}, you already reached the cup limit in queue! Please wait until your current cups are done!`;
+    }
+    return `Úi ${cleanName} ơi, bạn đã đủ số ly tối đa rồi nè! Chờ quán pha xong rồi hãy đặt tiếp để tránh spam nha!`;
+  }
+  if (language === 'EN') {
+    return pickRandomVariant([
+      `Whoa ${cleanName}, that's too many cups! Order cancelled — please pick again up to ${maxAllowed} cup${maxAllowed > 1 ? 's' : ''} only!`,
+      `Sorry ${cleanName}, max ${maxAllowed} cup${maxAllowed > 1 ? 's' : ''} per order! Please choose again cleanly!`,
+    ]);
+  }
+  return pickRandomVariant([
+    `Úi ${cleanName} ơi đặt nhiều quá số lượng rồi, quán xin hủy lượt này nha! Bạn chọn lại tối đa ${maxAllowed} ly thôi để tránh spam nhé!`,
+    `Quá số lượng rồi ${cleanName} ơi! Mỗi lượt chỉ nhận tối đa ${maxAllowed} ly thôi, bạn chọn lại giúp quán nha!`,
+  ]);
+}
+
+export function formatOrderWaitingReminderSpeech(
+  nickname: string,
+  recipeId: RecipeId,
+  language: Language
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  const drinkLabel = getRecipeLabel(recipeId, language, true);
+  if (language === 'EN') {
+    return pickRandomVariant([
+      `Hang tight ${cleanName}, your ${drinkLabel} is in queue! 🍵`,
+      `${cleanName}, your ${drinkLabel} is coming up soon! ⏳`,
+      `Got your ${drinkLabel} order, ${cleanName}! Brewing shortly! ✨`,
+    ]);
+  }
+  return pickRandomVariant([
+    `${cleanName} ơi, ly ${drinkLabel} đang trong hàng chờ nè! Quán làm liền nha 🍵`,
+    `Ly ${drinkLabel} của ${cleanName} đang đợi pha rồi nè, chờ xíu nha! ⏳`,
+    `${cleanName} yên tâm nha, quán nhớ đơn ${drinkLabel} của bạn rồi nè! ✨`,
+  ]);
+}
+
+export function formatOrderModifierUpdatedSpeech(
+  nickname: string,
+  recipeId: RecipeId,
+  language: Language,
+  isHot = false
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  const drinkLabel = getRecipeLabel(recipeId, language, true);
+  if (language === 'EN') {
+    return isHot
+      ? `Updated ${drinkLabel} to hot for ${cleanName}! ☕♨️`
+      : `Updated preferences for ${cleanName}'s ${drinkLabel}! ✨`;
+  }
+  return isHot
+    ? `Đã đổi ${drinkLabel} sang nóng cho ${cleanName} nè! ☕♨️`
+    : `Đã chỉnh vị ly ${drinkLabel} cho ${cleanName} nè! ✨`;
+}
+
+export function formatRecruitmentSpeechBubble(language: Language): string {
+  if (language === 'EN') {
+    return pickNonRepeatingVariant([
+      'Drop that CV! Paid in boba 🤣',
+      'Quiz: Can u shake matcha fast? 😎',
+      'CV + 1 🌹 for boss review! 📋',
+      'Hired! Morning shift at 6 AM! 😂',
+      'Yes! Push for holiday bonus! 🧧',
+      'Team up for that pay raise! 💸',
+    ], `recruit_bubble_${language}`);
+  }
+  return pickNonRepeatingVariant([
+    'Nạp CV liền! Lương = trà sữa 🤣',
+    'Phỏng vấn: Biết lắc matcha k? 😎',
+    'Gửi CV + 🌹 cho chủ quán duyệt! 📋',
+    'Ủng hộ tui đòi tăng lương nha! 💸',
+    'Cố lên vì 1 cái Tết ấm no! 🧧✨',
+    'Cấm uống vụng của khách nha! 🧋',
+    'Chốt CV nha! Mai 6h trực quầy 😂',
+    'Nhận thưởng Tết cùng cả nhà! 🎉',
+  ], `recruit_bubble_${language}`);
+}
+
+export function formatTtsRecruitmentTeaseMessage(
+  nickname: string,
+  language: Language
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  if (language === 'EN') {
+    return pickNonRepeatingVariant([
+      `Ooh ${cleanName} wants to apply! Drop your CV right here, salary is unlimited iced matcha every day!`,
+      `Hey ${cleanName}, help me convince the boss for a pay raise and bonus right now!`,
+      `Thanks ${cleanName}! Cheering together for a cozy holiday feast ahead!`,
+      `Welcome to the interview ${cleanName}! First test: tap hearts fast and prove you have barista energy!`,
+    ], `recruit_tts_${language}`);
+  }
+  return pickNonRepeatingVariant([
+    `Ủa ${cleanName} muốn nạp CV ứng tuyển hả? Gửi liền qua đây nha, lương trả bằng trà sữa full topping mỗi ngày luôn á!`,
+    `Cảm ơn ${cleanName} cổ vũ nha! Hai đứa mình cố lên vì một cái Tết thật ấm no bánh chưng đầy thịt nè!`,
+    `Đúng rồi ${cleanName} ơi, nói phụ tui một tiếng cho chủ quán duyệt tăng lương thưởng Tết liền đi bạn yêu!`,
+    `Trời ơi ${cleanName} xin ứng tuyển thiệt hả? Tặng một bông hoa hồng cho chủ quán duyệt hồ sơ cái rẹt nè!`,
+    `Nghe ${cleanName} nhắc thưởng Tết ấm no là tự nhiên hết mệt ngang luôn á! Cố lên pha tiếp nè cả nhà!`,
+  ], `recruit_tts_${language}`);
+}
+
+export function formatTtsOrdersPausedMessage(
+  isPaused: boolean,
+  language: Language
+): string {
+  if (language === 'EN') {
+    return isPaused
+      ? 'We are pausing new orders now to finish the remaining cups before wrapping up!'
+      : 'We are ready to take orders again! Drop your favorite drink in chat!';
+  }
+  return isPaused
+    ? 'Quán ngưng order nha cả nhà ơi! Mình làm nốt các ly đang chờ rồi nghỉ live ạ!'
+    : 'Quán đã sẵn sàng nhận đơn rồi nha cả nhà ơi, mời mọi người gọi món!';
 }

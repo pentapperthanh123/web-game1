@@ -20,7 +20,7 @@ export const DRINK_BAR_STORAGE_KEYS = {
 } as const;
 
 export const DEFAULT_TIKTOK_USERNAME = 'bap.daily.lifestyle99' as const;
-export const DEFAULT_TIKTOK_ROOM_ID = '7713147571686476565' as const;
+export const TIKTOK_ROOM_ID_REGEX = /^\d{15,22}$/;
 
 export const TIKTOK_API_ENDPOINTS = {
   CHECK: '/api/tiktok/check',
@@ -114,14 +114,28 @@ export const GAMEPLAY_LIMITS = {
   SPEED_BOOST_DURATION_MS: 3200,
   SPEED_BOOST_MULTIPLIER: 1.65,
   WAVE_DURATION_MS: 2500,
-  DANCE_SMALL_DURATION_MS: 3800,
-  DANCE_MEDIUM_DURATION_MS: 4800,
-  DANCE_LARGE_DURATION_MS: 6200,
-  DANCE_MAX_DURATION_MS: 7500,
+  RUSH_QUEUE_THRESHOLD: 20,
+  RUSH_FATIGUE_TRIGGER_MS: 90000,
+  RUSH_FATIGUE_DURATION_MS: 5200,
+  RUSH_FATIGUE_COOLDOWN_MS: 210000,
+  HEART_GOAL_TARGET: 100,
+  TURBO_BREW_DURATION_MS: 16000,
+  TURBO_BREW_MULTIPLIER: 1.85,
+  TURBO_SHOWCASE_DURATION_MS: 1850,
+  DANCE_SMALL_DURATION_MS: 4800,
+  DANCE_MEDIUM_DURATION_MS: 5600,
+  DANCE_LARGE_DURATION_MS: 6500,
+  DANCE_SUPER_DURATION_MS: 7800,
+  DANCE_MAX_DURATION_MS: 8800,
   DANCE_BURST_EXTEND_MS: 1200,
   DANCE_TRANSITION_MS: 200,
   SPEECH_MAX_CHARS: 24,
   SPEECH_TTL_MS: 3200,
+  RECRUITMENT_WINDOW_MS: 35000,
+  RECRUITMENT_MAX_REPLIES_PER_WINDOW: 2,
+  RECRUITMENT_BANTER_GLOBAL_COOLDOWN_MS: 9000,
+  RECRUITMENT_BANTER_USER_COOLDOWN_MS: 16000,
+  ORDERS_PAUSED_NOTICE_COOLDOWN_MS: 8000,
   GUEST_BUBBLE_MAX_CHARS: 26,
   GUEST_BUBBLE_TTL_MS: 3800,
   MAX_SHELF_ITEMS: 4,
@@ -142,6 +156,7 @@ export const GAMEPLAY_LIMITS = {
   GIFT_RESUPPLY_ML: 500,
   AUTO_RESTOCK_DELAY_MS: 45000,
   TTS_RATE: 1.15,
+  TURBO_TTS_RATE: 1.38,
   TTS_PITCH: 1.08,
   TTS_IDLE_INITIAL_MIN_MS: 350,
   TTS_IDLE_INITIAL_MAX_MS: 650,
@@ -152,18 +167,27 @@ export const GAMEPLAY_LIMITS = {
   TTS_SFX_DUCK_FACTOR: 0.85,
   TTS_MAX_QUEUE_ITEMS: 8,
   TTS_STALE_ITEM_MS: 16000,
-  TTS_READY_STALE_MS: 3200,
-  TTS_WATCHDOG_MS: 7500,
+  TTS_READY_STALE_MS: 5500,
+  TTS_WATCHDOG_MS: 8500,
+  TTS_READY_PREWARM_PROGRESS: 55,
+  TTS_SAFE_MAX_CHARS: 175,
   CAFE_BGM_URL: '/audio/cafe-bgm.mp3',
+  // All tracks: Kevin MacLeod (incompetech.com), CC BY 4.0 — credits in admin/public/audio/CREDITS.md
   CAFE_BGM_PLAYLIST: [
     '/audio/cafe-bgm.mp3',
+    '/audio/cafe-bossa-antigua.mp3',
     '/audio/noel-2.mp3',
+    '/audio/cafe-carefree.mp3',
     '/audio/noel-3.mp3',
+    '/audio/cafe-easy-lemon.mp3',
+    '/audio/noel-angels.mp3',
+    '/audio/cafe-lobby-time.mp3',
     '/audio/noel-4.mp3',
   ],
   CAFE_BGM_BASE_GAIN: 0.42,
   CAFE_BGM_DANCE_DUCK_GAIN: 0,
   MANEKI_NEKO_EXCITED_MS: 1500,
+  CTA_SLIDE_INTERVAL_MS: 6500,
 } as const;
 
 export const GIFT_TIER_THRESHOLDS = {
@@ -172,6 +196,8 @@ export const GIFT_TIER_THRESHOLDS = {
   MEDIUM_MIN: 5,
   MEDIUM_MAX: 9,
   LARGE_MIN: 10,
+  LARGE_MAX: 19,
+  SUPER_MIN: 20,
 } as const;
 
 export const MAX_ORDERS_PER_USER_OPTIONS = [1, 2, 3, 5, 0] as const;
@@ -186,10 +212,13 @@ export const DEFAULT_DRINK_BAR_CONFIG: DrinkBarConfig = {
   masterVolume: 0.85,
   micMode: false,
   showSafeZone: false,
+  showVipLeaderboard: true,
   defaultCapacityMl: GAMEPLAY_LIMITS.DEFAULT_CAPACITY_ML,
   autoRestockEnabled: true,
   unlimitedInventory: true,
   maxOrdersPerUser: 1,
+  ordersPaused: false,
+  ordersPausedUpdatedAt: 0,
 };
 
 export interface AutoBotPaceConfig {

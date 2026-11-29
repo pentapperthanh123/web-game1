@@ -313,6 +313,24 @@ export class DrinkBarParticlePool {
     }
   }
 
+  public emitHeartRechargeBurst(centerX = 360, centerY = 520): void {
+    const heartColors = ['#FF6B9D', '#F48BA3', '#FF8FB8', '#FFD166'];
+    for (let i = 0; i < 12; i += 1) {
+      const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
+      const speed = 55 + Math.random() * 85;
+      this.spawnDanceParticle(
+        i % 3 === 0 ? 'sparkle' : 'heart',
+        centerX + (Math.random() - 0.5) * 32,
+        centerY + (Math.random() - 0.5) * 24,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 68,
+        10 + Math.random() * 6,
+        1.15 + Math.random() * 0.35,
+        heartColors[i % heartColors.length]
+      );
+    }
+  }
+
   public emitBurst(
     burstKind: 'topping' | 'complete' | 'signature' | 'like',
     accentColor: string,

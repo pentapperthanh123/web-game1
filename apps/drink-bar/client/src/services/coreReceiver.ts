@@ -53,11 +53,35 @@ interface ServerJoinPayload {
 }
 
 const MAX_SEEN_EVENT_IDS = 600;
-const SNAPSHOT_PUSH_INTERVAL_MS = 450;
-const SNAPSHOT_IMMEDIATE_THROTTLE_MS = 100;
+const SNAPSHOT_PUSH_INTERVAL_MS = 850;
+const SNAPSHOT_IMMEDIATE_THROTTLE_MS = 120;
+const SNAPSHOT_HEARTBEAT_MAX_IDLE_MS = 3500;
 
 function createReceiverInstanceId(): string {
   return `rx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function computeSnapshotFingerprint(s: {
+  resetEpoch?: number;
+  activeDrink: { orderId: string; progress: number; phase: string } | null;
+  vipQueue: readonly unknown[];
+  normalQueue: readonly unknown[];
+  pendingDances?: readonly unknown[];
+  todayDoneCount: number;
+  sessionVipCount?: number;
+  heartGoalProgress?: number;
+  bartenderMood: string;
+  danceUntil: number;
+  config: {
+    language: string;
+    brewDurationSec: number;
+    ordersPaused?: boolean;
+    unlimitedInventory: boolean;
+  };
+}): string {
+  const act = s.activeDrink;
+  const pctBucket = act ? Math.floor(act.progress / 3) : -1;
+  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pctBucket}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.pendingDances?.length ?? 0}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.danceUntil}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${s.config.unlimitedInventory}`;
 }
 
 export class DrinkBarCoreReceiver {
@@ -68,6 +92,8 @@ export class DrinkBarCoreReceiver {
   private pendingLikes = 0;
   private lastLikeFlushMs = 0;
   private lastImmediatePushAt = 0;
+  private lastBroadcastFingerprint = '';
+  private lastBroadcastAt = 0;
   private immediatePushTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeStore: (() => void) | null = null;
   private likeBatchTicker: BackgroundTickerHandle | null = null;
@@ -123,7 +149,9 @@ export class DrinkBarCoreReceiver {
         next.activeDrink?.orderId !== prev.activeDrink?.orderId ||
         next.activeDrink?.phase !== prev.activeDrink?.phase ||
         next.vipQueue.length !== prev.vipQueue.length ||
-        next.normalQueue.length !== prev.normalQueue.length;
+        next.normalQueue.length !== prev.normalQueue.length ||
+        Boolean(next.config.ordersPaused) !== Boolean(prev.config.ordersPaused) ||
+        (next.config.ordersPausedUpdatedAt ?? 0) !== (prev.config.ordersPausedUpdatedAt ?? 0);
       if (didImportantFieldChange) {
         this.scheduleImmediateSnapshot();
       }
@@ -134,7 +162,10 @@ export class DrinkBarCoreReceiver {
 
     // 6. Connect to Core Connect Service (server:4000 via Vite proxy)
     this.connectSocket();
-    this.broadcastSnapshot();
+    const initialSnap = useDrinkBarStore.getState().getSnapshot();
+    if (!isPristineInitialSnapshot(initialSnap)) {
+      this.broadcastSnapshot();
+    }
   }
 
   public stop(): void {
@@ -191,7 +222,7 @@ export class DrinkBarCoreReceiver {
     origin: 'POST_MESSAGE' | 'BROADCAST' | 'SOCKET' | 'SSE'
   ): void {
     if (msg.type === 'REQUEST_SNAPSHOT') {
-      this.broadcastSnapshot();
+      this.broadcastSnapshot(true);
       return;
     }
 
@@ -217,7 +248,8 @@ export class DrinkBarCoreReceiver {
     }
 
     // Relay live Admin postMessage into same-origin BroadcastChannel (skip preview-only init sync)
-    const isPreviewInitSync = msg.eventId.startsWith('init_');
+    const isPreviewInitSync =
+      msg.eventId.startsWith('init_') || msg.eventId.startsWith('hub_init_');
     if (origin === 'POST_MESSAGE' && !isPreviewInitSync && this.channel) {
       try {
         this.channel.postMessage(msg);
@@ -233,13 +265,14 @@ export class DrinkBarCoreReceiver {
     }
 
     if (msg.type === 'ADMIN_ACTION') {
-      this.applyAdminAction(msg);
+      this.applyAdminAction(msg, isPreviewInitSync);
       this.scheduleImmediateSnapshot();
     }
   }
 
   private applyAdminAction(
-    msg: Extract<DrinkBarSyncMessage, { type: 'ADMIN_ACTION' }>
+    msg: Extract<DrinkBarSyncMessage, { type: 'ADMIN_ACTION' }>,
+    isSilentInit = false
   ): void {
     const store = useDrinkBarStore.getState();
     const payload = msg.payload ?? {};
@@ -288,6 +321,11 @@ export class DrinkBarCoreReceiver {
           store.setShowSafeZone(payload.showSafeZone);
         }
         break;
+      case 'SET_VIP_LEADERBOARD':
+        if (typeof payload.showVipLeaderboard === 'boolean') {
+          store.setShowVipLeaderboard(payload.showVipLeaderboard);
+        }
+        break;
       case 'COMPLETE_NOW':
         store.completeNow();
         break;
@@ -306,6 +344,12 @@ export class DrinkBarCoreReceiver {
       case 'FORCE_IDLE_SLEEP':
         store.prepareIdleSleep();
         requestBaristaForceSleep();
+        break;
+      case 'TRIGGER_RUSH_FATIGUE':
+        store.triggerRushFatigue();
+        break;
+      case 'TRIGGER_TURBO_BOOST':
+        store.triggerTurboBoost();
         break;
       case 'TRIGGER_TIKTOK_DANCE':
         store.triggerTikTokDance(payload.danceTier, payload.danceStyle);
@@ -343,6 +387,11 @@ export class DrinkBarCoreReceiver {
           store.setMaxOrdersPerUser(payload.maxOrdersPerUser);
         }
         break;
+      case 'SET_ORDERS_PAUSED':
+        if (typeof payload.ordersPaused === 'boolean') {
+          store.setOrdersPaused(payload.ordersPaused, payload.ordersPausedUpdatedAt, isSilentInit);
+        }
+        break;
     }
   }
 
@@ -364,13 +413,25 @@ export class DrinkBarCoreReceiver {
     }, SNAPSHOT_IMMEDIATE_THROTTLE_MS - elapsed);
   }
 
-  private broadcastSnapshot(): void {
+  private broadcastSnapshot(force = false): void {
+    const now = Date.now();
     const snapshot = useDrinkBarStore.getState().getSnapshot();
+    const fingerprint = computeSnapshotFingerprint(snapshot);
+    if (
+      !force &&
+      fingerprint === this.lastBroadcastFingerprint &&
+      now - this.lastBroadcastAt < SNAPSHOT_HEARTBEAT_MAX_IDLE_MS
+    ) {
+      return;
+    }
+    this.lastBroadcastFingerprint = fingerprint;
+    this.lastBroadcastAt = now;
+
     const message: DrinkBarSyncMessage = {
       type: 'STATE_SNAPSHOT',
       snapshot,
       senderId: this.instanceId,
-      timestamp: Date.now(),
+      timestamp: now,
     };
 
     if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
@@ -379,6 +440,11 @@ export class DrinkBarCoreReceiver {
       } catch {
         // Ignore cross-frame error
       }
+    }
+
+    // Do not push pristine boot state across shared hubs so newly mounted previews absorb live state instead of overwriting it
+    if (isPristineInitialSnapshot(snapshot)) {
+      return;
     }
 
     if (this.channel) {
@@ -408,6 +474,9 @@ export class DrinkBarCoreReceiver {
     try {
       this.eventSource = new EventSource(DRINK_BAR_LOCAL_SYNC_ENDPOINTS.EVENTS);
       this.eventSource.onmessage = (ev: MessageEvent<string>) => {
+        if (ev.data.includes(this.instanceId)) {
+          return;
+        }
         try {
           const parsed = JSON.parse(ev.data) as unknown;
           if (!isSyncMessage(parsed)) return;
@@ -583,6 +652,28 @@ export class DrinkBarCoreReceiver {
         break;
     }
   }
+}
+
+function isPristineInitialSnapshot(snapshot: {
+  config?: {
+    ordersPaused?: boolean;
+    ordersPausedUpdatedAt?: number;
+  };
+  resetEpoch?: number;
+  activeDrink: unknown;
+  vipQueue: readonly unknown[];
+  normalQueue: readonly unknown[];
+  todayDoneCount: number;
+}): boolean {
+  return (
+    (snapshot.resetEpoch ?? 0) === 0 &&
+    snapshot.activeDrink === null &&
+    snapshot.vipQueue.length === 0 &&
+    snapshot.normalQueue.length === 0 &&
+    snapshot.todayDoneCount === 0 &&
+    !snapshot.config?.ordersPaused &&
+    (snapshot.config?.ordersPausedUpdatedAt ?? 0) === 0
+  );
 }
 
 function isSyncMessage(value: unknown): value is DrinkBarSyncMessage {

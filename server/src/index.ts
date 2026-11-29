@@ -83,7 +83,6 @@ const liveOpsConfig = loadLiveOpsConfigFromDisk();
 const initialTikTokUsername = (process.env.TIKTOK_USERNAME || DEFAULT_TIKTOK_USERNAME)
   .trim()
   .replace(/^@+/, '');
-const initialTikTokRoomId = process.env.TIKTOK_ROOM_ID?.trim() || undefined;
 
 const initialSeriesConfig = loadSeriesConfigFromDisk();
 const initialGameTheme = getBossThemeForRound(
@@ -108,7 +107,7 @@ const state: ServerState = {
   chatLimitConfig: liveOpsConfig.chatLimitConfig,
   casterConfig: liveOpsConfig.casterConfig,
   tiktokUsername: initialTikTokUsername,
-  tiktokRoomId: initialTikTokRoomId,
+  tiktokRoomId: undefined,
   connectionStatus: 'DISCONNECTED',
   lastErrorMessage: '',
   reconnectAttempt: 0,

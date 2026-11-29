@@ -16,9 +16,17 @@ export interface TtsSpeakRequest {
 }
 
 const MAX_CACHE_ENTRIES = 160;
-const FETCH_TIMEOUT_MS = 3200;
-const MAX_CONCURRENT_PREWARMS = 6;
+const FETCH_TIMEOUT_MS = 4500;
+const MAX_CONCURRENT_PREWARMS = 10;
 const TTS_ROUTE = '/api/tts';
+
+function clampTtsQueryText(text: string, maxChars: number): string {
+  const normalized = text.trim();
+  if (normalized.length <= maxChars) return normalized;
+  const sliced = normalized.slice(0, maxChars).trimEnd();
+  const lastSpace = sliced.lastIndexOf(' ');
+  return (lastSpace > Math.floor(maxChars * 0.6) ? sliced.slice(0, lastSpace) : sliced).trim();
+}
 
 export function selectPreferredSpeechVoice(
   voices: readonly SpeechSynthesisVoice[],
@@ -226,10 +234,12 @@ class SharedGoogleTtsPlayer {
   }
 
   private async fetchGoogleTtsBuffer(
-    text: string,
+    rawText: string,
     language: Language
   ): Promise<ArrayBuffer | null> {
     if (typeof fetch === 'undefined') return null;
+    const text = clampTtsQueryText(rawText, GAMEPLAY_LIMITS.TTS_SAFE_MAX_CHARS);
+    if (!text) return null;
     const tl = language === 'EN' ? 'en' : 'vi';
     const key = `${tl}:${text}`;
     const cached = this.bufferCache.get(key);

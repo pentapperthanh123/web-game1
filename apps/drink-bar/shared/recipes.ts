@@ -2,14 +2,89 @@ import type {
   ActiveDrink,
   BrewStageNumber,
   BrewToolType,
+  DrinkCategoryId,
+  FruitGarnishType,
   IceLevel,
   Language,
   RecipeId,
+  RecipePipelineType,
   SugarLevel,
 } from './types';
 
+export interface DrinkLayers {
+  bottomColor: string;
+  topColor?: string;
+  bottomRatio?: number;
+  foamColor?: string;
+  prepLiquidColor?: string;
+  prepFoamColor?: string;
+}
+
+export interface DrinkCategoryMeta {
+  id: DrinkCategoryId;
+  icon: string;
+  slideTitleVi: string;
+  slideTitleEn: string;
+  tabLabelVi: string;
+  tabLabelEn: string;
+  pillBg: string;
+  headerBg: string;
+}
+
+export const DRINK_CATEGORIES: readonly DrinkCategoryMeta[] = [
+  {
+    id: 'coffee',
+    icon: '☕',
+    slideTitleVi: 'CÀ PHÊ',
+    slideTitleEn: 'COFFEE',
+    tabLabelVi: 'Cà phê',
+    tabLabelEn: 'Coffee',
+    pillBg: '#F9EFE2',
+    headerBg: '#F6DFC5',
+  },
+  {
+    id: 'milktea',
+    icon: '🧋',
+    slideTitleVi: 'TRÀ SỮA',
+    slideTitleEn: 'MILK TEA',
+    tabLabelVi: 'Trà sữa',
+    tabLabelEn: 'Milk Tea',
+    pillBg: '#FFF4E8',
+    headerBg: '#FCE3C8',
+  },
+  {
+    id: 'tea_soda',
+    icon: '🍹',
+    slideTitleVi: 'TRÀ & SODA',
+    slideTitleEn: 'TEA & SODA',
+    tabLabelVi: 'Trà & Soda',
+    tabLabelEn: 'Tea & Soda',
+    pillBg: '#F1F9F5',
+    headerBg: '#D8F1E5',
+  },
+  {
+    id: 'smoothie_juice',
+    icon: '🥭',
+    slideTitleVi: 'SINH TỐ & ÉP',
+    slideTitleEn: 'SMOOTHIE & JUICE',
+    tabLabelVi: 'Sinh tố & Ép',
+    tabLabelEn: 'Smoothie',
+    pillBg: '#FFF6E8',
+    headerBg: '#FCE6B8',
+  },
+] as const;
+
+export const DRINK_CATEGORY_MAP: Record<DrinkCategoryId, DrinkCategoryMeta> = {
+  coffee: DRINK_CATEGORIES[0],
+  milktea: DRINK_CATEGORIES[1],
+  tea_soda: DRINK_CATEGORIES[2],
+  smoothie_juice: DRINK_CATEGORIES[3],
+};
+
 export interface DrinkRecipe {
   id: RecipeId;
+  category: DrinkCategoryId;
+  recipeType: RecipePipelineType;
   icon: string;
   nameEn: string;
   nameVi: string;
@@ -20,168 +95,261 @@ export interface DrinkRecipe {
   baseColor: string;
   secondaryColor: string;
   accentColor: string;
+  layers: DrinkLayers;
   toolType: BrewToolType;
-  fruitType: 'leaf' | 'peach' | 'bean' | 'berry' | 'lime' | 'orange';
+  fruitType: FruitGarnishType;
+  hasBoba?: boolean;
+  hasCreamCap?: boolean;
+  hasFruitGarnish?: boolean;
+  hasTigerStripe?: boolean;
+  isSmoothie?: boolean;
+  hasSteam?: boolean;
+  syrupSlot?: 1 | 2 | 3 | 4 | 5;
+  usesShaker?: boolean;
   keywords: readonly string[];
 }
 
 export const RECIPE_LIST: readonly DrinkRecipe[] = [
+  // ======================== 1. CÀ PHÊ & CACAO (coffee) ========================
   {
-    id: 'matcha',
-    icon: '🍵',
-    nameEn: 'Matcha',
-    nameVi: 'Matcha',
-    shortNameEn: 'Matcha',
-    shortNameVi: 'Matcha',
-    menuCommand: 'matcha',
-    botKeyword: 'matcha',
-    baseColor: '#A7D397',
-    secondaryColor: '#FFFDF7',
-    accentColor: '#7FB86B',
-    toolType: 'chasen',
-    fruitType: 'leaf',
+    id: 'coffee_black',
+    category: 'coffee',
+    recipeType: 'coffee',
+    icon: '☕',
+    nameEn: 'Black Coffee',
+    nameVi: 'Cà Phê Đen',
+    shortNameEn: 'Black Coffee',
+    shortNameVi: 'Cà phê đen',
+    menuCommand: 'cf đen',
+    botKeyword: 'cà phê đen',
+    baseColor: '#3B2216',
+    secondaryColor: '#6E452F',
+    accentColor: '#24130B',
+    layers: {
+      bottomColor: '#3B2216',
+      foamColor: '#6E452F',
+      prepLiquidColor: '#3B2216',
+      prepFoamColor: '#8B5A3C',
+    },
+    toolType: 'coffee_machine',
+    fruitType: 'bean',
+    hasCreamCap: false,
+    hasSteam: true,
     keywords: [
-      'matcha',
-      'tra xanh matcha',
-      'trà xanh matcha',
-      'matcha latte',
-      'tra xanh',
-      'trà xanh',
-      'green tea',
-      'mat cha',
-      'mát cha',
-      'matxa',
-    ],
-  },
-  {
-    id: 'thai_tea',
-    icon: '🧋',
-    nameEn: 'Milk Tea',
-    nameVi: 'Trà Sữa',
-    shortNameEn: 'Milk Tea',
-    shortNameVi: 'Trà Sữa',
-    menuCommand: 'trà sữa',
-    botKeyword: 'trà sữa',
-    baseColor: '#D89E68',
-    secondaryColor: '#FFF8EE',
-    accentColor: '#B87842',
-    toolType: 'shaker',
-    fruitType: 'peach',
-    keywords: ['trà sữa', 'tra sua', 'trasua', 'milk tea', 'hong tra', 'hồng trà', 'ts'],
-  },
-  {
-    id: 'peach_tea',
-    icon: '🍑',
-    nameEn: 'Peach Tea',
-    nameVi: 'Trà Đào',
-    shortNameEn: 'Peach Tea',
-    shortNameVi: 'Trà Đào',
-    menuCommand: 'trà đào',
-    botKeyword: 'trà đào',
-    baseColor: '#FF9D5C',
-    secondaryColor: '#FFE5C7',
-    accentColor: '#F26D30',
-    toolType: 'shaker',
-    fruitType: 'peach',
-    keywords: [
-      'trà đào cam sả',
-      'tra dao cam sa',
-      'trà đào cam',
-      'tra dao cam',
-      'tradaocamsa',
-      'trà đào',
-      'tra dao',
-      'tradao',
-      'peach tea',
-      'peach',
-    ],
-  },
-  {
-    id: 'lime_tea',
-    icon: '🍋',
-    nameEn: 'Lime Tea',
-    nameVi: 'Trà Chanh',
-    shortNameEn: 'Lime Tea',
-    shortNameVi: 'Trà Chanh',
-    menuCommand: 'trà chanh',
-    botKeyword: 'trà chanh',
-    baseColor: '#A4D466',
-    secondaryColor: '#EFF9DC',
-    accentColor: '#6CA832',
-    toolType: 'shaker',
-    fruitType: 'lime',
-    keywords: [
-      'trà chanh giã tay',
-      'tra chanh gia tay',
-      'trà chanh',
-      'tra chanh',
-      'trachanh',
-      'trà tắc',
-      'tra tac',
-      'chanh tươi',
-      'chanh tuoi',
-      'lemon tea',
-      'lime',
+      'cà phê đen đá',
+      'ca phe den da',
+      'cafe đen đá',
+      'cafe den da',
+      'cà phê đen nóng',
+      'ca phe den nong',
+      'cafe đen nóng',
+      'cafe den nong',
+      'cà phê nóng',
+      'ca phe nong',
+      'cafe nóng',
+      'cafe nong',
+      'cà phê đen',
+      'ca phe den',
+      'caphe den',
+      'cafe đen',
+      'cafe den',
+      'cf đen đá',
+      'cf den da',
+      'cf đen nóng',
+      'cf den nong',
+      'cf nóng',
+      'cf nong',
+      'cf đen',
+      'cf den',
+      'cfden',
+      'cfd',
+      'đen đá',
+      'den da',
+      'black coffee',
+      'americano',
     ],
   },
   {
     id: 'coffee_milk',
-    icon: '☕',
-    nameEn: 'Coffee',
-    nameVi: 'Cà Phê',
-    shortNameEn: 'Coffee',
-    shortNameVi: 'Cà Phê',
-    menuCommand: 'cà phê, cf',
-    botKeyword: 'cà phê',
-    baseColor: '#6F4732',
-    secondaryColor: '#F7E8D4',
-    accentColor: '#9C6644',
+    category: 'coffee',
+    recipeType: 'coffee',
+    icon: '🥛',
+    nameEn: 'Milk Coffee',
+    nameVi: 'Cà Phê Sữa',
+    shortNameEn: 'Milk Coffee',
+    shortNameVi: 'Cà phê sữa',
+    menuCommand: 'cf sữa',
+    botKeyword: 'cà phê sữa',
+    baseColor: '#7A4C32',
+    secondaryColor: '#F5DFC2',
+    accentColor: '#56321F',
+    layers: {
+      bottomColor: '#F5DFC2',
+      topColor: '#6F4732',
+      bottomRatio: 0.3,
+      foamColor: '#FFF4DF',
+      prepLiquidColor: '#6F4732',
+      prepFoamColor: '#F5DFC2',
+    },
     toolType: 'coffee_machine',
     fruitType: 'bean',
+    hasCreamCap: false,
+    hasSteam: true,
     keywords: [
       'cà phê sữa đá',
       'ca phe sua da',
-      'cà phê muối',
-      'ca phe muoi',
+      'cafe sữa đá',
+      'cafe sua da',
+      'cà phê sữa nóng',
+      'ca phe sua nong',
+      'cafe sữa nóng',
+      'cafe sua nong',
+      'cf sữa nóng',
+      'cf sua nong',
       'cà phê sữa',
       'ca phe sua',
-      'cà phê đá',
-      'ca phe da',
+      'caphe sua',
+      'cafe sữa',
+      'cafe sua',
+      'cà phê nâu',
+      'ca phe nau',
+      'cf sữa đá',
+      'cf sua da',
+      'cf sữa',
+      'cf sua',
+      'cfsua',
+      'cfs',
+      'nâu đá',
+      'nau da',
+      'cf nâu',
+      'cf nau',
       'cà phê',
       'ca phe',
+      'cà fe',
+      'ca fe',
       'caphe',
       'cafe',
-      'ca fe',
-      'cf sua',
-      'cf đá',
-      'cf da',
       'cf',
       'coffee',
       'espresso',
       'latte',
+    ],
+  },
+  {
+    id: 'bac_xiu',
+    category: 'coffee',
+    recipeType: 'coffee',
+    icon: '🤎',
+    nameEn: 'Bac Xiu',
+    nameVi: 'Bạc Xỉu',
+    shortNameEn: 'Bac Xiu',
+    shortNameVi: 'Bạc xỉu',
+    menuCommand: 'bạc xỉu',
+    botKeyword: 'bạc xỉu',
+    baseColor: '#C59369',
+    secondaryColor: '#FFF7E8',
+    accentColor: '#8E5E3B',
+    layers: {
+      bottomColor: '#FFF7E8',
+      topColor: '#B5835A',
+      bottomRatio: 0.58,
+      foamColor: '#FFFDF7',
+      prepLiquidColor: '#B5835A',
+      prepFoamColor: '#FFFDF7',
+    },
+    toolType: 'coffee_machine',
+    fruitType: 'bean',
+    hasCreamCap: true,
+    hasSteam: true,
+    keywords: [
+      'bạc xỉu đá',
+      'bac xiu da',
+      'bạc xỉu nóng',
+      'bac xiu nong',
+      'bạc sỉu nóng',
+      'bac siu nong',
+      'bạc sỉu đá',
+      'bac siu da',
       'bạc xỉu',
       'bac xiu',
       'bacxiu',
-      'nâu đá',
-      'nau da',
-      'đen đá',
-      'den da',
+      'bạc sỉu',
+      'bac siu',
+      'bacsiu',
+      'bx',
+      'white coffee',
+    ],
+  },
+  {
+    id: 'coffee_salt',
+    category: 'coffee',
+    recipeType: 'coffee',
+    icon: '🧂',
+    nameEn: 'Salted Coffee',
+    nameVi: 'Cà Phê Muối',
+    shortNameEn: 'Salted Coffee',
+    shortNameVi: 'Cà phê muối',
+    menuCommand: 'cf muối',
+    botKeyword: 'cà phê muối',
+    baseColor: '#613820',
+    secondaryColor: '#FFF6E8',
+    accentColor: '#9C6644',
+    layers: {
+      bottomColor: '#613820',
+      foamColor: '#FFF6E8',
+      prepLiquidColor: '#5A321C',
+      prepFoamColor: '#FFF6E8',
+    },
+    toolType: 'coffee_machine',
+    fruitType: 'bean',
+    hasCreamCap: true,
+    hasSteam: true,
+    keywords: [
+      'cà phê kem muối',
+      'ca phe kem muoi',
+      'cà phê muối',
+      'ca phe muoi',
+      'caphe muoi',
+      'cafe muối',
+      'cafe muoi',
+      'cf kem muối',
+      'cf kem muoi',
+      'cf muối',
+      'cf muoi',
+      'cfmuoi',
+      'cfm',
+      'kem muối',
+      'kem muoi',
+      'muối',
+      'muoi',
+      'salted coffee',
+      'salt coffee',
     ],
   },
   {
     id: 'cacao',
+    category: 'coffee',
+    recipeType: 'cacao',
     icon: '🍫',
     nameEn: 'Iced Cacao',
     nameVi: 'Cacao Đá',
-    shortNameEn: 'Cacao',
-    shortNameVi: 'Cacao',
+    shortNameEn: 'Iced Cacao',
+    shortNameVi: 'Cacao đá',
     menuCommand: 'cacao',
     botKeyword: 'cacao',
     baseColor: '#7B462B',
     secondaryColor: '#F3DFCE',
     accentColor: '#4E2918',
+    layers: {
+      bottomColor: '#7B462B',
+      foamColor: '#F3DFCE',
+      prepLiquidColor: '#7B462B',
+      prepFoamColor: '#F3DFCE',
+    },
     toolType: 'chasen',
     fruitType: 'bean',
+    hasCreamCap: true,
+    hasSteam: true,
     keywords: [
       'cacao sữa đá',
       'ca cao sua da',
@@ -189,58 +357,642 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'ca cao sua',
       'cacao đá',
       'cacao da',
+      'ca cao đá',
+      'ca cao da',
+      'cacao nóng',
+      'cacao nong',
       'cacao',
       'ca cao',
       'cô cao',
       'co cao',
       'cocoa',
       'chocolate',
+      'choco',
       'socola',
       'sô cô la',
       'milo',
     ],
   },
   {
-    id: 'berry_soda',
-    icon: '🥤',
-    nameEn: 'Soda',
-    nameVi: 'Soda',
-    shortNameEn: 'Soda',
-    shortNameVi: 'Soda',
-    menuCommand: 'soda',
-    botKeyword: 'soda',
-    baseColor: '#7FC8D9',
-    secondaryColor: '#E8F7FA',
-    accentColor: '#4EA2B8',
-    toolType: 'soda_pour',
-    fruitType: 'berry',
-    keywords: ['soda dâu', 'soda dau', 'soda việt quất', 'sô đa', 'soda', 'so da', 'sparkling'],
+    id: 'coconut_coffee',
+    category: 'coffee',
+    recipeType: 'coffee',
+    icon: '🥥',
+    nameEn: 'Coconut Coffee',
+    nameVi: 'Cà Phê Dừa',
+    shortNameEn: 'Coconut Coffee',
+    shortNameVi: 'Cà phê dừa',
+    menuCommand: 'cf dừa',
+    botKeyword: 'cà phê dừa',
+    baseColor: '#5B331E',
+    secondaryColor: '#FFF9F0',
+    accentColor: '#3E2112',
+    layers: {
+      bottomColor: '#FFF9F0',
+      topColor: '#5B331E',
+      bottomRatio: 0.56,
+      foamColor: '#FFFDF8',
+      prepLiquidColor: '#FFF8EE',
+      prepFoamColor: '#FFFFFF',
+    },
+    toolType: 'coffee_machine',
+    fruitType: 'bean',
+    hasCreamCap: false,
+    hasSteam: true,
+    usesShaker: true,
+    keywords: [
+      'cà phê cốt dừa',
+      'ca phe cot dua',
+      'cà phê dừa',
+      'ca phe dua',
+      'cafe cốt dừa',
+      'cafe cot dua',
+      'cafe dừa',
+      'cafe dua',
+      'cf cốt dừa',
+      'cf cot dua',
+      'cf dừa',
+      'cf dua',
+      'cfdua',
+      'cốt dừa',
+      'cot dua',
+      'coconut coffee',
+    ],
+  },
+
+  // ======================== 2. TRÀ SỮA & MATCHA (milktea) ========================
+  {
+    id: 'thai_tea',
+    category: 'milktea',
+    recipeType: 'milktea_boba',
+    icon: '🧋',
+    nameEn: 'Pearl Milk Tea',
+    nameVi: 'Trà Sữa Trân Châu',
+    shortNameEn: 'Milk Tea',
+    shortNameVi: 'Trà sữa trân châu',
+    menuCommand: 'trà sữa',
+    botKeyword: 'trà sữa',
+    baseColor: '#D89E68',
+    secondaryColor: '#FFF8EE',
+    accentColor: '#B87842',
+    layers: {
+      bottomColor: '#D89E68',
+      foamColor: '#FFF6DC',
+      prepLiquidColor: '#D89E68',
+      prepFoamColor: '#FFF6DC',
+    },
+    toolType: 'shaker',
+    fruitType: 'peach',
+    hasBoba: true,
+    hasCreamCap: true,
+    usesShaker: true,
+    keywords: [
+      'trà sữa trân châu',
+      'tra sua tran chau',
+      'trà sữa truyền thống',
+      'tra sua truyen thong',
+      'trà sữa thái đỏ',
+      'tra sua thai do',
+      'trà sữa',
+      'tra sua',
+      'trasua',
+      'tstc',
+      'ts',
+      'trân châu',
+      'tran chau',
+      'milk tea',
+      'bubble tea',
+      'hong tra',
+      'hồng trà',
+      'boba',
+    ],
   },
   {
+    id: 'matcha',
+    category: 'milktea',
+    recipeType: 'matcha',
+    icon: '🍵',
+    nameEn: 'Matcha Latte',
+    nameVi: 'Matcha Latte',
+    shortNameEn: 'Matcha Latte',
+    shortNameVi: 'Matcha Latte',
+    menuCommand: 'matcha',
+    botKeyword: 'matcha',
+    baseColor: '#A7D397',
+    secondaryColor: '#FFFDF7',
+    accentColor: '#7FB86B',
+    layers: {
+      bottomColor: '#FFFDF7',
+      topColor: '#A7D397',
+      bottomRatio: 0.48,
+      foamColor: '#DCEFD2',
+      prepLiquidColor: '#A7D397',
+      prepFoamColor: '#DCF0CE',
+    },
+    toolType: 'chasen',
+    fruitType: 'leaf',
+    hasBoba: false,
+    hasCreamCap: false,
+    keywords: [
+      'matcha latte',
+      'matcha sữa',
+      'matcha sua',
+      'matcha đá',
+      'matcha da',
+      'mát cha đá',
+      'mat cha da',
+      'matcha',
+      'tra xanh matcha',
+      'trà xanh matcha',
+      'trà xanh sữa',
+      'tra xanh sua',
+      'tra xanh',
+      'trà xanh',
+      'green tea',
+      'mat cha',
+      'mát cha',
+      'matxa',
+      'mc',
+    ],
+  },
+  {
+    id: 'thai_green_tea',
+    category: 'milktea',
+    recipeType: 'milktea_boba',
+    icon: '🌿',
+    nameEn: 'Thai Green Tea',
+    nameVi: 'Trà Sữa Thái Xanh',
+    shortNameEn: 'Thai Green',
+    shortNameVi: 'Trà sữa thái xanh',
+    menuCommand: 'thái xanh',
+    botKeyword: 'thái xanh',
+    baseColor: '#6DC698',
+    secondaryColor: '#EBF9F0',
+    accentColor: '#3E9A6B',
+    layers: {
+      bottomColor: '#6DC698',
+      foamColor: '#F3FCF6',
+      prepLiquidColor: '#6DC698',
+      prepFoamColor: '#F3FCF6',
+    },
+    toolType: 'shaker',
+    fruitType: 'leaf',
+    hasBoba: true,
+    hasCreamCap: true,
+    usesShaker: true,
+    keywords: [
+      'trà sữa thái xanh',
+      'tra sua thai xanh',
+      'trà sữa xanh',
+      'tra sua xanh',
+      'trà thái xanh',
+      'tra thai xanh',
+      'ts thái xanh',
+      'ts thai xanh',
+      'ts xanh',
+      'thái xanh',
+      'thai xanh',
+      'thaixanh',
+      'tstx',
+      'thai green',
+    ],
+  },
+  {
+    id: 'taro_milk_tea',
+    category: 'milktea',
+    recipeType: 'milktea_boba',
+    icon: '🍠',
+    nameEn: 'Taro Milk Tea',
+    nameVi: 'Trà Sữa Khoai Môn',
+    shortNameEn: 'Taro Tea',
+    shortNameVi: 'Trà sữa khoai môn',
+    menuCommand: 'khoai môn',
+    botKeyword: 'khoai môn',
+    baseColor: '#CFA9DF',
+    secondaryColor: '#F7EFFB',
+    accentColor: '#9E73B6',
+    layers: {
+      bottomColor: '#CFA9DF',
+      foamColor: '#FAF4FD',
+      prepLiquidColor: '#CFA9DF',
+      prepFoamColor: '#FAF4FD',
+    },
+    toolType: 'shaker',
+    fruitType: 'berry',
+    hasBoba: true,
+    hasCreamCap: true,
+    syrupSlot: 4,
+    usesShaker: true,
+    keywords: [
+      'trà sữa khoai môn',
+      'tra sua khoai mon',
+      'ts khoai môn',
+      'ts khoai mon',
+      'khoai môn sữa',
+      'khoai mon sua',
+      'khoai môn',
+      'khoai mon',
+      'khoaimon',
+      'tskm',
+      'taro milk tea',
+      'taro',
+    ],
+  },
+  {
+    id: 'brown_sugar_milk',
+    category: 'milktea',
+    recipeType: 'milktea_boba',
+    icon: '🍯',
+    nameEn: 'Brown Sugar Boba',
+    nameVi: 'Sữa Tươi TC Đường Đen',
+    shortNameEn: 'Brown Sugar',
+    shortNameVi: 'Sữa tươi đường đen',
+    menuCommand: 'st đường đen',
+    botKeyword: 'st đường đen',
+    baseColor: '#D69F6A',
+    secondaryColor: '#FFFDF7',
+    accentColor: '#6D3E20',
+    layers: {
+      bottomColor: '#FFFDF7',
+      foamColor: '#FFF6E8',
+      prepLiquidColor: '#FFFDF7',
+      prepFoamColor: '#FFF6E8',
+    },
+    toolType: 'shaker',
+    fruitType: 'bean',
+    hasBoba: true,
+    hasCreamCap: true,
+    hasTigerStripe: true,
+    usesShaker: true,
+    keywords: [
+      'st đường đen',
+      'st duong den',
+      'stduongden',
+      'st đường nâu',
+      'st duong nau',
+      'sữa tươi trân châu đường đen',
+      'sua tuoi tran chau duong den',
+      'sữa tươi trân châu đường nâu',
+      'sua tuoi tran chau duong nau',
+      'trà sữa đường đen',
+      'tra sua duong den',
+      'ts đường đen',
+      'ts duong den',
+      'trân châu đường đen',
+      'tran chau duong den',
+      'sữa tươi đường đen',
+      'sua tuoi duong den',
+      'sữa đường đen',
+      'sua duong den',
+      'đường đen',
+      'duong den',
+      'duongden',
+      'đường nâu',
+      'duong nau',
+      'sttcdd',
+      'stdd',
+      'brown sugar',
+    ],
+  },
+  {
+    id: 'strawberry_milk_tea',
+    category: 'milktea',
+    recipeType: 'milktea_boba',
+    icon: '🍓',
+    nameEn: 'Strawberry Milk Tea',
+    nameVi: 'Trà Sữa Dâu Tây',
+    shortNameEn: 'Strawberry Boba',
+    shortNameVi: 'Trà sữa dâu tây',
+    menuCommand: 'ts dâu',
+    botKeyword: 'trà sữa dâu',
+    baseColor: '#F9B8CB',
+    secondaryColor: '#FFF5F8',
+    accentColor: '#E04F6D',
+    layers: {
+      bottomColor: '#F9B8CB',
+      foamColor: '#FFF5F8',
+      prepLiquidColor: '#F9B8CB',
+      prepFoamColor: '#FFF5F8',
+    },
+    toolType: 'shaker',
+    fruitType: 'berry',
+    hasBoba: true,
+    hasCreamCap: false,
+    hasFruitGarnish: true,
+    syrupSlot: 1,
+    usesShaker: true,
+    keywords: [
+      'trà sữa dâu tây',
+      'tra sua dau tay',
+      'trà sữa dâu',
+      'tra sua dau',
+      'trasuadau',
+      'ts dâu tây',
+      'ts dau tay',
+      'ts dâu',
+      'ts dau',
+      'tsdau',
+      'sữa dâu',
+      'sua dau',
+      'strawberry milk tea',
+    ],
+  },
+
+  // ======================== 3. TRÀ TRÁI CÂY & SODA (tea_soda) ========================
+  {
+    id: 'peach_tea',
+    category: 'tea_soda',
+    recipeType: 'fruit_tea',
+    icon: '🍑',
+    nameEn: 'Peach Tea',
+    nameVi: 'Trà Đào',
+    shortNameEn: 'Peach Tea',
+    shortNameVi: 'Trà đào',
+    menuCommand: 'trà đào',
+    botKeyword: 'trà đào',
+    baseColor: '#FF9D5C',
+    secondaryColor: '#FFE5C7',
+    accentColor: '#F26D30',
+    layers: {
+      bottomColor: '#FF9D5C',
+      prepLiquidColor: '#FF9D5C',
+      prepFoamColor: '#FFE5C7',
+    },
+    toolType: 'shaker',
+    fruitType: 'peach',
+    hasFruitGarnish: true,
+    syrupSlot: 2,
+    usesShaker: true,
+    keywords: [
+      'trà đào cam sả',
+      'tra dao cam sa',
+      'đào cam sả',
+      'dao cam sa',
+      'trà đào cam',
+      'tra dao cam',
+      'tradaocamsa',
+      'trà đào',
+      'tra dao',
+      'tradao',
+      'tdcs',
+      'peach tea',
+      'peach',
+    ],
+  },
+  {
+    id: 'lime_tea',
+    category: 'tea_soda',
+    recipeType: 'fruit_tea',
+    icon: '🍋',
+    nameEn: 'Lime Tea',
+    nameVi: 'Trà Chanh',
+    shortNameEn: 'Lime Tea',
+    shortNameVi: 'Trà chanh',
+    menuCommand: 'trà chanh',
+    botKeyword: 'trà chanh',
+    baseColor: '#A4D466',
+    secondaryColor: '#EFF9DC',
+    accentColor: '#6CA832',
+    layers: {
+      bottomColor: '#A4D466',
+      prepLiquidColor: '#A4D466',
+      prepFoamColor: '#EFF9DC',
+    },
+    toolType: 'shaker',
+    fruitType: 'lime',
+    hasFruitGarnish: true,
+    syrupSlot: 3,
+    usesShaker: true,
+    keywords: [
+      'trà chanh giã tay',
+      'tra chanh gia tay',
+      'trà chanh sả',
+      'tra chanh sa',
+      'trà chanh',
+      'tra chanh',
+      'trachanh',
+      'trà tắc',
+      'tra tac',
+      'tratac',
+      'chanh tươi',
+      'chanh tuoi',
+      'chanh',
+      'lemon tea',
+      'lime tea',
+      'lime',
+    ],
+  },
+  {
+    id: 'strawberry_tea',
+    category: 'tea_soda',
+    recipeType: 'fruit_tea',
+    icon: '🍓',
+    nameEn: 'Strawberry Tea',
+    nameVi: 'Trà Dâu',
+    shortNameEn: 'Strawberry Tea',
+    shortNameVi: 'Trà dâu',
+    menuCommand: 'trà dâu',
+    botKeyword: 'trà dâu',
+    baseColor: '#F26B82',
+    secondaryColor: '#FFE3E8',
+    accentColor: '#D63E5B',
+    layers: {
+      bottomColor: '#F26B82',
+      prepLiquidColor: '#F26B82',
+      prepFoamColor: '#FFE3E8',
+    },
+    toolType: 'shaker',
+    fruitType: 'berry',
+    hasFruitGarnish: true,
+    syrupSlot: 1,
+    usesShaker: true,
+    keywords: [
+      'trà dâu tằm',
+      'tra dau tam',
+      'trà dâu tây',
+      'tra dau tay',
+      'trà dâu đá',
+      'tra dau da',
+      'trà dâu',
+      'tra dau',
+      'tradau',
+      'strawberry tea',
+    ],
+  },
+  {
+    id: 'lychee_tea',
+    category: 'tea_soda',
+    recipeType: 'fruit_tea',
+    icon: '🍑',
+    nameEn: 'Lychee Tea',
+    nameVi: 'Trà Vải',
+    shortNameEn: 'Lychee Tea',
+    shortNameVi: 'Trà vải',
+    menuCommand: 'trà vải',
+    botKeyword: 'trà vải',
+    baseColor: '#F6B6AC',
+    secondaryColor: '#FFF6F4',
+    accentColor: '#E57A84',
+    layers: {
+      bottomColor: '#F6B6AC',
+      prepLiquidColor: '#F6B6AC',
+      prepFoamColor: '#FFF6F4',
+    },
+    toolType: 'shaker',
+    fruitType: 'lychee',
+    hasFruitGarnish: true,
+    syrupSlot: 2,
+    usesShaker: true,
+    keywords: [
+      'trà vải thiều',
+      'tra vai thieu',
+      'trà vải',
+      'tra vai',
+      'travai',
+      'vải',
+      'vai',
+      'lychee tea',
+      'lychee',
+    ],
+  },
+  {
+    id: 'berry_soda',
+    category: 'tea_soda',
+    recipeType: 'soda',
+    icon: '🫐',
+    nameEn: 'Blueberry Soda',
+    nameVi: 'Soda Việt Quất',
+    shortNameEn: 'Blueberry Soda',
+    shortNameVi: 'Soda việt quất',
+    menuCommand: 'soda v.quất',
+    botKeyword: 'soda việt quất',
+    baseColor: '#6E8CE8',
+    secondaryColor: '#EAEEFF',
+    accentColor: '#4862BA',
+    layers: {
+      bottomColor: '#5042A8',
+      topColor: '#6E8CE8',
+      bottomRatio: 0.28,
+      prepLiquidColor: '#5042A8',
+      prepFoamColor: '#D9E1FF',
+    },
+    toolType: 'soda_pour',
+    fruitType: 'blueberry',
+    hasFruitGarnish: true,
+    syrupSlot: 5,
+    keywords: [
+      'soda việt quất',
+      'soda viet quat',
+      'soda vietquat',
+      'soda v quất',
+      'soda v quat',
+      'soda v.quất',
+      'soda v.quat',
+      'soda vquat',
+      'sd việt quất',
+      'sd viet quat',
+      'sd vq',
+      'soda vq',
+      'việt quất',
+      'viet quat',
+      'vietquat',
+      'vq',
+      'sô đa',
+      'soda',
+      'so da',
+      'blueberry soda',
+      'blueberry',
+      'sparkling',
+    ],
+  },
+  {
+    id: 'passion_soda',
+    category: 'tea_soda',
+    recipeType: 'soda',
+    icon: '🍹',
+    nameEn: 'Passion Soda',
+    nameVi: 'Soda Chanh Dây',
+    shortNameEn: 'Passion Soda',
+    shortNameVi: 'Soda chanh dây',
+    menuCommand: 'soda ch.dây',
+    botKeyword: 'soda chanh dây',
+    baseColor: '#F7C948',
+    secondaryColor: '#FFF9DF',
+    accentColor: '#E59A1A',
+    layers: {
+      bottomColor: '#E58A14',
+      topColor: '#F7C948',
+      bottomRatio: 0.28,
+      prepLiquidColor: '#E58A14',
+      prepFoamColor: '#FFF2C2',
+    },
+    toolType: 'soda_pour',
+    fruitType: 'passion',
+    hasFruitGarnish: true,
+    syrupSlot: 2,
+    keywords: [
+      'soda chanh dây',
+      'soda chanh day',
+      'soda chanh leo',
+      'soda ch dây',
+      'soda ch day',
+      'soda ch.dây',
+      'soda ch.day',
+      'soda cd',
+      'sd chanh dây',
+      'sd chanh day',
+      'sd cd',
+      'chanh dây soda',
+      'chanh day soda',
+      'chanh dây',
+      'chanh day',
+      'chanhday',
+      'chanh leo',
+      'passion soda',
+      'passionfruit',
+    ],
+  },
+
+  // ======================== 4. SINH TỐ & NƯỚC ÉP (smoothie_juice) ========================
+  {
     id: 'blue_citrus',
+    category: 'smoothie_juice',
+    recipeType: 'juice_smoothie',
     icon: '🍊',
     nameEn: 'Fresh Orange Juice',
     nameVi: 'Nước Cam Tươi',
-    shortNameEn: 'Orange',
-    shortNameVi: 'Nước Cam',
+    shortNameEn: 'Orange Juice',
+    shortNameVi: 'Nước cam tươi',
     menuCommand: 'nước cam',
     botKeyword: 'nước cam',
     baseColor: '#FF9526',
     secondaryColor: '#FFF3E0',
     accentColor: '#FF6E14',
+    layers: {
+      bottomColor: '#FF9526',
+      prepLiquidColor: '#FF9526',
+      prepFoamColor: '#FFF3E0',
+    },
     toolType: 'juicer',
     fruitType: 'orange',
+    hasFruitGarnish: true,
+    isSmoothie: false,
     keywords: [
       'nước cam tươi',
       'nuoc cam tuoi',
       'nước ép cam',
       'nuoc ep cam',
+      'nước cam vắt',
+      'nuoc cam vat',
       'nước cam',
       'nuoc cam',
       'nuoccam',
       'nước ép',
       'nuoc ep',
       'nuocep',
+      'ép cam',
+      'ep cam',
+      'epcam',
       'cam ép',
       'cam ep',
       'camep',
@@ -248,26 +1000,235 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'cam tuoi',
       'cam vắt',
       'cam vat',
+      'cam đá',
+      'cam da',
+      'cam',
       'orange juice',
       'orange',
       'juice',
     ],
   },
+  {
+    id: 'watermelon_juice',
+    category: 'smoothie_juice',
+    recipeType: 'juice_smoothie',
+    icon: '🍉',
+    nameEn: 'Watermelon Juice',
+    nameVi: 'Ép Dưa Hấu',
+    shortNameEn: 'Watermelon',
+    shortNameVi: 'Ép dưa hấu',
+    menuCommand: 'ép dưa hấu',
+    botKeyword: 'ép dưa hấu',
+    baseColor: '#FF5C6C',
+    secondaryColor: '#FFE5E8',
+    accentColor: '#D93B4E',
+    layers: {
+      bottomColor: '#FF5C6C',
+      prepLiquidColor: '#FF5C6C',
+      prepFoamColor: '#FFE5E8',
+    },
+    toolType: 'juicer',
+    fruitType: 'watermelon',
+    hasFruitGarnish: true,
+    isSmoothie: false,
+    keywords: [
+      'nước ép dưa hấu',
+      'nuoc ep dua hau',
+      'nước dưa hấu',
+      'nuoc dua hau',
+      'sinh tố dưa hấu',
+      'sinh to dua hau',
+      'st dưa hấu',
+      'st dua hau',
+      'ép dưa hấu',
+      'ep dua hau',
+      'epduahau',
+      'dưa hấu',
+      'dua hau',
+      'duahau',
+      'watermelon juice',
+      'watermelon',
+    ],
+  },
+  {
+    id: 'avocado_smoothie',
+    category: 'smoothie_juice',
+    recipeType: 'juice_smoothie',
+    icon: '🥑',
+    nameEn: 'Avocado Smoothie',
+    nameVi: 'Sinh Tố Bơ',
+    shortNameEn: 'Avocado',
+    shortNameVi: 'Sinh tố bơ',
+    menuCommand: 'st bơ',
+    botKeyword: 'sinh tố bơ',
+    baseColor: '#98C964',
+    secondaryColor: '#ECF7DF',
+    accentColor: '#679938',
+    layers: {
+      bottomColor: '#98C964',
+      foamColor: '#ECF7DF',
+      prepLiquidColor: '#98C964',
+      prepFoamColor: '#ECF7DF',
+    },
+    toolType: 'juicer',
+    fruitType: 'avocado',
+    hasFruitGarnish: true,
+    hasCreamCap: true,
+    isSmoothie: true,
+    keywords: [
+      'sinh tố bơ',
+      'sinh to bo',
+      'sinhtobo',
+      'bơ sữa',
+      'bo sua',
+      'bơ dầm',
+      'bo dam',
+      'st bơ',
+      'st bo',
+      'stbo',
+      'avocado smoothie',
+      'avocado',
+    ],
+  },
+  {
+    id: 'strawberry_smoothie',
+    category: 'smoothie_juice',
+    recipeType: 'juice_smoothie',
+    icon: '🍓',
+    nameEn: 'Strawberry Smoothie',
+    nameVi: 'Sinh Tố Dâu',
+    shortNameEn: 'Strawberry',
+    shortNameVi: 'Sinh tố dâu',
+    menuCommand: 'st dâu',
+    botKeyword: 'sinh tố dâu',
+    baseColor: '#F48CA3',
+    secondaryColor: '#FFEBF0',
+    accentColor: '#D95775',
+    layers: {
+      bottomColor: '#F48CA3',
+      foamColor: '#FFEBF0',
+      prepLiquidColor: '#F48CA3',
+      prepFoamColor: '#FFEBF0',
+    },
+    toolType: 'juicer',
+    fruitType: 'berry',
+    hasFruitGarnish: true,
+    hasCreamCap: true,
+    isSmoothie: true,
+    keywords: [
+      'sinh tố dâu tây',
+      'sinh to dau tay',
+      'sinh tố dâu',
+      'sinh to dau',
+      'sinhtodau',
+      'dâu sữa',
+      'dau sua',
+      'dâu dầm',
+      'dau dam',
+      'st dâu',
+      'st dau',
+      'stdau',
+      'strawberry smoothie',
+    ],
+  },
+  {
+    id: 'mango_smoothie',
+    category: 'smoothie_juice',
+    recipeType: 'juice_smoothie',
+    icon: '🥭',
+    nameEn: 'Mango Smoothie',
+    nameVi: 'Sinh Tố Xoài',
+    shortNameEn: 'Mango',
+    shortNameVi: 'Sinh tố xoài',
+    menuCommand: 'st xoài',
+    botKeyword: 'sinh tố xoài',
+    baseColor: '#FFB838',
+    secondaryColor: '#FFF5D6',
+    accentColor: '#E58A14',
+    layers: {
+      bottomColor: '#FFB838',
+      foamColor: '#FFF5D6',
+      prepLiquidColor: '#FFB838',
+      prepFoamColor: '#FFF5D6',
+    },
+    toolType: 'juicer',
+    fruitType: 'mango',
+    hasFruitGarnish: true,
+    hasCreamCap: true,
+    isSmoothie: true,
+    keywords: [
+      'sinh tố xoài',
+      'sinh to xoai',
+      'sinhtoxoai',
+      'xoài sữa',
+      'xoai sua',
+      'xoài dầm',
+      'xoai dam',
+      'ép xoài',
+      'ep xoai',
+      'st xoài',
+      'st xoai',
+      'stxoai',
+      'xoài',
+      'xoai',
+      'mango smoothie',
+      'mango',
+    ],
+  },
+  {
+    id: 'guava_juice',
+    category: 'smoothie_juice',
+    recipeType: 'juice_smoothie',
+    icon: '🍐',
+    nameEn: 'Pink Guava Juice',
+    nameVi: 'Ép Ổi',
+    shortNameEn: 'Guava Juice',
+    shortNameVi: 'Ép ổi',
+    menuCommand: 'ép ổi',
+    botKeyword: 'ép ổi',
+    baseColor: '#F9A8B8',
+    secondaryColor: '#FCE0E6',
+    accentColor: '#E05B7A',
+    layers: {
+      bottomColor: '#F9A8B8',
+      prepLiquidColor: '#F9A8B8',
+      prepFoamColor: '#FCE0E6',
+    },
+    toolType: 'juicer',
+    fruitType: 'guava',
+    hasFruitGarnish: true,
+    keywords: [
+      'nước ép ổi hồng',
+      'nuoc ep oi hong',
+      'nước ép ổi',
+      'nuoc ep oi',
+      'ép ổi hồng',
+      'ep oi hong',
+      'ép ổi',
+      'ep oi',
+      'epoi',
+      'ổi hồng',
+      'oi hong',
+      'guava juice',
+      'pink guava',
+    ],
+  },
 ] as const;
 
-export const RECIPE_MAP: Record<RecipeId, DrinkRecipe> = {
-  matcha: RECIPE_LIST[0],
-  thai_tea: RECIPE_LIST[1],
-  peach_tea: RECIPE_LIST[2],
-  lime_tea: RECIPE_LIST[3],
-  coffee_milk: RECIPE_LIST[4],
-  cacao: RECIPE_LIST[5],
-  berry_soda: RECIPE_LIST[6],
-  blue_citrus: RECIPE_LIST[7],
-};
+export const RECIPE_MAP: Record<RecipeId, DrinkRecipe> = RECIPE_LIST.reduce(
+  (acc, recipe) => {
+    acc[recipe.id] = recipe;
+    return acc;
+  },
+  {} as Record<RecipeId, DrinkRecipe>
+);
 
-/** Active customer-facing menu (8 items: Matcha, Trà Sữa, Trà Đào, Trà Chanh, Cà Phê, Cacao, Soda, Nước Cam) */
+/** Active customer-facing menu (24 drinks across 4 categories) */
 export const MENU_RECIPE_LIST: readonly DrinkRecipe[] = RECIPE_LIST;
+
+export function getRecipesByCategory(category: DrinkCategoryId): readonly DrinkRecipe[] {
+  return MENU_RECIPE_LIST.filter((recipe) => recipe.category === category);
+}
 
 export type BrewPhaseAction =
   | 'dispense'
@@ -288,7 +1249,7 @@ export interface BrewStepInfo {
   shortEn: string;
 }
 
-export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
+const PIPELINE_BREW_PHASES: Record<RecipePipelineType, readonly BrewStepInfo[]> = {
   matcha: [
     {
       step: 1,
@@ -341,7 +1302,7 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       shortEn: 'Sealing',
     },
   ],
-  thai_tea: [
+  milktea_boba: [
     {
       step: 1,
       action: 'dispense',
@@ -393,14 +1354,14 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       shortEn: 'Sealing',
     },
   ],
-  peach_tea: [
+  fruit_tea: [
     {
       step: 1,
       action: 'dispense',
       minProgress: 0,
       maxProgress: 20,
-      labelVi: 'Lấy cốc, hứng Trà Nền, bơm siro đào & đường',
-      labelEn: 'Cup, tea urn, peach syrup & sugar',
+      labelVi: 'Lấy cốc, hứng Trà Nền & bơm siro trái cây',
+      labelEn: 'Cup, tea urn, fruit syrup & sugar',
       shortVi: 'Hứng trà nền',
       shortEn: 'Tea & Syrup',
     },
@@ -409,10 +1370,10 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       action: 'tool_prep',
       minProgress: 20,
       maxProgress: 42,
-      labelVi: 'Lắc trà đào bằng máy lắc đôi',
-      labelEn: 'Shaking peach tea in shaker',
-      shortVi: 'Máy lắc',
-      shortEn: 'Shaking',
+      labelVi: 'Lắc đều trà trái cây mát lạnh',
+      labelEn: 'Mixing fresh fruit tea',
+      shortVi: 'Pha trà',
+      shortEn: 'Mixing',
     },
     {
       step: 3,
@@ -429,9 +1390,9 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       action: 'pour_mix',
       minProgress: 56,
       maxProgress: 84,
-      labelVi: 'Rót trà đào & gài lát đào tươi',
-      labelEn: 'Pouring peach tea & peach slice',
-      shortVi: 'Rót & đào',
+      labelVi: 'Rót trà trái cây & gài lát trái cây',
+      labelEn: 'Pouring fruit tea & fresh garnish',
+      shortVi: 'Rót & trang trí',
       shortEn: 'Pouring',
     },
     {
@@ -445,66 +1406,14 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       shortEn: 'Sealing',
     },
   ],
-  lime_tea: [
+  coffee: [
     {
       step: 1,
       action: 'dispense',
       minProgress: 0,
       maxProgress: 20,
-      labelVi: 'Lấy cốc, hứng Trà Nền, bơm siro chanh & đường',
-      labelEn: 'Cup, tea urn, lime syrup & sugar',
-      shortVi: 'Hứng trà nền',
-      shortEn: 'Tea & Syrup',
-    },
-    {
-      step: 2,
-      action: 'tool_prep',
-      minProgress: 20,
-      maxProgress: 42,
-      labelVi: 'Đánh tơi bọt trà chanh giã tay',
-      labelEn: 'Frothing fresh lime tea',
-      shortVi: 'Đánh tơi',
-      shortEn: 'Frothing',
-    },
-    {
-      step: 3,
-      action: 'add_ice',
-      minProgress: 42,
-      maxProgress: 56,
-      labelVi: 'Bỏ đá viên vào ly',
-      labelEn: 'Dropping ice cubes',
-      shortVi: 'Bỏ đá',
-      shortEn: 'Add Ice',
-    },
-    {
-      step: 4,
-      action: 'pour_mix',
-      minProgress: 56,
-      maxProgress: 84,
-      labelVi: 'Rót trà chanh & gài lát chanh tươi',
-      labelEn: 'Pouring lime tea & lime wheel',
-      shortVi: 'Rót & chanh',
-      shortEn: 'Pouring',
-    },
-    {
-      step: 5,
-      action: 'seal',
-      minProgress: 84,
-      maxProgress: 101,
-      labelVi: 'Đóng nắp & trả ly',
-      labelEn: 'Sealing & serving',
-      shortVi: 'Đóng nắp',
-      shortEn: 'Sealing',
-    },
-  ],
-  coffee_milk: [
-    {
-      step: 1,
-      action: 'dispense',
-      minProgress: 0,
-      maxProgress: 20,
-      labelVi: 'Chiết xuất cà phê & rót sữa vào ca',
-      labelEn: 'Extracting espresso & milk',
+      labelVi: 'Chiết xuất cà phê vào ca',
+      labelEn: 'Extracting espresso to pitcher',
       shortVi: 'Chiết xuất',
       shortEn: 'Extract',
     },
@@ -513,8 +1422,8 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       action: 'tool_prep',
       minProgress: 20,
       maxProgress: 42,
-      labelVi: 'Đánh tơi kem muối & bọt cà phê',
-      labelEn: 'Frothing coffee & salted cream',
+      labelVi: 'Đánh tơi bọt cà phê & kem béo',
+      labelEn: 'Frothing coffee & cream',
       shortVi: 'Đánh tơi',
       shortEn: 'Frothing',
     },
@@ -533,9 +1442,9 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       action: 'pour_mix',
       minProgress: 56,
       maxProgress: 84,
-      labelVi: 'Rót cà phê & phủ lớp kem muối',
-      labelEn: 'Pouring coffee & salted cream',
-      shortVi: 'Rót & kem',
+      labelVi: 'Rót cà phê chuẩn vị vào ly',
+      labelEn: 'Pouring rich coffee into cup',
+      shortVi: 'Rót cà phê',
       shortEn: 'Pouring',
     },
     {
@@ -555,7 +1464,7 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       action: 'dispense',
       minProgress: 0,
       maxProgress: 20,
-      labelVi: 'Rót sữa tươi & xúc bột cacao',
+      labelVi: 'Rót sữa tươi & pha bột cacao',
       labelEn: 'Pouring milk & cacao powder',
       shortVi: 'Pha cacao',
       shortEn: 'Mix Cacao',
@@ -601,14 +1510,14 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       shortEn: 'Sealing',
     },
   ],
-  berry_soda: [
+  soda: [
     {
       step: 1,
       action: 'dispense',
       minProgress: 0,
       maxProgress: 20,
-      labelVi: 'Nhấn siro dâu & hứng cốt vào ca',
-      labelEn: 'Pumping berry syrup to jug',
+      labelVi: 'Nhấn siro trái cây & hứng cốt vào ca',
+      labelEn: 'Pumping fruit syrup to jug',
       shortVi: 'Nhấn siro',
       shortEn: 'Syrup',
     },
@@ -617,8 +1526,8 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       action: 'tool_prep',
       minProgress: 20,
       maxProgress: 42,
-      labelVi: 'Đánh hòa tan cốt dâu tươi',
-      labelEn: 'Mixing fresh berry base',
+      labelVi: 'Đánh hòa tan cốt trái cây tươi',
+      labelEn: 'Mixing fresh fruit base',
       shortVi: 'Đánh đều',
       shortEn: 'Mixing',
     },
@@ -653,25 +1562,25 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       shortEn: 'Sealing',
     },
   ],
-  blue_citrus: [
+  juice_smoothie: [
     {
       step: 1,
       action: 'dispense',
       minProgress: 0,
       maxProgress: 20,
-      labelVi: 'Bổ cam tươi & hứng cốt vào ca',
-      labelEn: 'Prepping fresh orange to jug',
-      shortVi: 'Cắt cam',
-      shortEn: 'Prep',
+      labelVi: 'Lấy trái cây từ tủ lạnh & cho vào máy ép',
+      labelEn: 'Grabbing fresh fruit from fridge to juicer',
+      shortVi: 'Lấy trái cây',
+      shortEn: 'Fridge Fruit',
     },
     {
       step: 2,
       action: 'tool_prep',
       minProgress: 20,
       maxProgress: 42,
-      labelVi: 'Vắt ép cam tươi mọng nước',
-      labelEn: 'Squeezing fresh orange juice',
-      shortVi: 'Ép cam',
+      labelVi: 'Ép / xay nhuyễn trái cây tươi mát',
+      labelEn: 'Blending / juicing fresh fruit',
+      shortVi: 'Ép & xay',
       shortEn: 'Juicing',
     },
     {
@@ -689,9 +1598,9 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
       action: 'pour_mix',
       minProgress: 56,
       maxProgress: 84,
-      labelVi: 'Rót nước cam tươi & gài lát cam',
-      labelEn: 'Pouring fresh orange & garnish',
-      shortVi: 'Rót cam',
+      labelVi: 'Rót nước trái cây tươi & gài lát trang trí',
+      labelEn: 'Pouring fresh blend & garnish',
+      shortVi: 'Rót vào ly',
       shortEn: 'Pouring',
     },
     {
@@ -707,6 +1616,181 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = {
   ],
 };
 
+const BROWN_SUGAR_BREW_PHASES: readonly BrewStepInfo[] = [
+  {
+    step: 1,
+    action: 'dispense',
+    minProgress: 0,
+    maxProgress: 20,
+    labelVi: 'Lấy cốc & rót sữa tươi lạnh',
+    labelEn: 'Cup & chilled fresh milk prep',
+    shortVi: 'Rót sữa tươi',
+    shortEn: 'Fresh Milk',
+  },
+  {
+    step: 2,
+    action: 'tool_prep',
+    minProgress: 20,
+    maxProgress: 42,
+    labelVi: 'Lắc lạnh sữa tươi mịn béo',
+    labelEn: 'Chilling fresh milk in shaker',
+    shortVi: 'Lắc sữa',
+    shortEn: 'Chilling',
+  },
+  {
+    step: 3,
+    action: 'add_ice',
+    minProgress: 42,
+    maxProgress: 56,
+    labelVi: 'Quét đường đen quanh ly, múc trân châu & bỏ đá',
+    labelEn: 'Brown sugar rim swirl, boba & ice',
+    shortVi: 'Viền đường đen',
+    shortEn: 'Sugar Rim',
+  },
+  {
+    step: 4,
+    action: 'pour_mix',
+    minProgress: 56,
+    maxProgress: 84,
+    labelVi: 'Rót sữa tươi lên vân đường đen & kem',
+    labelEn: 'Pouring milk over brown sugar swirl',
+    shortVi: 'Rót sữa tươi',
+    shortEn: 'Pouring',
+  },
+  {
+    step: 5,
+    action: 'seal',
+    minProgress: 84,
+    maxProgress: 101,
+    labelVi: 'Đóng nắp & trả ly',
+    labelEn: 'Sealing & serving',
+    shortVi: 'Đóng nắp',
+    shortEn: 'Sealing',
+  },
+];
+
+const SMOOTHIE_BREW_PHASES: readonly BrewStepInfo[] = [
+  {
+    step: 1,
+    action: 'dispense',
+    minProgress: 0,
+    maxProgress: 20,
+    labelVi: 'Lấy trái cây từ tủ lạnh & cho vào máy xay',
+    labelEn: 'Grabbing fresh fruit from fridge to blender',
+    shortVi: 'Lấy trái cây',
+    shortEn: 'Fridge Fruit',
+  },
+  {
+    step: 2,
+    action: 'tool_prep',
+    minProgress: 20,
+    maxProgress: 42,
+    labelVi: 'Xay nhuyễn sinh tố mịn béo bằng máy',
+    labelEn: 'Blending creamy fruit smoothie',
+    shortVi: 'Máy xay',
+    shortEn: 'Blending',
+  },
+  {
+    step: 3,
+    action: 'add_ice',
+    minProgress: 42,
+    maxProgress: 56,
+    labelVi: 'Làm mát & chuẩn bị ly sinh tố',
+    labelEn: 'Chilling smoothie glass',
+    shortVi: 'Chuẩn bị ly',
+    shortEn: 'Prep Glass',
+  },
+  {
+    step: 4,
+    action: 'pour_mix',
+    minProgress: 56,
+    maxProgress: 84,
+    labelVi: 'Rót sinh tố sánh mịn & gài lát trái cây',
+    labelEn: 'Pouring smoothie & fresh garnish',
+    shortVi: 'Rót sinh tố',
+    shortEn: 'Pouring',
+  },
+  {
+    step: 5,
+    action: 'seal',
+    minProgress: 84,
+    maxProgress: 101,
+    labelVi: 'Đóng nắp & trả ly',
+    labelEn: 'Sealing & serving',
+    shortVi: 'Đóng nắp',
+    shortEn: 'Sealing',
+  },
+];
+
+const COCONUT_COFFEE_BREW_PHASES: readonly BrewStepInfo[] = [
+  {
+    step: 1,
+    action: 'dispense',
+    minProgress: 0,
+    maxProgress: 20,
+    labelVi: 'Lấy cốt dừa từ tủ lạnh & đá viên vào máy lắc',
+    labelEn: 'Grabbing coconut cream & ice for shaker',
+    shortVi: 'Cốt dừa & đá',
+    shortEn: 'Coconut & Ice',
+  },
+  {
+    step: 2,
+    action: 'tool_prep',
+    minProgress: 20,
+    maxProgress: 42,
+    labelVi: 'Đánh bông cốt dừa trắng kem bằng máy lắc',
+    labelEn: 'Whipping creamy coconut foam',
+    shortVi: 'Đánh cốt dừa',
+    shortEn: 'Whip Coconut',
+  },
+  {
+    step: 3,
+    action: 'add_ice',
+    minProgress: 42,
+    maxProgress: 56,
+    labelVi: 'Chiết xuất shot cà phê espresso nâu đậm',
+    labelEn: 'Pulling rich espresso shot',
+    shortVi: 'Chiết xuất cafe',
+    shortEn: 'Espresso',
+  },
+  {
+    step: 4,
+    action: 'pour_mix',
+    minProgress: 56,
+    maxProgress: 84,
+    labelVi: 'Rót cốt dừa đáy ly & rót tầng cà phê lên trên',
+    labelEn: 'Layering coconut cream & espresso',
+    shortVi: 'Rót 2 tầng',
+    shortEn: 'Layering',
+  },
+  {
+    step: 5,
+    action: 'seal',
+    minProgress: 84,
+    maxProgress: 101,
+    labelVi: 'Đóng nắp & trả ly',
+    labelEn: 'Sealing & serving',
+    shortVi: 'Đóng nắp',
+    shortEn: 'Sealing',
+  },
+];
+
+export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = RECIPE_LIST.reduce(
+  (acc, recipe) => {
+    if (recipe.id === 'coconut_coffee') {
+      acc[recipe.id] = COCONUT_COFFEE_BREW_PHASES;
+    } else if (recipe.hasTigerStripe) {
+      acc[recipe.id] = BROWN_SUGAR_BREW_PHASES;
+    } else if (recipe.isSmoothie) {
+      acc[recipe.id] = SMOOTHIE_BREW_PHASES;
+    } else {
+      acc[recipe.id] = PIPELINE_BREW_PHASES[recipe.recipeType];
+    }
+    return acc;
+  },
+  {} as Record<RecipeId, readonly BrewStepInfo[]>
+);
+
 export function getBrewStep(
   progress: number,
   recipeId: RecipeId = 'matcha'
@@ -719,6 +1803,28 @@ export function getBrewStep(
     }
   }
   return phases[phases.length - 1];
+}
+
+export function isHotDrinkOrder(
+  drink: Pick<ActiveDrink, 'recipeId' | 'iceLevel' | 'isHot'> | null
+): boolean {
+  if (!drink) return false;
+  const recipe = RECIPE_MAP[drink.recipeId];
+  return Boolean(drink.isHot || (recipe?.hasSteam && drink.iceLevel === 'NONE'));
+}
+
+function resolveNoIceStepShort(drink: ActiveDrink, language: Language): string {
+  const recipe = RECIPE_MAP[drink.recipeId];
+  if (isHotDrinkOrder(drink)) {
+    return language === 'EN' ? 'Warm Cup' : 'Ủ ấm ly';
+  }
+  if (recipe?.hasTigerStripe) {
+    return language === 'EN' ? 'Sugar & Boba' : 'Đường & TC';
+  }
+  if (recipe?.hasBoba) {
+    return language === 'EN' ? 'Scoop Boba' : 'Múc trân châu';
+  }
+  return language === 'EN' ? 'Prep Cup' : 'Chuẩn bị ly';
 }
 
 export interface BrewBadgeDisplay {
@@ -739,7 +1845,10 @@ export function formatBrewStepBadge(
 ): BrewBadgeDisplay {
   const pct = Math.max(0, Math.min(100, Math.floor(drink.progress)));
   const stepInfo = getBrewStep(pct, drink.recipeId);
-  const stepShort = language === 'EN' ? stepInfo.shortEn : stepInfo.shortVi;
+  let stepShort = language === 'EN' ? stepInfo.shortEn : stepInfo.shortVi;
+  if (stepInfo.action === 'add_ice' && drink.iceLevel === 'NONE') {
+    stepShort = resolveNoIceStepShort(drink, language);
+  }
 
   let pillText = `[P${stepInfo.step}] ${stepShort} ${pct}%`;
   if (drink.phase === 'SHOWCASE') {
@@ -763,20 +1872,201 @@ export const ORDER_TRIGGER_KEYWORDS: readonly string[] = [
   'ly',
   'coc',
   'cốc',
+  'tach',
+  'tách',
   'drink',
   'uong',
   'uống',
   'cho',
+  'lay',
+  'lấy',
+  'lam',
+  'làm',
+  'them',
+  'thêm',
+  'xin',
+  'gui',
+  'gửi',
   'mua',
   'me',
   'play',
 ];
 
-const LESS_SUGAR_KEYWORDS: readonly string[] = ['it duong', 'ít đường', 'less sugar', 'khong duong', 'không đường'];
-const SWEET_SUGAR_KEYWORDS: readonly string[] = ['nhieu duong', 'nhiều đường', 'ngot', 'ngọt', 'extra sweet'];
-const EXTRA_ICE_KEYWORDS: readonly string[] = ['nhieu da', 'nhiều đá', 'extra ice', 'full da', 'full đá'];
-const LESS_ICE_KEYWORDS: readonly string[] = ['it da', 'ít đá', 'less ice'];
-const NO_ICE_KEYWORDS: readonly string[] = ['khong da', 'không đá', 'no ice', '0 da'];
+const LESS_SUGAR_KEYWORDS: readonly string[] = [
+  'it duong',
+  'ít đường',
+  'it ngot',
+  'ít ngọt',
+  'less sugar',
+  'khong duong',
+  'không đường',
+  'k duong',
+  'ko duong',
+  'kg duong',
+  '0 duong',
+  '0% duong',
+  '30 duong',
+  '30% duong',
+  '50 duong',
+  '50% duong',
+  '70 duong',
+  '70% duong',
+];
+const SWEET_SUGAR_KEYWORDS: readonly string[] = [
+  'nhieu duong',
+  'nhiều đường',
+  'them duong',
+  'thêm đường',
+  '100 duong',
+  '100% duong',
+  'ngot',
+  'ngọt',
+  'extra sweet',
+];
+const EXTRA_ICE_KEYWORDS: readonly string[] = [
+  'nhieu da',
+  'nhiều đá',
+  'them da',
+  'thêm đá',
+  '100 da',
+  '100% da',
+  'extra ice',
+  'full da',
+  'full đá',
+];
+const LESS_ICE_KEYWORDS: readonly string[] = [
+  'it da',
+  'ít đá',
+  '50 da',
+  '50% da',
+  '30 da',
+  '30% da',
+  'less ice',
+];
+const NO_ICE_KEYWORDS: readonly string[] = [
+  'khong da',
+  'không đá',
+  'k da',
+  'ko da',
+  'kg da',
+  'no ice',
+  '0 da',
+  '0% da',
+];
+
+const HOT_KEYWORDS: readonly string[] = [
+  'nong',
+  'nóng',
+  'hot',
+  'am',
+  'ấm',
+];
+
+const SEPARATE_ICE_KEYWORDS: readonly string[] = [
+  'da rieng',
+  'đá riêng',
+  'de da rieng',
+  'để đá riêng',
+  'cho da rieng',
+  'cho đá riêng',
+  'ly da rieng',
+  'ly đá riêng',
+  'bich da rieng',
+  'bịch đá riêng',
+  'mang ve',
+  'mang về',
+];
+
+const EXTRA_BOLD_KEYWORDS: readonly string[] = [
+  'dam dac',
+  'đậm đặc',
+  'dam vi',
+  'đậm vị',
+  'cho dam',
+  'cho đậm',
+  'nhieu cafe',
+  'nhiều cafe',
+  'nhieu cf',
+  'nhiều cf',
+  'them cafe',
+  'thêm cafe',
+  'them cf',
+  'thêm cf',
+  'extra shot',
+  'double shot',
+  'dam',
+  'đậm',
+];
+
+const EXTRA_CREAMY_KEYWORDS: readonly string[] = [
+  'nhieu sua',
+  'nhiều sữa',
+  'beo ngay',
+  'béo ngậy',
+  'cho beo',
+  'cho béo',
+  'nhieu kem',
+  'nhiều kem',
+  'them sua',
+  'thêm sữa',
+  'them kem',
+  'thêm kem',
+  'extra milk',
+  'extra cream',
+];
+
+const CHAT_SIZE_KEYWORDS: readonly string[] = [
+  'size l',
+  'size xl',
+  'size lon',
+  'size lớn',
+  'ly to',
+  'ly lon',
+  'ly lớn',
+  'ly bu',
+  'ly bự',
+  'size bu',
+  'size bự',
+  'khong lo',
+  'khổng lồ',
+  'size to',
+  'ly khong lo',
+  'ly khổng lồ',
+  'big size',
+  'large size',
+];
+
+const CHAT_TOPPING_KEYWORDS: readonly string[] = [
+  'them tran chau',
+  'thêm trân châu',
+  'nhieu tran chau',
+  'nhiều trân châu',
+  'them thach',
+  'thêm thạch',
+  'nhieu thach',
+  'nhiều thạch',
+  'them topping',
+  'thêm topping',
+  'full topping',
+  'them flan',
+  'thêm flan',
+  'them kem cheese',
+  'thêm kem cheese',
+  'extra topping',
+  'extra boba',
+];
+
+const NORMAL_SUGAR_KEYWORDS: readonly string[] = [
+  'ngot vua',
+  'ngọt vừa',
+  'vua duong',
+  'vừa đường',
+  'duong vua',
+  'đường vừa',
+  'vua',
+  'vừa',
+  'normal sugar',
+];
 
 export function normalizeChatText(raw: string): string {
   return raw
@@ -785,7 +2075,7 @@ export function normalizeChatText(raw: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
-    .replace(/[_-]+/g, ' ')
+    .replace(/[._-]+/g, ' ')
     .replace(/\s+/g, ' ');
 }
 
@@ -802,19 +2092,106 @@ export function pickRandomRecipeId(): RecipeId {
   return MENU_RECIPE_LIST[index].id;
 }
 
+const RECRUITMENT_CHAT_KEYWORDS: readonly string[] = [
+  'ung tuyen',
+  'ứng tuyển',
+  'nop cv',
+  'nộp cv',
+  'nap cv',
+  'nạp cv',
+  'gui cv',
+  'gửi cv',
+  'cv',
+  'nop ho so',
+  'nộp hồ sơ',
+  'nap ho so',
+  'nạp hồ sơ',
+  'tuyen nhan vien',
+  'tuyển nhân viên',
+  'tuyen nv',
+  'tuyển nv',
+  'tuyen pha che',
+  'tuyển pha chế',
+  'tuyen barista',
+  'tuyển barista',
+  'tuyen nguoi',
+  'tuyển người',
+  'tuyen phu',
+  'tuyển phụ',
+  'tuyen them',
+  'tuyển thêm',
+  'tuyen dung',
+  'tuyển dụng',
+  'xin lam',
+  'xin làm',
+  'xin viec',
+  'xin việc',
+  'xin phu',
+  'xin phụ',
+  'xin slot',
+  'lam nhan vien',
+  'làm nhân viên',
+  'lam them',
+  'làm thêm',
+  'phu quan',
+  'phụ quán',
+  'ung vien',
+  'ứng viên',
+  'phong van',
+  'phỏng vấn',
+  'thu viec',
+  'thử việc',
+  'luong bao nhieu',
+  'lương bao nhiêu',
+  'tra luong',
+  'trả lương',
+  'tang luong',
+  'tăng lương',
+  'doi luong',
+  'đòi lương',
+  'thuong tet',
+  'thưởng tết',
+  'tet am no',
+  'tết ấm no',
+  'thuong nong',
+  'thưởng nóng',
+  'part time',
+  'parttime',
+  'full time',
+  'hire me',
+  'hiring',
+  'apply',
+  'resume',
+  'submit cv',
+  'barista job',
+];
+
 export interface ParsedDrinkOrderItem {
   recipeId: RecipeId;
   quantity: number;
   sugarLevel?: SugarLevel;
   iceLevel?: IceLevel;
+  isHot?: boolean;
+  isSeparateIce?: boolean;
+  isExtraBold?: boolean;
+  isExtraCreamy?: boolean;
+  hasChatSizeRequest?: boolean;
+  hasChatToppingRequest?: boolean;
 }
 
 export interface ParsedDrinkChat {
   isOrderIntent: boolean;
+  isRecruitmentChat?: boolean;
   items: ParsedDrinkOrderItem[];
   recipeId?: RecipeId;
   sugarLevel?: SugarLevel;
   iceLevel?: IceLevel;
+  isHot?: boolean;
+  isSeparateIce?: boolean;
+  isExtraBold?: boolean;
+  isExtraCreamy?: boolean;
+  hasChatSizeRequest?: boolean;
+  hasChatToppingRequest?: boolean;
   hasFlavorModifier: boolean;
 }
 
@@ -870,16 +2247,33 @@ function matchAnyKeyword(normalized: string, rawLower: string, keywords: readonl
 function parseSegmentModifiers(segmentNorm: string): {
   sugarLevel?: SugarLevel;
   iceLevel?: IceLevel;
+  isHot?: boolean;
+  isSeparateIce?: boolean;
+  isExtraBold?: boolean;
+  isExtraCreamy?: boolean;
+  hasChatSizeRequest?: boolean;
+  hasChatToppingRequest?: boolean;
 } {
   let sugarLevel: SugarLevel | undefined;
   if (matchAnyKeyword(segmentNorm, segmentNorm, LESS_SUGAR_KEYWORDS)) {
     sugarLevel = 'LESS';
   } else if (matchAnyKeyword(segmentNorm, segmentNorm, SWEET_SUGAR_KEYWORDS)) {
     sugarLevel = 'SWEET';
+  } else if (matchAnyKeyword(segmentNorm, segmentNorm, NORMAL_SUGAR_KEYWORDS)) {
+    sugarLevel = 'NORMAL';
   }
 
   let iceLevel: IceLevel | undefined;
-  if (matchAnyKeyword(segmentNorm, segmentNorm, NO_ICE_KEYWORDS)) {
+  let isHot = false;
+  let isSeparateIce = false;
+
+  if (matchAnyKeyword(segmentNorm, segmentNorm, SEPARATE_ICE_KEYWORDS)) {
+    iceLevel = 'NONE';
+    isSeparateIce = true;
+  } else if (matchAnyKeyword(segmentNorm, segmentNorm, HOT_KEYWORDS)) {
+    iceLevel = 'NONE';
+    isHot = true;
+  } else if (matchAnyKeyword(segmentNorm, segmentNorm, NO_ICE_KEYWORDS)) {
     iceLevel = 'NONE';
   } else if (matchAnyKeyword(segmentNorm, segmentNorm, EXTRA_ICE_KEYWORDS)) {
     iceLevel = 'EXTRA';
@@ -887,7 +2281,22 @@ function parseSegmentModifiers(segmentNorm: string): {
     iceLevel = 'LESS';
   }
 
-  return { sugarLevel, iceLevel };
+  const isExtraBold = matchAnyKeyword(segmentNorm, segmentNorm, EXTRA_BOLD_KEYWORDS);
+  const isExtraCreamy = matchAnyKeyword(segmentNorm, segmentNorm, EXTRA_CREAMY_KEYWORDS);
+  // Pending biến thể kích thích donate tăng size & topping theo yêu cầu
+  const hasChatSizeRequest = false;
+  const hasChatToppingRequest = false;
+
+  return {
+    sugarLevel,
+    iceLevel,
+    isHot,
+    isSeparateIce,
+    isExtraBold,
+    isExtraCreamy,
+    hasChatSizeRequest,
+    hasChatToppingRequest,
+  };
 }
 
 function extractQuantityAroundMatch(beforeText: string, afterText: string): {
@@ -940,6 +2349,12 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
             quantity,
             sugarLevel: segModifiers.sugarLevel,
             iceLevel: segModifiers.iceLevel,
+            isHot: segModifiers.isHot,
+            isSeparateIce: segModifiers.isSeparateIce,
+            isExtraBold: segModifiers.isExtraBold,
+            isExtraCreamy: segModifiers.isExtraCreamy,
+            hasChatSizeRequest: segModifiers.hasChatSizeRequest,
+            hasChatToppingRequest: segModifiers.hasChatToppingRequest,
           });
         }
       }
@@ -952,17 +2367,42 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
   const matchedRecipe = firstItem?.recipeId;
   const sugarLevel = firstItem?.sugarLevel ?? globalModifiers.sugarLevel;
   const iceLevel = firstItem?.iceLevel ?? globalModifiers.iceLevel;
+  const isHot = firstItem?.isHot ?? globalModifiers.isHot ?? false;
+  const isSeparateIce = firstItem?.isSeparateIce ?? globalModifiers.isSeparateIce ?? false;
+  const isExtraBold = firstItem?.isExtraBold ?? globalModifiers.isExtraBold ?? false;
+  const isExtraCreamy = firstItem?.isExtraCreamy ?? globalModifiers.isExtraCreamy ?? false;
+  const hasChatSizeRequest = false;
+  const hasChatToppingRequest = false;
 
   const hasOrderWord = matchAnyKeyword(normalized, rawLower, ORDER_TRIGGER_KEYWORDS);
-  const hasFlavorModifier = Boolean(matchedRecipe || globalModifiers.sugarLevel || globalModifiers.iceLevel);
-  const isOrderIntent = items.length > 0 || hasOrderWord;
+  const hasFlavorModifier = Boolean(
+    matchedRecipe ||
+    globalModifiers.sugarLevel ||
+    globalModifiers.iceLevel ||
+    globalModifiers.isHot ||
+    globalModifiers.isSeparateIce ||
+    globalModifiers.isExtraBold ||
+    globalModifiers.isExtraCreamy ||
+    globalModifiers.hasChatSizeRequest ||
+    globalModifiers.hasChatToppingRequest
+  );
+  const isRecruitmentChat =
+    items.length === 0 && matchAnyKeyword(normalized, rawLower, RECRUITMENT_CHAT_KEYWORDS);
+  const isOrderIntent = !isRecruitmentChat && (items.length > 0 || hasOrderWord);
 
   return {
     isOrderIntent,
+    isRecruitmentChat,
     items,
     recipeId: matchedRecipe,
     sugarLevel,
     iceLevel,
+    isHot,
+    isSeparateIce,
+    isExtraBold,
+    isExtraCreamy,
+    hasChatSizeRequest,
+    hasChatToppingRequest,
     hasFlavorModifier,
   };
 }

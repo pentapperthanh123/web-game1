@@ -1,6 +1,6 @@
 import React from 'react';
 import { RECIPE_MAP } from '@shared/recipes';
-import type { RecipeId } from '@shared/types';
+import type { FruitGarnishType, RecipeId } from '@shared/types';
 
 const ICE_CUBES: readonly { x: number; y: number; r: number }[] = [
   { x: 16, y: 24, r: -10 },
@@ -25,16 +25,121 @@ const SODA_BUBBLES: readonly { cx: number; cy: number; r: number }[] = [
   { cx: 27, cy: 38, r: 1.0 },
 ];
 
+const ThumbGarnish: React.FC<{ fruitType: FruitGarnishType; accentColor: string }> = ({
+  fruitType,
+  accentColor,
+}) => {
+  switch (fruitType) {
+    case 'peach':
+      return (
+        <path
+          d="M28 17 C31 11, 38 13, 36 19 Z"
+          fill="#FF9D5C"
+          stroke="#3B2820"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+      );
+    case 'lime':
+      return (
+        <g transform="translate(32.5, 17)">
+          <circle r="4.1" fill="#7FB86B" stroke="#3B2820" strokeWidth="1.4" />
+          <circle r="2.6" fill="#D9F0C7" />
+        </g>
+      );
+    case 'orange':
+      return (
+        <g transform="translate(32.5, 17)">
+          <circle r="4.2" fill="#FF6E14" stroke="#3B2820" strokeWidth="1.4" />
+          <circle r="2.7" fill="#FFE0A3" />
+        </g>
+      );
+    case 'watermelon':
+      return (
+        <g transform="translate(32, 17.5)">
+          <path d="M-4.5 1.5 L4.5 1.5 L0 -5 Z" fill="#FF5C6C" stroke="#3B2820" strokeWidth="1.3" strokeLinejoin="round" />
+          <path d="M-4.5 1.5 L4.5 1.5" stroke="#4E9A46" strokeWidth="2.1" strokeLinecap="round" />
+        </g>
+      );
+    case 'avocado':
+      return (
+        <g transform="translate(32.5, 17)">
+          <circle r="4" fill="#679938" stroke="#3B2820" strokeWidth="1.4" />
+          <circle r="2.5" fill="#C7E896" />
+        </g>
+      );
+    case 'mango':
+      return (
+        <path
+          d="M28 17.5 C31 11, 38 12.5, 36 18.5 Z"
+          fill="#FFB838"
+          stroke="#3B2820"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+      );
+    case 'berry':
+      return (
+        <g transform="translate(32.5, 16.8)">
+          <circle r="3.6" fill={accentColor} stroke="#3B2820" strokeWidth="1.3" />
+          <ellipse cx="2.5" cy="-3.2" rx="2" ry="1.1" fill="#7FB86B" stroke="#3B2820" strokeWidth="0.9" />
+        </g>
+      );
+    case 'blueberry':
+      return (
+        <g transform="translate(32, 16.8)">
+          <circle cx="-1.5" cy="0.5" r="2.6" fill="#5042A8" stroke="#3B2820" strokeWidth="1.2" />
+          <circle cx="2" cy="0.2" r="2.6" fill="#6E8CE8" stroke="#3B2820" strokeWidth="1.2" />
+          <ellipse cx="1.8" cy="-3" rx="2" ry="1.1" fill="#7FB86B" stroke="#3B2820" strokeWidth="0.9" />
+        </g>
+      );
+    case 'passion':
+      return (
+        <g transform="translate(32.5, 17)">
+          <circle r="4.1" fill="#6B385C" stroke="#3B2820" strokeWidth="1.3" />
+          <circle r="2.7" fill="#F7C948" />
+          <circle cx="-0.8" cy="-0.4" r="0.6" fill="#3B2820" />
+          <circle cx="0.9" cy="0.6" r="0.6" fill="#3B2820" />
+        </g>
+      );
+    case 'lychee':
+      return (
+        <g transform="translate(32.5, 17)">
+          <circle r="3.9" fill="#FFFDF9" stroke="#3B2820" strokeWidth="1.3" />
+          <circle cx="-1" cy="-0.5" r="1.4" fill="#FDE4EC" />
+          <ellipse cx="2.5" cy="-3.2" rx="1.9" ry="1.0" fill="#7FB86B" stroke="#3B2820" strokeWidth="0.9" />
+        </g>
+      );
+    case 'guava':
+      return (
+        <g transform="translate(32.5, 17)">
+          <circle r="4.1" fill="#7FB86B" stroke="#3B2820" strokeWidth="1.3" />
+          <circle r="2.8" fill="#F9A8B8" />
+        </g>
+      );
+    default:
+      return null;
+  }
+};
+
 export const DetailedDrinkCupSvg: React.FC<{
   recipeId: RecipeId;
   className?: string;
-}> = ({ recipeId, className = 'w-full h-full' }) => {
+  tight?: boolean;
+}> = ({ recipeId, className = 'w-full h-full', tight = false }) => {
   const recipe = RECIPE_MAP[recipeId];
-  const clipId = `drink-thumb-clip-${recipeId}`;
+  const clipId = `drink-thumb-clip-${recipeId}${tight ? '-tight' : ''}`;
+  const { layers } = recipe;
+  const hasTwoLayers = Boolean(layers.topColor);
+  const bottomFrac = layers.bottomRatio ?? 0.45;
+  const liquidTopY = 19;
+  const liquidBottomY = 50;
+  const liquidSpan = liquidBottomY - liquidTopY;
+  const splitY = liquidBottomY - liquidSpan * bottomFrac;
 
   return (
     <svg
-      viewBox="0 0 46 54"
+      viewBox={tight ? '9 7 30 46' : '0 0 46 54'}
       className={`${className} overflow-visible select-none`}
       aria-hidden="true"
     >
@@ -61,60 +166,19 @@ export const DetailedDrinkCupSvg: React.FC<{
         fill="#FFFDF9"
       />
 
-      {/* Clipped liquid layers, boba, fizz, and floating ice cubes */}
+      {/* Clipped liquid layers, tiger stripes, boba, fizz, and floating ice cubes */}
       <g clipPath={`url(#${clipId})`}>
-        {recipeId === 'matcha' && (
+        {hasTwoLayers ? (
           <>
-            {/* Bottom creamy Oatside milk layer + top Matcha layer */}
-            <rect x="10" y="33" width="26" height="17" fill="#FFFDF7" />
-            <rect x="10" y="19" width="26" height="15" fill={recipe.baseColor} />
-            <rect x="10" y="18" width="26" height="3.5" fill="#DCEFD2" />
+            <rect x="10" y={splitY - 1} width="26" height={liquidBottomY - splitY + 2} fill={layers.bottomColor} />
+            <rect x="10" y={liquidTopY} width="26" height={Math.max(2, splitY - liquidTopY)} fill={layers.topColor} />
+            {layers.foamColor && (
+              <rect x="10" y="18" width="26" height="4.2" fill={layers.foamColor} />
+            )}
           </>
-        )}
-
-        {recipeId === 'berry_soda' && (
+        ) : (
           <>
-            {/* Bottom strawberry berry syrup + top sparkling turquoise soda */}
-            <rect x="10" y="38" width="26" height="12" fill="#E04F6D" />
-            <rect x="10" y="19" width="26" height="20" fill={recipe.baseColor} />
-            <rect x="10" y="18" width="26" height="3.5" fill={recipe.secondaryColor} />
-            {SODA_BUBBLES.map((b, i) => (
-              <circle
-                key={i}
-                cx={b.cx}
-                cy={b.cy}
-                r={b.r}
-                fill="#FFFFFF"
-                fillOpacity="0.85"
-              />
-            ))}
-          </>
-        )}
-
-        {recipeId === 'coffee_milk' && (
-          <>
-            {/* Rich roasted Vietnamese iced coffee + thick salted cream cap */}
-            <rect x="10" y="22" width="26" height="28" fill={recipe.baseColor} />
-            <rect x="10" y="18" width="26" height="5.5" fill="#FFF7E8" />
-          </>
-        )}
-
-        {recipeId === 'cacao' && (
-          <>
-            {/* Rich iced cacao milk blend + thick chocolate-cream cap */}
-            <rect x="10" y="22" width="26" height="28" fill={recipe.baseColor} />
-            <rect x="10" y="38" width="26" height="12" fill={recipe.accentColor} fillOpacity="0.34" />
-            <rect x="10" y="18" width="26" height="5.5" fill={recipe.secondaryColor} />
-          </>
-        )}
-
-        {(recipeId === 'thai_tea' ||
-          recipeId === 'peach_tea' ||
-          recipeId === 'lime_tea' ||
-          recipeId === 'blue_citrus') && (
-          <>
-            <rect x="10" y="19" width="26" height="31" fill={recipe.baseColor} />
-            <rect x="10" y="18" width="26" height="4" fill={recipe.secondaryColor} />
+            <rect x="10" y="19" width="26" height="31" fill={layers.bottomColor} />
             <rect
               x="10"
               y="39"
@@ -123,30 +187,77 @@ export const DetailedDrinkCupSvg: React.FC<{
               fill={recipe.accentColor}
               fillOpacity="0.28"
             />
+            {recipe.hasCreamCap && (
+              <rect
+                x="10"
+                y="18"
+                width="26"
+                height="5.2"
+                fill={layers.foamColor ?? recipe.secondaryColor}
+              />
+            )}
           </>
         )}
 
-        {/* Floating crystal ice cubes */}
-        {ICE_CUBES.map((cube, idx) => (
-          <g
-            key={idx}
-            transform={`translate(${cube.x}, ${cube.y}) rotate(${cube.r})`}
-          >
-            <rect
-              x="-2.3"
-              y="-2.3"
-              width="4.6"
-              height="4.6"
-              rx="1.1"
-              fill="rgba(255, 255, 255, 0.56)"
-              stroke="rgba(59, 40, 32, 0.28)"
-              strokeWidth="0.7"
+        {/* Brown sugar top rim collar & crisscrossing tiger-stripe drips */}
+        {recipe.hasTigerStripe && (
+          <g>
+            <path
+              d="M11 21 H35 V26 Q30 29 27 25 Q23 30 19 25 Q15 29 11 26 Z"
+              fill="#7A3812"
+              fillOpacity="0.88"
             />
+            <g fill="none" stroke="#9B4C1A" strokeWidth="2.8" strokeLinecap="round" opacity="0.38">
+              <path d="M14 25 C17 31, 13 37, 15 44" />
+              <path d="M19 25 C25 32, 18 37, 21 45" />
+              <path d="M26 25 C21 32, 27 38, 24 46" />
+              <path d="M32 25 C29 31, 32 37, 30 44" />
+            </g>
+            <g fill="none" stroke="#682C0C" strokeWidth="1.6" strokeLinecap="round" opacity="0.9">
+              <path d="M14 25 C17 31, 13 37, 15 44" />
+              <path d="M19 25 C25 32, 18 37, 21 45" />
+              <path d="M26 25 C21 32, 27 38, 24 46" />
+              <path d="M32 25 C29 31, 32 37, 30 44" />
+            </g>
+            <rect x="10" y="42" width="26" height="8" fill="#7A3812" fillOpacity="0.38" />
           </g>
-        ))}
+        )}
 
-        {/* Glossy boba pearls strictly on Milk Tea (thai_tea) */}
-        {recipeId === 'thai_tea' &&
+        {/* Soda sparkling bubbles */}
+        {recipe.recipeType === 'soda' &&
+          SODA_BUBBLES.map((b, i) => (
+            <circle
+              key={i}
+              cx={b.cx}
+              cy={b.cy}
+              r={b.r}
+              fill="#FFFFFF"
+              fillOpacity="0.85"
+            />
+          ))}
+
+        {/* Floating crystal ice cubes (omitted on creamy smoothies for smooth blend silhouette) */}
+        {!recipe.isSmoothie &&
+          ICE_CUBES.map((cube, idx) => (
+            <g
+              key={idx}
+              transform={`translate(${cube.x}, ${cube.y}) rotate(${cube.r})`}
+            >
+              <rect
+                x="-2.3"
+                y="-2.3"
+                width="4.6"
+                height="4.6"
+                rx="1.1"
+                fill="rgba(255, 255, 255, 0.56)"
+                stroke="rgba(59, 40, 32, 0.28)"
+                strokeWidth="0.7"
+              />
+            </g>
+          ))}
+
+        {/* Glossy boba pearls */}
+        {recipe.hasBoba &&
           BOBA_PEARLS.map((p, idx) => (
             <circle
               key={idx}
@@ -160,27 +271,9 @@ export const DetailedDrinkCupSvg: React.FC<{
           ))}
       </g>
 
-      {/* Rim garnishes for fruit teas & orange juice */}
-      {recipeId === 'peach_tea' && (
-        <path
-          d="M28 17 C31 11, 38 13, 36 19 Z"
-          fill="#FF9D5C"
-          stroke="#3B2820"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-      )}
-      {recipeId === 'lime_tea' && (
-        <g transform="translate(32.5, 17)">
-          <circle r="4.1" fill="#7FB86B" stroke="#3B2820" strokeWidth="1.4" />
-          <circle r="2.6" fill="#D9F0C7" />
-        </g>
-      )}
-      {recipeId === 'blue_citrus' && (
-        <g transform="translate(32.5, 17)">
-          <circle r="4.2" fill="#FF6E14" stroke="#3B2820" strokeWidth="1.4" />
-          <circle r="2.7" fill="#FFE0A3" />
-        </g>
+      {/* Rim fruit garnish */}
+      {recipe.hasFruitGarnish && (
+        <ThumbGarnish fruitType={recipe.fruitType} accentColor={recipe.accentColor} />
       )}
 
       {/* Vertical glass reflection */}
@@ -227,6 +320,7 @@ export const DrinkProductThumb: React.FC<{
   recipeId: RecipeId;
   alt?: string;
   className?: string;
-}> = ({ recipeId, className = 'w-full h-full' }) => {
-  return <DetailedDrinkCupSvg recipeId={recipeId} className={className} />;
+  tight?: boolean;
+}> = ({ recipeId, className = 'w-full h-full', tight = false }) => {
+  return <DetailedDrinkCupSvg recipeId={recipeId} className={className} tight={tight} />;
 };

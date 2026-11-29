@@ -147,3 +147,18 @@
 .animate-guest-bubble {
   animation: guest-bubble-life 3.8s ease-out forwards;
 }
+
+@keyframes order-slide-in {
+  0% {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-order-slide {
+  animation: order-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

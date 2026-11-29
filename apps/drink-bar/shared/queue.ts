@@ -1,5 +1,16 @@
 import { DEFAULT_DRINK_BAR_CONFIG, GAMEPLAY_LIMITS } from './config';
-import { formatShortThanks, getMessages } from './i18n';
+import {
+  formatFatigueSpeechBubble,
+  formatHeartRechargeSpeechBubble,
+  formatOrderModifierUpdatedSpeech,
+  formatOrderSpeechBubble,
+  formatOrderWaitingReminderSpeech,
+  formatOverLimitSpeechBubble,
+  formatRecruitmentSpeechBubble,
+  formatShortThanks,
+  formatTurboActivatedSpeechBubble,
+  getMessages,
+} from './i18n';
 import {
   createInitialInventory,
   deductDrinkStock,
@@ -12,7 +23,7 @@ import {
   tickInventoryAutoRestock,
   updateInventoryMaxCapacity,
 } from './inventory';
-import { parseDrinkChat, pickRandomRecipeId } from './recipes';
+import { getRecipeLabel, parseDrinkChat, pickRandomRecipeId, RECIPE_MAP } from './recipes';
 import {
   GLOW_LAYER_TOPPINGS,
   mergeUniqueToppings,
@@ -22,6 +33,7 @@ import {
 } from './toppings';
 import type {
   ActiveDrink,
+  BartenderMood,
   DanceStyle,
   DrinkBarConfig,
   DrinkBarLiveState,
@@ -29,28 +41,36 @@ import type {
   FinishedDrink,
   GiftTier,
   GuestBubble,
+  IceLevel,
+  PendingDanceItem,
   RecipeId,
+  RushBanterKind,
   SfxKind,
+  SugarLevel,
   ToppingId,
   ViewerProfile,
+  VipLeaderEntry,
 } from './types';
 
 const TIER_RANK: Record<GiftTier, number> = {
   SMALL: 1,
   MEDIUM: 2,
   LARGE: 3,
+  SUPER: 4,
 };
 
 const TIER_TO_DANCE_STYLE: Record<GiftTier, DanceStyle> = {
   SMALL: 'heart_sway',
   MEDIUM: 'groove_wave',
   LARGE: 'party_hype',
+  SUPER: 'super_spin',
 };
 
 const DANCE_STYLE_TO_TIER: Record<DanceStyle, GiftTier> = {
   heart_sway: 'SMALL',
   groove_wave: 'MEDIUM',
   party_hype: 'LARGE',
+  super_spin: 'SUPER',
 };
 
 export function resolveDanceStyleForTier(tier: GiftTier): DanceStyle {
@@ -62,13 +82,39 @@ export function resolveTierForDanceStyle(style: DanceStyle): GiftTier {
 }
 
 export interface QueueTtsHint {
-  kind: 'donate' | 'order' | 'start_brew' | 'ready' | 'like' | 'switch';
+  kind:
+    | 'donate'
+    | 'order'
+    | 'start_brew'
+    | 'ready'
+    | 'like'
+    | 'switch'
+    | 'fatigue'
+    | 'turbo'
+    | 'over_limit'
+    | 'recruitment'
+    | 'leaderboard_top1_changed';
+  orderId?: string;
   nickname: string;
   recipeId?: RecipeId;
   recipeIds?: RecipeId[];
   danceStyle?: DanceStyle;
   tier?: GiftTier;
   isManual?: boolean;
+  switchCount?: number;
+  totalUserCups?: number;
+  isFinalBatchCup?: boolean;
+  batchCupsCount?: number;
+  maxAllowed?: number;
+  sugarLevel?: SugarLevel;
+  iceLevel?: IceLevel;
+  isHot?: boolean;
+  isSeparateIce?: boolean;
+  isExtraBold?: boolean;
+  isExtraCreamy?: boolean;
+  hasChatSizeRequest?: boolean;
+  hasChatToppingRequest?: boolean;
+  rushAction?: RushBanterKind;
 }
 
 export interface PendingDancePlan {
@@ -82,6 +128,11 @@ export interface QueueStepSideEffects {
   sfxToPlay?: SfxKind;
   burstKind?: 'topping' | 'complete' | 'signature' | 'like';
   pendingDance?: PendingDancePlan;
+  prewarmDonate?: {
+    nickname: string;
+    danceStyle: DanceStyle;
+    isManual?: boolean;
+  };
   ttsHint?: QueueTtsHint;
 }
 
@@ -108,8 +159,10 @@ export function computeCrowdSpeedMultiplier(_waitingCount: number): number {
   return 1;
 }
 
-export function computeCrowdShowcaseMs(_waitingCount: number): number {
-  return GAMEPLAY_LIMITS.SHOWCASE_DURATION_MS;
+export function computeCrowdShowcaseMs(_waitingCount: number, isTurboActive = false): number {
+  return isTurboActive
+    ? GAMEPLAY_LIMITS.TURBO_SHOWCASE_DURATION_MS
+    : GAMEPLAY_LIMITS.SHOWCASE_DURATION_MS;
 }
 
 export function getDanceDurationMs(tier: GiftTier): number {
@@ -117,6 +170,7 @@ export function getDanceDurationMs(tier: GiftTier): number {
     SMALL: GAMEPLAY_LIMITS.DANCE_SMALL_DURATION_MS,
     MEDIUM: GAMEPLAY_LIMITS.DANCE_MEDIUM_DURATION_MS,
     LARGE: GAMEPLAY_LIMITS.DANCE_LARGE_DURATION_MS,
+    SUPER: GAMEPLAY_LIMITS.DANCE_SUPER_DURATION_MS,
   };
   return durationMap[tier];
 }
@@ -254,11 +308,11 @@ export function promoteNextFromQueue(
   now: number
 ): DrinkBarLiveState {
   let nextActive = state.activeDrink;
-  let nextVip = [...state.vipQueue];
-  let nextNormal = [...state.normalQueue];
+  let nextVip = state.vipQueue;
+  let nextNormal = state.normalQueue;
 
   // Single primary barista station (NV1): promote only into activeDrink; keep secondaryDrink null
-  if (nextActive === null) {
+  if (nextActive === null && (nextVip.length > 0 || nextNormal.length > 0)) {
     const popped = popNextOrderFromQueues(nextVip, nextNormal);
     if (popped.order) {
       nextActive = toActiveDrink(popped.order, now);
@@ -268,14 +322,29 @@ export function promoteNextFromQueue(
   }
 
   const isDancing = now < state.danceUntil;
+  const isTired = now < (state.tiredUntil ?? 0);
   const hasAnyActive = nextActive !== null;
   let nextMood = state.bartenderMood;
   if (isDancing) {
     nextMood = 'TIKTOK_DANCE';
+  } else if (isTired) {
+    nextMood = 'TIRED';
   } else if (hasAnyActive) {
     nextMood = 'BREWING';
   } else {
     nextMood = 'IDLE';
+  }
+
+  if (
+    nextActive === state.activeDrink &&
+    nextVip === state.vipQueue &&
+    nextNormal === state.normalQueue &&
+    nextMood === state.bartenderMood &&
+    state.secondaryDrink === null &&
+    state.activeSlots[0] === nextActive &&
+    state.activeSlots[1] === null
+  ) {
+    return state;
   }
 
   return {
@@ -290,7 +359,93 @@ export function promoteNextFromQueue(
 }
 
 export function createInitialDrinkBarState(now = Date.now()): DrinkBarLiveState {
-  return createEmptyResetDrinkBarState(DEFAULT_DRINK_BAR_CONFIG, now);
+  return {
+    ...createEmptyResetDrinkBarState(DEFAULT_DRINK_BAR_CONFIG, now),
+    resetEpoch: 0,
+  };
+}
+
+function hasPendingOrBrewingOrders(state: DrinkBarLiveState): boolean {
+  return Boolean(
+    (state.activeDrink && state.activeDrink.phase === 'BREWING') ||
+      state.vipQueue.length > 0 ||
+      state.normalQueue.length > 0
+  );
+}
+
+export function shouldAcceptExternalSnapshot(
+  curr: DrinkBarLiveState | null,
+  incoming: DrinkBarLiveState
+): boolean {
+  if (!curr) {
+    return true;
+  }
+  const currEpoch = curr.resetEpoch ?? 0;
+  const snapEpoch = incoming.resetEpoch ?? 0;
+  if (snapEpoch < currEpoch) {
+    return false;
+  }
+  if (snapEpoch > currEpoch) {
+    return true;
+  }
+  if (incoming.todayDoneCount < curr.todayDoneCount) {
+    return false;
+  }
+  if (
+    incoming.todayDoneCount === curr.todayDoneCount &&
+    hasPendingOrBrewingOrders(curr) &&
+    !hasPendingOrBrewingOrders(incoming)
+  ) {
+    return false;
+  }
+  if (
+    incoming.todayDoneCount === curr.todayDoneCount &&
+    curr.activeDrink &&
+    incoming.activeDrink &&
+    curr.activeDrink.orderId === incoming.activeDrink.orderId &&
+    curr.activeDrink.phase === incoming.activeDrink.phase &&
+    incoming.activeDrink.progress < curr.activeDrink.progress
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function updateVipLeaderboard(
+  currentLeaderboard: readonly VipLeaderEntry[] | undefined,
+  userId: string,
+  nickname: string,
+  avatarUrl: string | undefined,
+  addCoins: number
+): VipLeaderEntry[] {
+  const existing = currentLeaderboard ?? [];
+  const foundIndex = existing.findIndex((e) => e.userId === userId);
+  let updatedList: VipLeaderEntry[];
+
+  if (foundIndex >= 0) {
+    const prev = existing[foundIndex];
+    const updated: VipLeaderEntry = {
+      ...prev,
+      nickname: nickname || prev.nickname,
+      avatarUrl: avatarUrl ?? prev.avatarUrl,
+      totalCoins: prev.totalCoins + addCoins,
+    };
+    updatedList = [...existing.slice(0, foundIndex), updated, ...existing.slice(foundIndex + 1)];
+  } else {
+    updatedList = [
+      ...existing,
+      {
+        userId,
+        nickname,
+        avatarUrl,
+        totalCoins: addCoins,
+      },
+    ];
+  }
+
+  // Sort descending by totalCoins; if tied, keep order
+  updatedList.sort((a, b) => b.totalCoins - a.totalCoins);
+  return updatedList.slice(0, 10);
 }
 
 export function createEmptyResetDrinkBarState(
@@ -309,14 +464,20 @@ export function createEmptyResetDrinkBarState(
     finishedShelf: [],
     inventory: createInitialInventory(currentConfig.defaultCapacityMl),
     todayDoneCount: 0,
+    sessionVipCount: 0,
     bartenderMood: 'IDLE',
     bartenderSpeech: null,
     speedBoostUntil: 0,
     waveUntil: 0,
+    tiredUntil: 0,
+    heartGoalProgress: 0,
+    turboUntil: 0,
     danceUntil: 0,
     danceStartedAt: 0,
     danceTier: 'SMALL',
     danceStyle: 'heart_sway',
+    pendingDances: [],
+    vipLeaderboard: [],
     guestBubbles: [],
     lastEventAt: now,
   };
@@ -324,18 +485,53 @@ export function createEmptyResetDrinkBarState(
 
 interface UserChatSpamRecord {
   lastOrderAt: number;
+  lastRejectAt: number;
   lastSwitchAt: number;
+  lastReminderAt: number;
+  lastBanterAt: number;
   lastText: string;
   lastTextAt: number;
+  switchCount: number;
+  totalOrdersPlaced: number;
 }
 
 const USER_SPAM_TRACKER_LIMIT = 300;
 const userChatSpamMap = new Map<string, UserChatSpamRecord>();
 let lastInactivePruneAt = 0;
+let rushStartedAt = 0;
+let lastFatigueAt = 0;
+let lastRecruitmentBanterAt = 0;
+let lastOrdersPausedNoticeAt = 0;
+let recruitmentOpenUntil = 0;
+let recruitmentRepliesInWindow = 0;
 
 function clearOrderSpamTracker(): void {
   userChatSpamMap.clear();
   lastInactivePruneAt = 0;
+  rushStartedAt = 0;
+  lastFatigueAt = 0;
+  lastRecruitmentBanterAt = 0;
+  lastOrdersPausedNoticeAt = 0;
+  recruitmentOpenUntil = 0;
+  recruitmentRepliesInWindow = 0;
+}
+
+const RUSH_BANTER_KINDS: readonly RushBanterKind[] = ['RECRUIT', 'RAISE_PAY', 'SELF_CHEER'];
+let lastRushBanterIdx = -1;
+
+function pickNextRushBanterKind(): RushBanterKind {
+  let idx = Math.floor(Math.random() * RUSH_BANTER_KINDS.length);
+  if (idx === lastRushBanterIdx) {
+    idx = (idx + 1 + Math.floor(Math.random() * (RUSH_BANTER_KINDS.length - 1))) % RUSH_BANTER_KINDS.length;
+  }
+  lastRushBanterIdx = idx;
+  return RUSH_BANTER_KINDS[idx];
+}
+
+function openRecruitmentWindow(now: number): void {
+  lastFatigueAt = now;
+  recruitmentOpenUntil = now + GAMEPLAY_LIMITS.RECRUITMENT_WINDOW_MS;
+  recruitmentRepliesInWindow = 0;
 }
 
 export function markUsersActiveInState(
@@ -431,12 +627,95 @@ function getOrCreateSpamRecord(userId: string): UserChatSpamRecord {
   }
   const created: UserChatSpamRecord = {
     lastOrderAt: 0,
+    lastRejectAt: 0,
     lastSwitchAt: 0,
+    lastReminderAt: 0,
+    lastBanterAt: 0,
     lastText: '',
     lastTextAt: 0,
+    switchCount: 0,
+    totalOrdersPlaced: 0,
   };
   userChatSpamMap.set(userId, created);
   return created;
+}
+
+export function getUserBatchCupsCount(user: ViewerProfile): number {
+  const userKey = normalizeUserId(user);
+  return Math.max(1, userChatSpamMap.get(userKey)?.totalOrdersPlaced ?? 1);
+}
+
+function resolveUpdatedOrderPreferences(
+  targetOrder: DrinkOrder,
+  parsed: ReturnType<typeof parseDrinkChat>
+): {
+  recipeId: RecipeId;
+  sugarLevel: SugarLevel;
+  iceLevel: IceLevel;
+  isHot: boolean;
+  isSeparateIce: boolean;
+  isExtraBold: boolean;
+  isExtraCreamy: boolean;
+  isRecipeChanged: boolean;
+  hasAnyChange: boolean;
+} {
+  const recipeId = parsed.recipeId ?? targetOrder.recipeId;
+  const isRecipeChanged = recipeId !== targetOrder.recipeId;
+  const hasExplicitRecipe = Boolean(parsed.recipeId);
+
+  const sugarLevel = parsed.sugarLevel ?? targetOrder.sugarLevel;
+  let iceLevel: IceLevel = targetOrder.iceLevel;
+  let isHot = Boolean(targetOrder.isHot);
+  let isSeparateIce = Boolean(targetOrder.isSeparateIce);
+
+  if (parsed.isHot) {
+    isHot = true;
+    isSeparateIce = false;
+    iceLevel = 'NONE';
+  } else if (parsed.isSeparateIce) {
+    isHot = false;
+    isSeparateIce = true;
+    iceLevel = 'NONE';
+  } else if (parsed.iceLevel) {
+    isHot = false;
+    isSeparateIce = false;
+    iceLevel = parsed.iceLevel;
+  } else if (hasExplicitRecipe) {
+    const wasTempBasedNoIce = Boolean(targetOrder.isHot || targetOrder.isSeparateIce);
+    isHot = false;
+    isSeparateIce = false;
+    if (wasTempBasedNoIce) {
+      iceLevel = 'NORMAL';
+    }
+  }
+
+  const isExtraBold = isRecipeChanged
+    ? Boolean(parsed.isExtraBold)
+    : Boolean(parsed.isExtraBold || targetOrder.isExtraBold);
+  const isExtraCreamy = isRecipeChanged
+    ? Boolean(parsed.isExtraCreamy)
+    : Boolean(parsed.isExtraCreamy || targetOrder.isExtraCreamy);
+
+  const hasAnyChange =
+    isRecipeChanged ||
+    sugarLevel !== targetOrder.sugarLevel ||
+    iceLevel !== targetOrder.iceLevel ||
+    isHot !== Boolean(targetOrder.isHot) ||
+    isSeparateIce !== Boolean(targetOrder.isSeparateIce) ||
+    isExtraBold !== Boolean(targetOrder.isExtraBold) ||
+    isExtraCreamy !== Boolean(targetOrder.isExtraCreamy);
+
+  return {
+    recipeId,
+    sugarLevel,
+    iceLevel,
+    isHot,
+    isSeparateIce,
+    isExtraBold,
+    isExtraCreamy,
+    isRecipeChanged,
+    hasAnyChange,
+  };
 }
 
 export function applyChatToState(
@@ -487,23 +766,75 @@ export function applyChatToState(
     now
   );
 
+  if (parsed.isRecruitmentChat) {
+    const isWindowOpen =
+      now <= recruitmentOpenUntil &&
+      recruitmentRepliesInWindow < GAMEPLAY_LIMITS.RECRUITMENT_MAX_REPLIES_PER_WINDOW;
+    if (!isWindowOpen) {
+      return { state: nextState, effects: {} };
+    }
+    const canReplyUser =
+      spamRecord.lastBanterAt === 0 ||
+      now - spamRecord.lastBanterAt >= GAMEPLAY_LIMITS.RECRUITMENT_BANTER_USER_COOLDOWN_MS;
+    const canReplyGlobal =
+      lastRecruitmentBanterAt === 0 ||
+      now - lastRecruitmentBanterAt >= GAMEPLAY_LIMITS.RECRUITMENT_BANTER_GLOBAL_COOLDOWN_MS;
+    if (!canReplyUser || !canReplyGlobal) {
+      return { state: nextState, effects: {} };
+    }
+    spamRecord.lastBanterAt = now;
+    lastRecruitmentBanterAt = now;
+    recruitmentRepliesInWindow += 1;
+    return {
+      state: {
+        ...nextState,
+        bartenderSpeech: {
+          text: formatRecruitmentSpeechBubble(nextState.config.language),
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+        waveUntil: Math.max(nextState.waveUntil, now + GAMEPLAY_LIMITS.WAVE_DURATION_MS),
+      },
+      effects: {
+        sfxToPlay: 'chime',
+        ttsHint: {
+          kind: 'recruitment',
+          nickname: user.nickname,
+        },
+      },
+    };
+  }
+
   const isAlreadyQueued = isUserAlreadyInQueue(nextState, userId);
   const userOrderCount = countUserActiveAndQueuedOrders(nextState, userId);
   const maxPerUser = nextState.config.maxOrdersPerUser ?? 1;
 
-  // When few viewers / no queue from other viewers, allow the user to order continuously (up to 10 cups);
-  // but once there are other orders waiting in queue ("nhưng khi có order rồi"),
-  // strictly enforce the maxPerUser quota!
+  // When few viewers / no queue from other viewers, allow up to MAX_FREE_QUEUE_USER_ORDERS cups total;
+  // when other viewers are queued, strictly enforce maxPerUser quota!
   const MAX_FREE_QUEUE_USER_ORDERS = 10;
-  const canAddAnotherCup =
-    maxPerUser <= 0
-      ? userOrderCount < GAMEPLAY_LIMITS.MAX_QUEUE_TOTAL
-      : isQueueFreeForUser
-      ? userOrderCount < MAX_FREE_QUEUE_USER_ORDERS
-      : userOrderCount < maxPerUser;
+  let effectiveLimit: number = GAMEPLAY_LIMITS.MAX_QUEUE_TOTAL;
+  if (maxPerUser > 0) {
+    effectiveLimit = isQueueFreeForUser ? MAX_FREE_QUEUE_USER_ORDERS : maxPerUser;
+  }
+  const remainingUserQuota = Math.max(0, effectiveLimit - userOrderCount);
+  const totalQueued = nextState.vipQueue.length + nextState.normalQueue.length;
+  const remainingStageSpace = Math.max(0, GAMEPLAY_LIMITS.MAX_QUEUE_TOTAL - totalQueued);
+  const maxAllowedThisTurn = Math.min(
+    GAMEPLAY_LIMITS.MAX_CUPS_PER_COMMENT,
+    remainingUserQuota,
+    remainingStageSpace
+  );
 
   const isPureModifierUpdate =
-    isAlreadyQueued && !parsed.recipeId && Boolean(parsed.sugarLevel || parsed.iceLevel);
+    isAlreadyQueued &&
+    !parsed.recipeId &&
+    Boolean(
+      parsed.sugarLevel ||
+        parsed.iceLevel ||
+        parsed.isHot ||
+        parsed.isSeparateIce ||
+        parsed.isExtraBold ||
+        parsed.isExtraCreamy
+    );
 
   // Order cooldown: 1.2s when queue is free to allow continuous ordering, 5s when other people are queued
   const orderCooldownMs = isQueueFreeForUser
@@ -516,8 +847,30 @@ export function applyChatToState(
 
   const isUnlimited = nextState.config.unlimitedInventory;
 
-  // Allow viewer to queue 1 or multiple cups parsed from chat up to MAX_CUPS_PER_COMMENT & quota
-  if (canAddAnotherCup && !isPureModifierUpdate && parsed.isOrderIntent && !isOrderOnCooldown) {
+  if (nextState.config.ordersPaused && !isPureModifierUpdate && parsed.isOrderIntent) {
+    const canShowClosedNotice =
+      lastOrdersPausedNoticeAt === 0 ||
+      now - lastOrdersPausedNoticeAt >= GAMEPLAY_LIMITS.ORDERS_PAUSED_NOTICE_COOLDOWN_MS;
+    if (!canShowClosedNotice) {
+      return { state: nextState, effects: {} };
+    }
+    lastOrdersPausedNoticeAt = now;
+    const msg = getMessages(nextState.config.language);
+    return {
+      state: {
+        ...nextState,
+        bartenderSpeech: {
+          text: msg.ordersPausedSpeech,
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+      },
+      effects: {
+        sfxToPlay: 'chime',
+      },
+    };
+  }
+
+  if (!isPureModifierUpdate && parsed.isOrderIntent) {
     const requestedSpecs =
       parsed.items.length > 0
         ? parsed.items.flatMap((item) =>
@@ -525,6 +878,12 @@ export function applyChatToState(
               recipeId: item.recipeId,
               sugarLevel: item.sugarLevel ?? parsed.sugarLevel ?? 'NORMAL',
               iceLevel: item.iceLevel ?? parsed.iceLevel ?? 'NORMAL',
+              isHot: item.isHot ?? parsed.isHot ?? false,
+              isSeparateIce: item.isSeparateIce ?? parsed.isSeparateIce ?? false,
+              isExtraBold: item.isExtraBold ?? parsed.isExtraBold ?? false,
+              isExtraCreamy: item.isExtraCreamy ?? parsed.isExtraCreamy ?? false,
+              hasChatSizeRequest: item.hasChatSizeRequest ?? parsed.hasChatSizeRequest ?? false,
+              hasChatToppingRequest: item.hasChatToppingRequest ?? parsed.hasChatToppingRequest ?? false,
             }))
           )
         : [
@@ -534,24 +893,49 @@ export function applyChatToState(
                 : pickAvailableRecipeId(nextState.inventory),
               sugarLevel: parsed.sugarLevel ?? 'NORMAL',
               iceLevel: parsed.iceLevel ?? 'NORMAL',
+              isHot: parsed.isHot ?? false,
+              isSeparateIce: parsed.isSeparateIce ?? false,
+              isExtraBold: parsed.isExtraBold ?? false,
+              isExtraCreamy: parsed.isExtraCreamy ?? false,
+              hasChatSizeRequest: parsed.hasChatSizeRequest ?? false,
+              hasChatToppingRequest: parsed.hasChatToppingRequest ?? false,
             },
           ];
 
-    const effectiveLimit =
-      maxPerUser <= 0
-        ? GAMEPLAY_LIMITS.MAX_QUEUE_TOTAL
-        : isQueueFreeForUser
-        ? MAX_FREE_QUEUE_USER_ORDERS
-        : maxPerUser;
-    const remainingUserQuota = Math.max(0, effectiveLimit - userOrderCount);
-    const totalQueued = nextState.vipQueue.length + nextState.normalQueue.length;
-    const remainingStageSpace = Math.max(0, GAMEPLAY_LIMITS.MAX_QUEUE_TOTAL - totalQueued);
-    const maxToEnqueue = Math.min(
-      requestedSpecs.length,
-      GAMEPLAY_LIMITS.MAX_CUPS_PER_COMMENT,
-      remainingUserQuota,
-      remainingStageSpace
-    );
+    const isSingleFlavorSwitchAttempt =
+      isAlreadyQueued && parsed.hasFlavorModifier && requestedSpecs.length === 1;
+    const isOverLimitOrder =
+      requestedSpecs.length > maxAllowedThisTurn && !isSingleFlavorSwitchAttempt;
+
+    if (isOverLimitOrder) {
+      const canNotifyReject =
+        spamRecord.lastRejectAt === 0 ||
+        now - spamRecord.lastRejectAt >= GAMEPLAY_LIMITS.ORDER_SPAM_COOLDOWN_MS;
+      if (!canNotifyReject) {
+        return { state: nextState, effects: {} };
+      }
+      spamRecord.lastRejectAt = now;
+      return {
+        state: {
+          ...nextState,
+          bartenderSpeech: {
+            text: formatOverLimitSpeechBubble(nextState.config.language, maxAllowedThisTurn),
+            expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+          },
+        },
+        effects: {
+          sfxToPlay: 'chime',
+          ttsHint: {
+            kind: 'over_limit',
+            nickname: user.nickname,
+            maxAllowed: maxAllowedThisTurn,
+          },
+        },
+      };
+    }
+
+    if (!isOrderOnCooldown && remainingUserQuota > 0 && maxAllowedThisTurn > 0) {
+      const maxToEnqueue = Math.min(requestedSpecs.length, maxAllowedThisTurn);
 
     let workingInventory = nextState.inventory;
     const createdOrders: DrinkOrder[] = [];
@@ -578,6 +962,12 @@ export function applyChatToState(
         toppings: [],
         sugarLevel: spec.sugarLevel,
         iceLevel: spec.iceLevel,
+        isHot: spec.isHot,
+        isSeparateIce: spec.isSeparateIce,
+        isExtraBold: spec.isExtraBold,
+        isExtraCreamy: spec.isExtraCreamy,
+        hasChatSizeRequest: spec.hasChatSizeRequest,
+        hasChatToppingRequest: spec.hasChatToppingRequest,
         isVip: false,
         isSignature: false,
         isGlowUpgraded: false,
@@ -602,10 +992,38 @@ export function applyChatToState(
 
     if (createdOrders.length > 0) {
       spamRecord.lastOrderAt = now;
+      spamRecord.switchCount = 0;
+      spamRecord.totalOrdersPlaced = (spamRecord.totalOrdersPlaced ?? 0) + createdOrders.length;
+      const totalUserCups = spamRecord.totalOrdersPlaced;
+      const firstOrder = createdOrders[0];
+
+      const speechText = formatOrderSpeechBubble(
+        user.nickname,
+        firstOrder.recipeId,
+        nextState.config.language,
+        totalUserCups,
+        createdOrders.length,
+        firstOrder.sugarLevel,
+        firstOrder.iceLevel,
+        firstOrder.isHot,
+        firstOrder.isSeparateIce,
+        firstOrder.isExtraBold,
+        firstOrder.isExtraCreamy,
+        firstOrder.hasChatSizeRequest,
+        firstOrder.hasChatToppingRequest
+      );
+      const orderSpeech = {
+        text: speechText,
+        expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+      };
+
+      const isCurrentlyDancing = now < nextState.danceUntil;
       nextState = {
         ...nextState,
         inventory: workingInventory,
         normalQueue: [...nextState.normalQueue, ...createdOrders],
+        bartenderSpeech:
+          isCurrentlyDancing && nextState.bartenderSpeech ? nextState.bartenderSpeech : orderSpeech,
       };
       const wasIdleBeforeOrder = nextState.activeDrink === null;
       nextState = promoteNextFromQueue(nextState, now);
@@ -626,7 +1044,6 @@ export function applyChatToState(
           ],
         };
       }
-      const firstOrder = createdOrders[0];
       return {
         state: nextState,
         effects: {
@@ -636,21 +1053,130 @@ export function applyChatToState(
             nickname: firstOrder.user.nickname,
             recipeId: firstOrder.recipeId,
             recipeIds: createdOrders.map((o) => o.recipeId),
+            totalUserCups,
+            batchCupsCount: createdOrders.length,
+            sugarLevel: firstOrder.sugarLevel,
+            iceLevel: firstOrder.iceLevel,
+            isHot: firstOrder.isHot,
+            isSeparateIce: firstOrder.isSeparateIce,
+            isExtraBold: firstOrder.isExtraBold,
+            isExtraCreamy: firstOrder.isExtraCreamy,
+            hasChatSizeRequest: firstOrder.hasChatSizeRequest,
+            hasChatToppingRequest: firstOrder.hasChatToppingRequest,
           },
         },
       };
+      }
     }
   }
 
-  // If user is queued (not brewing yet) and requests a flavor change
-  const isSwitchOnCooldown =
-    spamRecord.lastSwitchAt > 0 &&
-    now - spamRecord.lastSwitchAt < GAMEPLAY_LIMITS.FLAVOR_SWITCH_COOLDOWN_MS;
-  if (isAlreadyQueued && parsed.hasFlavorModifier && !isSwitchOnCooldown) {
-    spamRecord.lastSwitchAt = now;
-    let workingInventory = nextState.inventory;
+  // If user is queued (not brewing yet) and interacts with flavor/recipe keywords
+  if (isAlreadyQueued && parsed.hasFlavorModifier) {
+    let targetOrderId: string | null = null;
+    let targetOrder: DrinkOrder | null = null;
+    for (let i = nextState.vipQueue.length - 1; i >= 0; i -= 1) {
+      if (normalizeUserId(nextState.vipQueue[i].user) === userId) {
+        targetOrderId = nextState.vipQueue[i].orderId;
+        targetOrder = nextState.vipQueue[i];
+        break;
+      }
+    }
+    if (!targetOrderId || !targetOrder) {
+      for (let i = nextState.normalQueue.length - 1; i >= 0; i -= 1) {
+        if (normalizeUserId(nextState.normalQueue[i].user) === userId) {
+          targetOrderId = nextState.normalQueue[i].orderId;
+          targetOrder = nextState.normalQueue[i];
+          break;
+        }
+      }
+    }
 
-    if (!isUnlimited && parsed.recipeId && !isRecipeAvailable(workingInventory, parsed.recipeId)) {
+    if (!targetOrderId || !targetOrder) {
+      return { state: nextState, effects: {} };
+    }
+
+    const resolved = resolveUpdatedOrderPreferences(targetOrder, parsed);
+    const nextRecipeId = resolved.recipeId;
+    const { isRecipeChanged, hasAnyChange } = resolved;
+
+    // CASE 1: The user repeatedly typed the exact same order (e.g. typing "matcha" multiple times).
+    // Do NOT treat this as a flavor switch. Reassure them their drink is in queue without spamming.
+    if (!hasAnyChange) {
+      const WAITING_REMINDER_COOLDOWN_MS = 4000;
+      const canShowReminder =
+        spamRecord.lastReminderAt === 0 ||
+        now - spamRecord.lastReminderAt >= WAITING_REMINDER_COOLDOWN_MS;
+
+      if (!canShowReminder) {
+        return { state: nextState, effects: {} };
+      }
+      spamRecord.lastReminderAt = now;
+      const reminderSpeech = formatOrderWaitingReminderSpeech(
+        user.nickname,
+        targetOrder.recipeId,
+        nextState.config.language
+      );
+      return {
+        state: {
+          ...nextState,
+          bartenderSpeech: {
+            text: reminderSpeech,
+            expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+          },
+        },
+        effects: {
+          sfxToPlay: 'chat_pop',
+        },
+      };
+    }
+
+    // CASE 2: The drink recipe is the same, but the user adjusted preference (sugar, ice, hot, bold, creamy).
+    if (!isRecipeChanged) {
+      const updateOrder = (order: DrinkOrder): DrinkOrder => {
+        if (order.orderId !== targetOrderId) return order;
+        return {
+          ...order,
+          sugarLevel: resolved.sugarLevel,
+          iceLevel: resolved.iceLevel,
+          isHot: resolved.isHot,
+          isSeparateIce: resolved.isSeparateIce,
+          isExtraBold: resolved.isExtraBold,
+          isExtraCreamy: resolved.isExtraCreamy,
+        };
+      };
+      const modifierBubbleText = formatOrderModifierUpdatedSpeech(
+        user.nickname,
+        targetOrder.recipeId,
+        nextState.config.language,
+        resolved.isHot
+      );
+      nextState = {
+        ...nextState,
+        vipQueue: nextState.vipQueue.map(updateOrder),
+        normalQueue: nextState.normalQueue.map(updateOrder),
+        bartenderSpeech: {
+          text: modifierBubbleText,
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+      };
+      return {
+        state: nextState,
+        effects: {
+          sfxToPlay: 'shaker',
+        },
+      };
+    }
+
+    // CASE 3: Legitimate flavor switch to a different recipe (e.g. matcha -> tradao).
+    const isSwitchOnCooldown =
+      spamRecord.lastSwitchAt > 0 &&
+      now - spamRecord.lastSwitchAt < GAMEPLAY_LIMITS.FLAVOR_SWITCH_COOLDOWN_MS;
+    if (isSwitchOnCooldown) {
+      return { state: nextState, effects: {} };
+    }
+
+    let workingInventory = nextState.inventory;
+    if (!isUnlimited && !isRecipeAvailable(workingInventory, nextRecipeId)) {
       const msg = getMessages(nextState.config.language);
       return {
         state: {
@@ -664,26 +1190,13 @@ export function applyChatToState(
       };
     }
 
-    let targetOrderId: string | null = null;
-    for (let i = nextState.vipQueue.length - 1; i >= 0; i -= 1) {
-      if (normalizeUserId(nextState.vipQueue[i].user) === userId) {
-        targetOrderId = nextState.vipQueue[i].orderId;
-        break;
-      }
-    }
-    if (!targetOrderId) {
-      for (let i = nextState.normalQueue.length - 1; i >= 0; i -= 1) {
-        if (normalizeUserId(nextState.normalQueue[i].user) === userId) {
-          targetOrderId = nextState.normalQueue[i].orderId;
-          break;
-        }
-      }
-    }
+    spamRecord.lastSwitchAt = now;
+    spamRecord.switchCount = (spamRecord.switchCount ?? 0) + 1;
+    const currentSwitchCount = spamRecord.switchCount;
 
     const updateOrder = (order: DrinkOrder): DrinkOrder => {
       if (order.orderId !== targetOrderId) return order;
-      const nextRecipeId = parsed.recipeId ?? order.recipeId;
-      if (!isUnlimited && nextRecipeId !== order.recipeId) {
+      if (!isUnlimited) {
         workingInventory = refundDrinkStock(workingInventory, order.recipeId);
         workingInventory = deductDrinkStock(
           workingInventory,
@@ -695,28 +1208,51 @@ export function applyChatToState(
       return {
         ...order,
         recipeId: nextRecipeId,
-        sugarLevel: parsed.sugarLevel ?? order.sugarLevel,
-        iceLevel: parsed.iceLevel ?? order.iceLevel,
+        sugarLevel: resolved.sugarLevel,
+        iceLevel: resolved.iceLevel,
+        isHot: resolved.isHot,
+        isSeparateIce: resolved.isSeparateIce,
+        isExtraBold: resolved.isExtraBold,
+        isExtraCreamy: resolved.isExtraCreamy,
       };
     };
+
+    const msg = getMessages(nextState.config.language);
+    const recipeName = getRecipeLabel(nextRecipeId, nextState.config.language, true);
+
+    let switchBubbleText = `${msg.flavorUpdatedPrefix} ${recipeName}`;
+    if (currentSwitchCount >= 3) {
+      switchBubbleText =
+        nextState.config.language === 'EN'
+          ? `${user.nickname} changed again! 😂`
+          : `${user.nickname} đổi nhiều lần quá nha! 😂`;
+    } else if (currentSwitchCount === 2) {
+      switchBubbleText =
+        nextState.config.language === 'EN'
+          ? `Switched 2nd time, ${user.nickname}! 🍹`
+          : `Đổi món lần 2 nè ${user.nickname}! 🍹`;
+    }
 
     nextState = {
       ...nextState,
       vipQueue: nextState.vipQueue.map(updateOrder),
       normalQueue: nextState.normalQueue.map(updateOrder),
       inventory: workingInventory,
+      bartenderSpeech: {
+        text: switchBubbleText,
+        expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+      },
     };
     return {
       state: nextState,
       effects: {
         sfxToPlay: 'shaker',
-        ttsHint: parsed.recipeId
-          ? {
-              kind: 'switch',
-              nickname: user.nickname,
-              recipeId: parsed.recipeId,
-            }
-          : undefined,
+        ttsHint: {
+          kind: 'switch',
+          nickname: user.nickname,
+          recipeId: nextRecipeId,
+          switchCount: currentSwitchCount,
+        },
       },
     };
   }
@@ -733,11 +1269,76 @@ export function applyLikesToState(
     return { state, effects: {} };
   }
 
-  // Likes no longer boost brew speed or alter active drink progress; keep telemetry timestamp updated
+  const isTurboActive = now < (state.turboUntil ?? 0);
+  const currentProgress = state.heartGoalProgress ?? 0;
+  const nextProgress = isTurboActive ? 0 : currentProgress + likeCount;
+  const isDancing = now < state.danceUntil;
+
+  // Hit 100-heart milestone -> unlock Turbo Brew Mode!
+  if (!isTurboActive && nextProgress >= GAMEPLAY_LIMITS.HEART_GOAL_TARGET) {
+    let nextMood: BartenderMood = state.activeDrink ? 'BREWING' : 'CHEERING';
+    if (isDancing) {
+      nextMood = 'TIKTOK_DANCE';
+    }
+    return {
+      state: {
+        ...state,
+        heartGoalProgress: 0,
+        turboUntil: now + GAMEPLAY_LIMITS.TURBO_BREW_DURATION_MS,
+        tiredUntil: 0,
+        bartenderMood: nextMood,
+        bartenderSpeech: {
+          text: formatTurboActivatedSpeechBubble(state.config.language),
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+        speedBoostUntil: now + GAMEPLAY_LIMITS.TURBO_BREW_DURATION_MS,
+        lastEventAt: now,
+      },
+      effects: {
+        burstKind: 'like',
+        sfxToPlay: 'signature',
+        ttsHint: {
+          kind: 'turbo',
+          nickname: '',
+        },
+      },
+    };
+  }
+
+  const isTired = now < (state.tiredUntil ?? 0);
+  if (isTired) {
+    let nextMood: BartenderMood = state.activeDrink ? 'BREWING' : 'HAPPY';
+    if (isDancing) {
+      nextMood = 'TIKTOK_DANCE';
+    }
+    return {
+      state: {
+        ...state,
+        heartGoalProgress: nextProgress,
+        tiredUntil: 0,
+        bartenderMood: nextMood,
+        bartenderSpeech: {
+          text: formatHeartRechargeSpeechBubble(state.config.language),
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+        speedBoostUntil: state.speedBoostUntil,
+        lastEventAt: now,
+      },
+      effects: {
+        burstKind: 'like',
+        sfxToPlay: 'chime',
+        ttsHint: {
+          kind: 'like',
+          nickname: '',
+        },
+      },
+    };
+  }
+
   return {
     state: {
       ...state,
-      speedBoostUntil: 0,
+      heartGoalProgress: nextProgress,
       lastEventAt: now,
     },
     effects: {},
@@ -761,8 +1362,8 @@ function upgradeActiveDrinkOnGift(
     return {
       ...drink,
       isVip: true,
-      isGlowUpgraded: tier === 'MEDIUM' || tier === 'LARGE' ? true : drink.isGlowUpgraded,
-      isSignature: tier === 'LARGE' ? true : drink.isSignature,
+      isGlowUpgraded: tier === 'MEDIUM' || tier === 'LARGE' || tier === 'SUPER' ? true : drink.isGlowUpgraded,
+      isSignature: tier === 'LARGE' || tier === 'SUPER' ? true : drink.isSignature,
       lastUpdatedAt: now,
     };
   }
@@ -775,10 +1376,10 @@ function upgradeActiveDrinkOnGift(
     toppings: upgradedToppings,
     isVip: isDonorActive ? true : drink.isVip,
     isGlowUpgraded:
-      isDonorActive && (tier === 'MEDIUM' || tier === 'LARGE')
+      isDonorActive && (tier === 'MEDIUM' || tier === 'LARGE' || tier === 'SUPER')
         ? true
         : drink.isGlowUpgraded,
-    isSignature: isDonorActive && tier === 'LARGE' ? true : drink.isSignature,
+    isSignature: isDonorActive && (tier === 'LARGE' || tier === 'SUPER') ? true : drink.isSignature,
     lastUpdatedAt: now,
   };
 }
@@ -795,7 +1396,11 @@ function insertVipOrdersByTier(
   tier: GiftTier
 ): DrinkOrder[] {
   const next = [...vipQueue];
-  const incomingRank = TIER_RANK[tier];
+  const existingMaxRank = incoming.reduce(
+    (max, item) => Math.max(max, resolveOrderTierRank(item)),
+    0
+  );
+  const incomingRank = Math.max(TIER_RANK[tier], existingMaxRank);
   const insertIdx = next.findIndex((item) => resolveOrderTierRank(item) < incomingRank);
   if (insertIdx === -1) {
     next.push(...incoming);
@@ -824,46 +1429,124 @@ export function applyGiftToState(
     GAMEPLAY_LIMITS.GIFT_RESUPPLY_ML
   );
 
-  // Step 3: VIP Queue placement — donate upgrades ONLY existing waiting orders (or active counter cup); never creates phantom orders
+  // Step 3: VIP Queue placement — donate upgrades existing waiting orders (or creates a Signature VIP order if donor has none)
   const donorVipOrders = state.vipQueue.filter((o) => normalizeUserId(o.user) === userId);
   const donorNormalOrders = state.normalQueue.filter((o) => normalizeUserId(o.user) === userId);
   let nextVipQueue = state.vipQueue.filter((o) => normalizeUserId(o.user) !== userId);
   const nextNormalQueue = state.normalQueue.filter((o) => normalizeUserId(o.user) !== userId);
 
   const donorExistingOrders = [...donorVipOrders, ...donorNormalOrders];
+  const isDonorActiveAtCounter = state.activeDrink && normalizeUserId(state.activeDrink.user) === userId;
+
   if (donorExistingOrders.length > 0) {
     const upgradedOrders: DrinkOrder[] = donorExistingOrders.map((baseOrder) => ({
       ...baseOrder,
       user: normalizedUser,
       isVip: true,
-      isGlowUpgraded: baseOrder.isGlowUpgraded || tier === 'MEDIUM' || tier === 'LARGE',
-      isSignature: baseOrder.isSignature || tier === 'LARGE',
+      isGlowUpgraded: baseOrder.isGlowUpgraded || tier === 'MEDIUM' || tier === 'LARGE' || tier === 'SUPER',
+      isSignature: baseOrder.isSignature || tier === 'LARGE' || tier === 'SUPER',
       toppings: resolveOrderToppingsForTier(baseOrder.toppings, tier, baseOrder.recipeId),
     }));
 
     nextVipQueue = insertVipOrdersByTier(nextVipQueue, upgradedOrders, tier);
+  } else if (!isDonorActiveAtCounter) {
+    // Auto-create a Signature VIP order if donor hasn't ordered yet
+    const autoRecipeId = pickAvailableRecipeId(nextInventory) ?? pickRandomRecipeId();
+    const autoOrder: DrinkOrder = {
+      orderId: createOrderId('vip_gift'),
+      user: normalizedUser,
+      recipeId: autoRecipeId,
+      toppings: resolveOrderToppingsForTier([], tier, autoRecipeId),
+      sugarLevel: 'NORMAL',
+      iceLevel: 'NORMAL',
+      isVip: true,
+      isSignature: true,
+      isGlowUpgraded: true,
+      createdAt: now,
+      lastActiveAt: now,
+    };
+    nextVipQueue = insertVipOrdersByTier(nextVipQueue, [autoOrder], tier);
   }
 
-  // Step 4: Trigger TikTok Dance IMMEDIATELY on gift arrival; cap continuous pause by danceStartedAt so rush orders never starve
-  const danceDurationMs = getDanceDurationMs(tier);
-  const wasAlreadyDancing = now < state.danceUntil && state.danceStartedAt > 0;
-  const sessionAnchor = wasAlreadyDancing ? state.danceStartedAt : now;
-  const maxAllowedUntil = sessionAnchor + GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS;
-  const nextDanceUntil = wasAlreadyDancing
-    ? Math.min(maxAllowedUntil, state.danceUntil + GAMEPLAY_LIMITS.DANCE_BURST_EXTEND_MS)
-    : Math.min(maxAllowedUntil, now + danceDurationMs);
-  const nextTier: GiftTier =
-    wasAlreadyDancing && TIER_RANK[state.danceTier] > TIER_RANK[tier]
-      ? state.danceTier
-      : tier;
-  const nextStyle = resolveDanceStyleForTier(nextTier);
-  const nextDanceStartedAt = wasAlreadyDancing ? state.danceStartedAt : now;
+  // Step 3.5: Update VIP Leaderboard and detect #1 Throne Capture ("Soán Ngôi")
+  const prevTop1UserId = state.vipLeaderboard?.[0]?.userId;
+  const nextLeaderboard = updateVipLeaderboard(
+    state.vipLeaderboard,
+    userId,
+    normalizedUser.nickname,
+    normalizedUser.avatarUrl,
+    coins
+  );
+  const newTop1UserId = nextLeaderboard[0]?.userId;
+  const isTop1ThroneChanged = Boolean(
+    newTop1UserId &&
+    newTop1UserId === userId &&
+    prevTop1UserId &&
+    prevTop1UserId !== userId
+  );
 
+  // Step 4: Queue or trigger TikTok Dance — if already dancing, queue as pending so current song & thank-you finish completely first
+  const danceDurationMs = getDanceDurationMs(tier);
+  const nextStyle = resolveDanceStyleForTier(tier);
   const thanksText = formatShortThanks(
     normalizedUser.nickname,
     state.config.language,
     GAMEPLAY_LIMITS.SPEECH_MAX_CHARS
   );
+  const burstKind = tier === 'LARGE' || tier === 'SUPER' ? 'signature' : 'topping';
+  const wasAlreadyDancing = now < state.danceUntil && state.danceStartedAt > 0;
+
+  if (wasAlreadyDancing) {
+    const pendingItem: PendingDanceItem = {
+      id: createOrderId('dance'),
+      nickname: normalizedUser.nickname,
+      tier,
+      style: nextStyle,
+      durationMs: danceDurationMs,
+      thanksText,
+      isManual: false,
+      createdAt: now,
+    };
+    const nextPendingDances = [...(state.pendingDances ?? []), pendingItem];
+
+    let nextState: DrinkBarLiveState = {
+      ...state,
+      activeDrink: nextActive,
+      secondaryDrink: null,
+      activeSlots: [nextActive, null],
+      vipQueue: nextVipQueue,
+      normalQueue: nextNormalQueue,
+      inventory: nextInventory,
+      sessionVipCount: (state.sessionVipCount ?? 0) + 1,
+      pendingDances: nextPendingDances,
+      vipLeaderboard: nextLeaderboard,
+      lastEventAt: now,
+    };
+
+    nextState = promoteNextFromQueue(nextState, now);
+
+    return {
+      state: nextState,
+      effects: {
+        burstKind,
+        prewarmDonate: {
+          nickname: normalizedUser.nickname,
+          danceStyle: nextStyle,
+          isManual: false,
+        },
+        ...(isTop1ThroneChanged
+          ? {
+              ttsHint: {
+                kind: 'leaderboard_top1_changed',
+                nickname: normalizedUser.nickname,
+              },
+            }
+          : {}),
+      },
+    };
+  }
+
+  const nextDanceUntil = now + danceDurationMs;
 
   let nextState: DrinkBarLiveState = {
     ...state,
@@ -873,6 +1556,7 @@ export function applyGiftToState(
     vipQueue: nextVipQueue,
     normalQueue: nextNormalQueue,
     inventory: nextInventory,
+    sessionVipCount: (state.sessionVipCount ?? 0) + 1,
     bartenderMood: 'TIKTOK_DANCE',
     bartenderSpeech: {
       text: thanksText,
@@ -880,27 +1564,78 @@ export function applyGiftToState(
     },
     waveUntil: nextDanceUntil,
     danceUntil: nextDanceUntil,
-    danceStartedAt: nextDanceStartedAt,
-    danceTier: nextTier,
+    danceStartedAt: now,
+    danceTier: tier,
     danceStyle: nextStyle,
+    vipLeaderboard: nextLeaderboard,
     lastEventAt: now,
   };
 
   nextState = promoteNextFromQueue(nextState, now);
-
-  const burstKind = nextTier === 'LARGE' ? 'signature' : 'topping';
 
   return {
     state: nextState,
     effects: {
       sfxToPlay: 'dance_jingle',
       burstKind,
+      ttsHint: isTop1ThroneChanged
+        ? {
+            kind: 'leaderboard_top1_changed',
+            nickname: normalizedUser.nickname,
+          }
+        : {
+            kind: 'donate',
+            nickname: normalizedUser.nickname,
+            danceStyle: nextStyle,
+            tier,
+            isManual: false,
+          },
+    },
+  };
+}
+
+export function triggerManualTurboBoost(
+  state: DrinkBarLiveState,
+  now: number
+): QueueTransitionResult {
+  return applyLikesToState(
+    {
+      ...state,
+      heartGoalProgress: 0,
+      turboUntil: 0,
+    },
+    GAMEPLAY_LIMITS.HEART_GOAL_TARGET,
+    now
+  );
+}
+
+export function triggerManualRushFatigue(
+  state: DrinkBarLiveState,
+  now: number
+): QueueTransitionResult {
+  const tiredUntil = now + GAMEPLAY_LIMITS.RUSH_FATIGUE_DURATION_MS;
+  const rushAction = pickNextRushBanterKind();
+  openRecruitmentWindow(now);
+  return {
+    state: {
+      ...state,
+      tiredUntil,
+      rushAction,
+      waveUntil: 0,
+      danceUntil: 0,
+      pendingDances: [],
+      bartenderMood: 'TIRED',
+      bartenderSpeech: {
+        text: formatFatigueSpeechBubble(state.config.language, rushAction),
+        expiresAt: tiredUntil,
+      },
+      lastEventAt: now,
+    },
+    effects: {
       ttsHint: {
-        kind: 'donate',
-        nickname: normalizedUser.nickname,
-        danceStyle: nextStyle,
-        tier: nextTier,
-        isManual: false,
+        kind: 'fatigue',
+        nickname: '',
+        rushAction,
       },
     },
   };
@@ -915,15 +1650,43 @@ export function triggerManualTikTokDance(
   const effectiveTier = requestedStyle ? resolveTierForDanceStyle(requestedStyle) : tier;
   const effectiveStyle = requestedStyle ?? resolveDanceStyleForTier(effectiveTier);
   const danceDurationMs = getDanceDurationMs(effectiveTier);
-  const nextDanceUntil = Math.min(
-    now + GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS,
-    now + danceDurationMs
-  );
   const thanksText = formatShortThanks(
     'TikTok Dance',
     state.config.language,
     GAMEPLAY_LIMITS.SPEECH_MAX_CHARS
   );
+  const burstKind = effectiveTier === 'LARGE' || effectiveTier === 'SUPER' ? 'signature' : 'topping';
+  const wasAlreadyDancing = now < state.danceUntil && state.danceStartedAt > 0;
+
+  if (wasAlreadyDancing) {
+    const pendingItem: PendingDanceItem = {
+      id: createOrderId('dance'),
+      nickname: '',
+      tier: effectiveTier,
+      style: effectiveStyle,
+      durationMs: danceDurationMs,
+      thanksText,
+      isManual: true,
+      createdAt: now,
+    };
+    return {
+      state: {
+        ...state,
+        pendingDances: [...(state.pendingDances ?? []), pendingItem],
+        lastEventAt: now,
+      },
+      effects: {
+        burstKind,
+        prewarmDonate: {
+          nickname: '',
+          danceStyle: effectiveStyle,
+          isManual: true,
+        },
+      },
+    };
+  }
+
+  const nextDanceUntil = now + danceDurationMs;
 
   return {
     state: {
@@ -942,7 +1705,7 @@ export function triggerManualTikTokDance(
     },
     effects: {
       sfxToPlay: 'dance_jingle',
-      burstKind: effectiveTier === 'LARGE' ? 'signature' : 'topping',
+      burstKind,
       ttsHint: {
         kind: 'donate',
         nickname: '',
@@ -984,15 +1747,8 @@ export function activatePendingDanceOnState(
 }
 
 function isBobaExcludedRecipe(recipeId?: RecipeId): boolean {
-  return (
-    recipeId === 'matcha' ||
-    recipeId === 'blue_citrus' ||
-    recipeId === 'peach_tea' ||
-    recipeId === 'lime_tea' ||
-    recipeId === 'cacao' ||
-    recipeId === 'coffee_milk' ||
-    recipeId === 'berry_soda'
-  );
+  if (!recipeId) return true;
+  return !RECIPE_MAP[recipeId]?.hasBoba;
 }
 
 function resolveActiveDrinkToppings(
@@ -1004,7 +1760,7 @@ function resolveActiveDrinkToppings(
   let resolved: ToppingId[];
   if (!isDonorActive) {
     resolved = [...current];
-  } else if (tier === 'LARGE') {
+  } else if (tier === 'SUPER' || tier === 'LARGE') {
     resolved = mergeUniqueToppings(current, SIGNATURE_TOPPINGS);
   } else if (tier === 'MEDIUM') {
     resolved = mergeUniqueToppings(current, GLOW_LAYER_TOPPINGS);
@@ -1020,7 +1776,7 @@ function resolveOrderToppingsForTier(
   recipeId?: RecipeId
 ): ToppingId[] {
   let resolved: ToppingId[];
-  if (tier === 'LARGE') {
+  if (tier === 'SUPER' || tier === 'LARGE') {
     resolved = mergeUniqueToppings(existing, SIGNATURE_TOPPINGS);
   } else if (tier === 'MEDIUM') {
     resolved = mergeUniqueToppings(existing, GLOW_LAYER_TOPPINGS);
@@ -1042,11 +1798,12 @@ function completeDrinkInSlot(
   }
 
   const waitingCount = state.vipQueue.length + state.normalQueue.length;
+  const isTurboActive = now < (state.turboUntil ?? 0);
   const completed: ActiveDrink = {
     ...target,
     progress: 100,
     phase: 'SHOWCASE',
-    showcaseRemainingMs: computeCrowdShowcaseMs(waitingCount),
+    showcaseRemainingMs: computeCrowdShowcaseMs(waitingCount, isTurboActive),
     lastUpdatedAt: now,
   };
 
@@ -1058,6 +1815,17 @@ function completeDrinkInSlot(
 
   const isDancing = now < state.danceUntil;
   const finishMood = completed.isSignature ? 'CHEERING' : 'HAPPY';
+
+  const userKey = normalizeUserId(completed.user);
+  const remainingForUser =
+    state.vipQueue.filter((o) => normalizeUserId(o.user) === userKey && o.orderId !== completed.orderId).length +
+    state.normalQueue.filter((o) => normalizeUserId(o.user) === userKey && o.orderId !== completed.orderId).length;
+  const isFinalBatchCup = remainingForUser === 0;
+  const userSpam = userChatSpamMap.get(userKey);
+  const batchCupsCount = Math.max(1, userSpam?.totalOrdersPlaced ?? 1);
+  if (isFinalBatchCup && userSpam) {
+    userSpam.totalOrdersPlaced = 0;
+  }
 
   const nextState: DrinkBarLiveState = {
     ...state,
@@ -1078,8 +1846,11 @@ function completeDrinkInSlot(
       burstKind: completed.isSignature ? 'signature' : 'complete',
       ttsHint: {
         kind: 'ready',
+        orderId: completed.orderId,
         nickname: completed.user.nickname,
         recipeId: completed.recipeId,
+        isFinalBatchCup,
+        batchCupsCount,
       },
     },
   };
@@ -1104,7 +1875,11 @@ export function addToppingToActiveDrink(
   let didAdd = false;
 
   if (nextActive && nextActive.phase === 'BREWING') {
-    const nextTopping = preferredTopping ?? pickNextMissingTopping(nextActive.toppings);
+    const nextTopping =
+      preferredTopping ?? pickNextMissingTopping(nextActive.toppings, undefined, nextActive.recipeId);
+    if (isBobaExcludedRecipe(nextActive.recipeId) && nextTopping === 'boba_pearls') {
+      return { state, effects: {} };
+    }
     nextActive = {
       ...nextActive,
       toppings: mergeUniqueToppings(nextActive.toppings, [nextTopping]),
@@ -1264,15 +2039,19 @@ function tickSingleStation(
 export function advanceDrinkBarTick(
   state: DrinkBarLiveState,
   dtSec: number,
-  now: number
+  now: number,
+  isDonateTtsSpeaking = false
 ): QueueTransitionResult {
   let nextSpeech = state.bartenderSpeech;
   if (nextSpeech && now >= nextSpeech.expiresAt) {
     nextSpeech = null;
   }
 
-  const nextBubbles = state.guestBubbles.filter((b) => b.expiresAt > now);
-  const hasBubbleChange = nextBubbles.length !== state.guestBubbles.length;
+  const hasExpiredBubble =
+    state.guestBubbles.length > 0 && state.guestBubbles.some((b) => b.expiresAt <= now);
+  const nextBubbles = hasExpiredBubble
+    ? state.guestBubbles.filter((b) => b.expiresAt > now)
+    : state.guestBubbles;
 
   const nextInventory = tickInventoryAutoRestock(
     state.inventory,
@@ -1280,33 +2059,110 @@ export function advanceDrinkBarTick(
     now
   );
 
-  let workingState: DrinkBarLiveState = {
-    ...state,
-    bartenderSpeech: nextSpeech,
-    guestBubbles: hasBubbleChange ? nextBubbles : state.guestBubbles,
-    inventory: nextInventory,
-  };
+  let workingState: DrinkBarLiveState =
+    nextSpeech === state.bartenderSpeech &&
+    nextBubbles === state.guestBubbles &&
+    nextInventory === state.inventory
+      ? state
+      : {
+          ...state,
+          bartenderSpeech: nextSpeech,
+          guestBubbles: nextBubbles,
+          inventory: nextInventory,
+        };
 
   workingState = pruneInactiveQueueOrders(workingState, now);
   workingState = promoteNextFromQueue(workingState, now);
+
+  // PAUSE brewing progress cleanly while barista is performing TikTok Dance
+  if (now < workingState.danceUntil) {
+    return {
+      state:
+        workingState.bartenderMood === 'TIKTOK_DANCE'
+          ? workingState
+          : {
+              ...workingState,
+              bartenderMood: 'TIKTOK_DANCE',
+            },
+      effects: {},
+    };
+  }
+
+  // Current dance song finished: if pending donate dances are queued, wait for any active
+  // donate thank-you speech to finish completely, then transition into the next pending dance!
+  const pendingList = workingState.pendingDances ?? [];
+  if (pendingList.length > 0) {
+    if (isDonateTtsSpeaking) {
+      const holdUntil = now + 120;
+      return {
+        state: {
+          ...workingState,
+          bartenderMood: 'TIKTOK_DANCE',
+          danceUntil: holdUntil,
+          waveUntil: Math.max(workingState.waveUntil, holdUntil),
+          bartenderSpeech: state.bartenderSpeech
+            ? {
+                ...state.bartenderSpeech,
+                expiresAt: Math.max(state.bartenderSpeech.expiresAt, holdUntil),
+              }
+            : null,
+        },
+        effects: {},
+      };
+    }
+
+    const [nextDance, ...remainingDances] = pendingList;
+    const nextDanceUntil = now + nextDance.durationMs;
+    const nextState: DrinkBarLiveState = {
+      ...workingState,
+      pendingDances: remainingDances,
+      bartenderMood: 'TIKTOK_DANCE',
+      bartenderSpeech: {
+        text: nextDance.thanksText,
+        expiresAt: nextDanceUntil,
+      },
+      waveUntil: nextDanceUntil,
+      danceUntil: nextDanceUntil,
+      danceStartedAt: now,
+      danceTier: nextDance.tier,
+      danceStyle: nextDance.style,
+      lastEventAt: now,
+    };
+
+    return {
+      state: nextState,
+      effects: {
+        sfxToPlay: 'dance_jingle',
+        burstKind:
+          nextDance.tier === 'LARGE' || nextDance.tier === 'SUPER' ? 'signature' : 'topping',
+        ttsHint: {
+          kind: 'donate',
+          nickname: nextDance.nickname,
+          danceStyle: nextDance.style,
+          tier: nextDance.tier,
+          isManual: Boolean(nextDance.isManual),
+        },
+      },
+    };
+  }
 
   if (!workingState.activeDrink) {
     return { state: workingState, effects: {} };
   }
 
-  // PAUSE brewing progress cleanly while barista is performing TikTok Dance
-  if (now < workingState.danceUntil) {
-    return {
-      state: {
-        ...workingState,
-        bartenderMood: 'TIKTOK_DANCE',
-      },
-      effects: {},
-    };
+  const waitingCount = workingState.vipQueue.length + workingState.normalQueue.length;
+  const isRushActive = waitingCount >= GAMEPLAY_LIMITS.RUSH_QUEUE_THRESHOLD;
+  if (!isRushActive) {
+    rushStartedAt = 0;
+  } else if (rushStartedAt === 0) {
+    rushStartedAt = now;
   }
 
-  const waitingCount = workingState.vipQueue.length + workingState.normalQueue.length;
+  const isTurboActive = now < (workingState.turboUntil ?? 0);
   const crowdSpeedMultiplier = computeCrowdSpeedMultiplier(waitingCount);
+  const effectiveSpeedMultiplier = isTurboActive
+    ? crowdSpeedMultiplier * GAMEPLAY_LIMITS.TURBO_BREW_MULTIPLIER
+    : crowdSpeedMultiplier;
   const durationSec = Math.max(
     GAMEPLAY_LIMITS.MIN_BREW_DURATION_SEC,
     workingState.config.brewDurationSec
@@ -1315,7 +2171,7 @@ export function advanceDrinkBarTick(
   const s1 = tickSingleStation(
     workingState.activeDrink,
     dtSec,
-    crowdSpeedMultiplier,
+    effectiveSpeedMultiplier,
     durationSec,
     now
   );
@@ -1342,22 +2198,55 @@ export function advanceDrinkBarTick(
       effects = {
         ...effects,
         sfxToPlay: effects.sfxToPlay ?? 'pour',
-        ttsHint: effects.ttsHint ?? {
-          kind: 'start_brew',
-          nickname: workingState.activeDrink.user.nickname,
-          recipeId: workingState.activeDrink.recipeId,
-        },
       };
     }
   }
 
   const isDancing = now < workingState.danceUntil;
   const isWaving = now < workingState.waveUntil;
+  const isCurrentlyTired = now < (workingState.tiredUntil ?? 0);
+
+  // Trigger occasional rush fatigue when queue stays busy for too long
+  if (
+    isRushActive &&
+    !workingState.config.ordersPaused &&
+    !isDancing &&
+    !isWaving &&
+    !isCurrentlyTired &&
+    !effects.ttsHint &&
+    rushStartedAt > 0 &&
+    now - rushStartedAt >= GAMEPLAY_LIMITS.RUSH_FATIGUE_TRIGGER_MS &&
+    now - lastFatigueAt >= GAMEPLAY_LIMITS.RUSH_FATIGUE_COOLDOWN_MS
+  ) {
+    const rushAction = pickNextRushBanterKind();
+    openRecruitmentWindow(now);
+    workingState = {
+      ...workingState,
+      tiredUntil: now + GAMEPLAY_LIMITS.RUSH_FATIGUE_DURATION_MS,
+      rushAction,
+      bartenderSpeech: {
+        text: formatFatigueSpeechBubble(workingState.config.language, rushAction),
+        expiresAt: now + GAMEPLAY_LIMITS.RUSH_FATIGUE_DURATION_MS,
+      },
+    };
+    effects = {
+      ...effects,
+      ttsHint: {
+        kind: 'fatigue',
+        nickname: '',
+        rushAction,
+      },
+    };
+  }
+
+  const isTired = now < (workingState.tiredUntil ?? 0);
   const hasAnyActive = workingState.activeDrink !== null;
 
   let nextMood = workingState.bartenderMood;
   if (isDancing) {
     nextMood = 'TIKTOK_DANCE';
+  } else if (isTired && !isWaving) {
+    nextMood = 'TIRED';
   } else if (!isWaving) {
     nextMood = hasAnyActive ? 'BREWING' : 'IDLE';
   }

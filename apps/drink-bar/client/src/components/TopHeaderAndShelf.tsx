@@ -1,24 +1,45 @@
-import React from 'react';
-import { Coffee, Crown, Sparkles, Users, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Coffee, Crown, Heart, PauseCircle, Sparkles, Users, Zap } from 'lucide-react';
+import { GAMEPLAY_LIMITS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
-import { drinkBarAudio } from '../services/audioManager';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 
 export const TopHeaderAndShelf: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
-  const ttsEnabled = useDrinkBarStore((s) => s.config.ttsEnabled);
-  const setTtsEnabled = useDrinkBarStore((s) => s.setTtsEnabled);
   const todayDoneCount = useDrinkBarStore((s) => s.todayDoneCount);
   const vipCount = useDrinkBarStore((s) => s.vipQueue.length);
+  const sessionVipCount = useDrinkBarStore((s) => s.sessionVipCount ?? 0);
   const normalCount = useDrinkBarStore((s) => s.normalQueue.length);
+  const heartGoalProgress = useDrinkBarStore((s) => s.heartGoalProgress ?? 0);
+  const turboUntil = useDrinkBarStore((s) => s.turboUntil ?? 0);
+  const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const current = Date.now();
+    setNowMs(current);
+    if (turboUntil <= current) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const tickNow = Date.now();
+      setNowMs(tickNow);
+      if (tickNow >= turboUntil) {
+        window.clearInterval(timer);
+      }
+    }, 400);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [turboUntil]);
 
   const msg = getMessages(language);
   const totalQueue = vipCount + normalCount;
-
-  const handleToggleTts = () => {
-    void drinkBarAudio.unlock(false);
-    setTtsEnabled(!ttsEnabled);
-  };
+  const turboRemainingMs = Math.max(0, turboUntil - nowMs);
+  const isTurboActive = turboRemainingMs > 0;
+  const turboSecondsLeft = Math.ceil(turboRemainingMs / 1000);
+  const heartTarget = GAMEPLAY_LIMITS.HEART_GOAL_TARGET;
+  const clampedHearts = Math.min(heartTarget, Math.max(0, heartGoalProgress));
 
   return (
     <header className="absolute top-0 left-0 right-0 h-[42px] px-3 bg-[#FFF9FA]/95 border-b-[1.5px] border-[#3B2820]/20 pointer-events-none z-20 flex items-center justify-between gap-2">
@@ -34,9 +55,28 @@ export const TopHeaderAndShelf: React.FC = () => {
           <Sparkles className="w-3 h-3 text-[#9E3A5A]" strokeWidth={2.6} />
           {msg.doneBadge}: {todayDoneCount}
         </span>
+
+        {ordersPaused && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#FAD7DC] border-[1.5px] border-[#3B2820] px-2 py-[3px] text-[10.5px] font-black leading-none text-[#8E2536] shrink-0">
+            <PauseCircle className="w-3 h-3 text-[#8E2536]" strokeWidth={2.5} />
+            {msg.ordersPausedBadge}
+          </span>
+        )}
+
+        {isTurboActive ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#FFE799] border-[1.5px] border-[#3B2820]/50 px-2 py-[3px] text-[10.5px] font-black leading-none text-[#8A4B00] animate-pulse shrink-0">
+            <Zap className="w-3 h-3 text-[#D97706] fill-[#F59E0B]" strokeWidth={2.5} />
+            TURBO x{GAMEPLAY_LIMITS.TURBO_BREW_MULTIPLIER} · {turboSecondsLeft}s
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF0F5] border-[1.5px] border-[#3B2820]/30 px-2 py-[3px] text-[10.5px] font-black leading-none text-[#B02A58] shrink-0">
+            <Heart className="w-3 h-3 text-[#F43F5E] fill-[#F43F5E]" strokeWidth={2.5} />
+            {clampedHearts}/{heartTarget}
+          </span>
+        )}
       </div>
 
-      {/* Right Combined Queue, VIP Status & Compact AI Voice Toggle */}
+      {/* Right Combined Queue & VIP Status */}
       <div className="flex items-center gap-1.5 shrink-0">
         <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFDF9] border-[1.5px] border-[#3B2820]/30 px-2.5 py-[3px] shrink-0">
           <Users className="w-3.5 h-3.5 text-[#3B2820] shrink-0" strokeWidth={2.4} />
@@ -45,28 +85,9 @@ export const TopHeaderAndShelf: React.FC = () => {
           </span>
           <span className="inline-flex items-center gap-0.5 px-1.5 py-[2px] rounded-full bg-[#FFF1C2] border-[1.5px] border-[#3B2820]/50 text-[10.5px] font-black leading-none text-[#8A5200]">
             <Crown className="w-2.5 h-2.5 text-[#C47C0E]" strokeWidth={2.8} />
-            {msg.vipBadge} {vipCount}
+            {msg.vipBadge} {Math.max(sessionVipCount, vipCount)}
           </span>
         </div>
-
-        <button
-          type="button"
-          onClick={handleToggleTts}
-          title={msg.voiceToggleTitle}
-          aria-pressed={ttsEnabled}
-          aria-label={msg.voiceToggleTitle}
-          className={`pointer-events-auto inline-flex items-center justify-center w-6 h-6 rounded-full border-[1.5px] border-[#3B2820] cursor-pointer transition-colors shadow-[0_1.5px_0_#3B2820] ${
-            ttsEnabled
-              ? 'bg-[#CBEAD2] hover:bg-[#B6E0BF] text-[#245B3A]'
-              : 'bg-[#EFE0CC] hover:bg-[#E5D0B6] text-[#7A5F52]'
-          }`}
-        >
-          {ttsEnabled ? (
-            <Volume2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2.6} />
-          ) : (
-            <VolumeX className="w-3.5 h-3.5 shrink-0" strokeWidth={2.6} />
-          )}
-        </button>
       </div>
     </header>
   );

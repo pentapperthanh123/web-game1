@@ -1,6 +1,6 @@
 import { DRINK_BAR_PALETTE } from '@shared/config';
-import { RECIPE_BREW_PHASES } from '@shared/recipes';
-import type { BrewToolType, RecipeId } from '@shared/types';
+import { RECIPE_BREW_PHASES, RECIPE_MAP } from '@shared/recipes';
+import type { BrewToolType, FruitGarnishType, RecipeId } from '@shared/types';
 import { roundedRectPath } from './drawBarScene';
 
 export const CUP1_CX = 360;
@@ -55,13 +55,15 @@ export function computeLiquidFillSnapshot(
   progress: number
 ): LiquidFillSnapshot {
   const usableHeight = CUP_HEIGHT - 6; // Fills up to ~90% of interior by end of P4
+  const recipe = RECIPE_MAP[recipeId];
+  const pipeline = recipe.recipeType;
   const phases = RECIPE_BREW_PHASES[recipeId];
   const pourPhase = phases.find((p) => p.action === 'pour_mix');
   const pourStart = pourPhase?.minProgress ?? 56;
   const pourSpan = Math.max(10, (pourPhase?.maxProgress ?? 84) - pourStart);
   const pourRatio = clamp01((progress - pourStart) / pourSpan);
 
-  if (recipeId === 'matcha') {
+  if (pipeline === 'matcha') {
     if (progress < pourStart) {
       return {
         surfaceY: CUP_BOTTOM_Y - 6,
@@ -95,7 +97,7 @@ export function computeLiquidFillSnapshot(
     };
   }
 
-  if (recipeId === 'berry_soda') {
+  if (pipeline === 'soda') {
     if (progress < pourStart) {
       return {
         surfaceY: CUP_BOTTOM_Y - 6,
@@ -104,13 +106,15 @@ export function computeLiquidFillSnapshot(
         layer2TopY: null,
       };
     }
-    // Soda 2-color pour: Color 1 Berry Syrup (0..0.32) -> Swap vessel (0.32..0.44) -> Color 2 Cyan Soda (0.44..1.0)
-    const syrupRatio = clamp01(pourRatio / SODA_SYRUP_SPLIT_RATIO);
+    // Soda 2-color pour completes at 78% so barista places fruit rim garnish cleanly during 78..84%
+    const sodaEnd = 78;
+    const sodaPourRatio = clamp01((progress - pourStart) / Math.max(8, sodaEnd - pourStart));
+    const syrupRatio = clamp01(sodaPourRatio / SODA_SYRUP_SPLIT_RATIO);
     const syrupH = syrupRatio * usableHeight * 0.28;
     const syrupTopY = CUP_BOTTOM_Y - syrupH;
 
-    if (pourRatio > SODA_SWAP_END_RATIO) {
-      const sodaRatio = clamp01((pourRatio - SODA_SWAP_END_RATIO) / (1 - SODA_SWAP_END_RATIO));
+    if (sodaPourRatio > SODA_SWAP_END_RATIO) {
+      const sodaRatio = clamp01((sodaPourRatio - SODA_SWAP_END_RATIO) / (1 - SODA_SWAP_END_RATIO));
       const sodaH = sodaRatio * usableHeight * 0.62;
       const sodaTopY = syrupTopY - sodaH;
       return {
@@ -129,31 +133,59 @@ export function computeLiquidFillSnapshot(
     };
   }
 
-  // Uniform blended drinks:
-  // - thai_tea: pours from shaker (60..74%), then cream cheese cap added on top (77..84%)
-  // - coffee_milk: pours already-whisked coffee+milk blend (56..75%), then salted cream cap added on top (78..84%)
-  // - blue_citrus: pours fresh orange juice (56..78%), then orange wheel garnish (78..84%)
+  if (recipeId === 'coconut_coffee') {
+    const coconutStart = 60;
+    const coconutEnd = 70;
+    const espressoStart = 73;
+    const espressoEnd = 84;
+    if (progress < coconutStart) {
+      return {
+        surfaceY: CUP_BOTTOM_Y - 6,
+        layer1BottomY: CUP_BOTTOM_Y + 4,
+        layer1TopY: CUP_BOTTOM_Y,
+        layer2TopY: null,
+      };
+    }
+    const coconutRatio = clamp01((progress - coconutStart) / (coconutEnd - coconutStart));
+    const coconutH = coconutRatio * usableHeight * 0.52;
+    const layer1TopY = CUP_BOTTOM_Y - coconutH;
+    if (progress < espressoStart) {
+      return {
+        surfaceY: layer1TopY,
+        layer1BottomY: CUP_BOTTOM_Y + 4,
+        layer1TopY,
+        layer2TopY: null,
+      };
+    }
+    const espressoRatio = clamp01((progress - espressoStart) / (espressoEnd - espressoStart));
+    const totalH = coconutH + espressoRatio * usableHeight * 0.36;
+    const layer2TopY = CUP_BOTTOM_Y - totalH;
+    return {
+      surfaceY: layer2TopY,
+      layer1BottomY: CUP_BOTTOM_Y + 4,
+      layer1TopY,
+      layer2TopY,
+    };
+  }
+
   let effectiveStart = pourStart;
   let effectiveEnd = pourPhase?.maxProgress ?? 84;
   let maxFillFrac = 0.90;
 
-  if (recipeId === 'thai_tea') {
+  if (pipeline === 'milktea_boba') {
     effectiveStart = SHAKER_LIFT_END_PROGRESS;
     effectiveEnd = THAI_TEA_POUR_END_PROGRESS;
     maxFillFrac = 0.84;
-  } else if (recipeId === 'peach_tea') {
-    effectiveStart = SHAKER_LIFT_END_PROGRESS;
+  } else if (pipeline === 'fruit_tea') {
+    effectiveStart = recipe.usesShaker ? SHAKER_LIFT_END_PROGRESS : pourStart;
     effectiveEnd = 78;
     maxFillFrac = 0.88;
-  } else if (recipeId === 'lime_tea') {
+  } else if (pipeline === 'coffee' || pipeline === 'cacao') {
+    effectiveEnd = recipe.hasCreamCap ? CAFE_POUR_END_PROGRESS : 82;
+    maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.90;
+  } else if (pipeline === 'juice_smoothie') {
     effectiveEnd = 78;
-    maxFillFrac = 0.88;
-  } else if (recipeId === 'coffee_milk' || recipeId === 'cacao') {
-    effectiveEnd = CAFE_POUR_END_PROGRESS;
-    maxFillFrac = 0.84;
-  } else if (recipeId === 'blue_citrus') {
-    effectiveEnd = 78;
-    maxFillFrac = 0.88;
+    maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.88;
   }
 
   if (progress < effectiveStart) {
@@ -187,6 +219,10 @@ export const SUGAR_PRESS_START_PROGRESS = 15;
 export const DISPENSE_END_PROGRESS = 20;
 export const BOBA_SCOOP_START_PROGRESS = 42;
 export const BOBA_SCOOP_END_PROGRESS = 49;
+export const BROWN_SUGAR_COAT_START_PROGRESS = 42;
+export const BROWN_SUGAR_COAT_END_PROGRESS = 47.5;
+export const BROWN_SUGAR_BOBA_START_PROGRESS = 47.5;
+export const BROWN_SUGAR_BOBA_END_PROGRESS = 52.5;
 export const SHAKER_LIFT_END_PROGRESS = 60;
 export const THAI_TEA_POUR_END_PROGRESS = 74;
 export const THAI_TEA_CREAM_START_PROGRESS = 77;
@@ -207,7 +243,8 @@ export type PourVesselKind =
   | BrewToolType
   | 'oatside_milk'
   | 'measuring_jug'
-  | 'steel_pitcher';
+  | 'steel_pitcher'
+  | 'blender_jar';
 
 export interface PourVesselParams {
   toolType: PourVesselKind;
@@ -238,6 +275,7 @@ const POUR_VESSEL_GEOMETRY: Readonly<Record<PourVesselKind, PourVesselGeometry>>
   shaker: { tiltRad: 1.78, spoutLocalX: 0, spoutLocalY: -25 },
   coffee_machine: { tiltRad: 0.90, spoutLocalX: 15, spoutLocalY: -17 },
   juicer: { tiltRad: 0.90, spoutLocalX: 15, spoutLocalY: -17 },
+  blender_jar: { tiltRad: 1.02, spoutLocalX: 13, spoutLocalY: -22 },
   soda_pour: { tiltRad: 1.82, spoutLocalX: 0, spoutLocalY: -27 },
 };
 
@@ -353,55 +391,75 @@ function drawTiltedPourVessel(
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
   if (toolType === 'oatside_milk') {
-    // Iconic cute OATSIDE Barista Blend milk carton (warm oat-cream body, roasted-brown gable top, white spout at (+12, -22))
-    // White pouring spout corner on +X top
-    roundedRectPath(ctx, 5, -24.5, 8, 5, 2);
-    ctx.fillStyle = '#FFFDF9';
+    // Tall crisp white 1L OATSIDE Tetra Pak carton matching shelf carton & reference photo (screw cap at (+8, -22))
+    const cartonX = -12;
+    const cartonY = -19;
+    const cartonW = 24;
+    const cartonH = 38;
+    const sideW = 6.5;
+
+    // White twist screw cap on +X top corner (pouring spout aligned with spoutLocalX=12, spoutLocalY=-22)
+    roundedRectPath(ctx, 4, -24, 7.5, 5.5, 2);
+    ctx.fillStyle = '#FFFFFF';
     ctx.fill();
     ctx.stroke();
 
-    // Roasted-oat brown gable-top roof
-    ctx.beginPath();
-    ctx.moveTo(-11, -15);
-    ctx.lineTo(-7.5, -22);
-    ctx.lineTo(7.5, -22);
-    ctx.lineTo(11, -15);
-    ctx.closePath();
-    ctx.fillStyle = '#6E472B';
+    // Main tall crisp white Tetra Pak carton body
+    roundedRectPath(ctx, cartonX, cartonY, cartonW, cartonH, 2.5);
+    ctx.fillStyle = '#FAFAFC';
     ctx.fill();
     ctx.stroke();
 
-    // Main warm oat-cream Tetra Pak carton body
-    roundedRectPath(ctx, -11, -15, 22, 34, 3.5);
-    ctx.fillStyle = '#F6EAD7';
-    ctx.fill();
-    ctx.stroke();
-
-    // Iconic caramel-oat horizontal band across carton
-    ctx.fillStyle = '#D49A6A';
-    ctx.fillRect(-9.6, -4, 19.2, 12);
-
-    // Cute minimalist OATSIDE bear-ear emblem on upper carton
-    ctx.fillStyle = '#5C3A21';
-    ctx.beginPath();
-    ctx.arc(-4.2, -10.5, 2.2, 0, Math.PI * 2);
-    ctx.arc(4.2, -10.5, 2.2, 0, Math.PI * 2);
-    ctx.arc(0, -8.5, 4.4, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Crisp un-mirrored "OAT" label text on caramel band
+    // Shaded side panel with colorful mini comic blocks
     ctx.save();
-    ctx.scale(pourDir, 1);
-    ctx.font = '900 6.5px "Fredoka", "Nunito", sans-serif';
-    ctx.fillStyle = '#3B2820';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('OAT', 0, 2.2);
+    roundedRectPath(ctx, cartonX, cartonY, cartonW, cartonH, 2.5);
+    ctx.clip();
+    ctx.fillStyle = '#E4E8EE';
+    ctx.fillRect(cartonX, cartonY, sideW, cartonH);
+
+    // Top triangular fold crease
+    ctx.beginPath();
+    ctx.moveTo(cartonX, cartonY);
+    ctx.lineTo(cartonX + sideW, cartonY);
+    ctx.lineTo(cartonX + sideW * 0.5, cartonY + 6);
+    ctx.closePath();
+    ctx.fillStyle = '#D5DBE3';
+    ctx.fill();
+
+    const comicColors = ['#8ECAE6', '#A7D397', '#FFD166'];
+    for (let i = 0; i < 3; i += 1) {
+      ctx.fillStyle = comicColors[i];
+      ctx.fillRect(cartonX + 1.4, cartonY + 9 + i * 8, sideW - 2.8, 5.8);
+    }
     ctx.restore();
 
-    // Subtle white carton highlight edge
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.fillRect(-8.5, -13, 2.4, 29);
+    // Outer crisp carton outline
+    roundedRectPath(ctx, cartonX, cartonY, cartonW, cartonH, 2.5);
+    ctx.stroke();
+
+    // Tiny yellow diamond badge beside OATSIDE title
+    const diaX = cartonX + cartonW - 3.8;
+    const diaY = 0;
+    ctx.beginPath();
+    ctx.moveTo(diaX, diaY - 2.4);
+    ctx.lineTo(diaX + 2.4, diaY);
+    ctx.lineTo(diaX, diaY + 2.4);
+    ctx.lineTo(diaX - 2.4, diaY);
+    ctx.closePath();
+    ctx.fillStyle = '#F7C95B';
+    ctx.fill();
+
+    // Bold vertical un-mirrored "OATSIDE" label text on crisp white front
+    ctx.save();
+    ctx.translate(cartonX + sideW + (cartonW - sideW) * 0.44, 1.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.scale(pourDir, 1);
+    ctx.font = '900 5.8px "Fredoka", "Nunito", sans-serif';
+    ctx.fillStyle = '#241D1B';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('OATSIDE', 0, 0);
+    ctx.restore();
     return;
   }
 
@@ -472,7 +530,60 @@ function drawTiltedPourVessel(
     return;
   }
 
+  if (toolType === 'blender_jar') {
+    // Tapered glass smoothie blender jar detached from MÁY XAY base, draining cleanly as it pours
+    const clampedFill = clamp01(vesselFillRatio);
+
+    // Side handle on -X
+    ctx.beginPath();
+    ctx.arc(-11.5, 1, 7.2, Math.PI * 0.5, Math.PI * 1.5, false);
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Glass jar silhouette matching counter blender jar proportions (+13, -22 spout)
+    ctx.beginPath();
+    ctx.moveTo(-11, -20);
+    ctx.lineTo(13, -22);
+    ctx.lineTo(10, 17);
+    ctx.lineTo(-10, 17);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.88)';
+    ctx.fill();
+
+    // Smoothly draining smoothie puree clipped inside blender jar
+    if (clampedFill > 0.02) {
+      ctx.save();
+      ctx.clip();
+      const fillH = clampedFill * 32;
+      ctx.fillStyle = liquidColor;
+      ctx.fillRect(-13, 17 - fillH, 26, fillH + 2);
+      ctx.restore();
+    }
+
+    // Crisp outer glass stroke
+    ctx.beginPath();
+    ctx.moveTo(-11, -20);
+    ctx.lineTo(13, -22);
+    ctx.lineTo(10, 17);
+    ctx.lineTo(-10, 17);
+    ctx.closePath();
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Dark brown motor coupler collar at bottom of jar
+    roundedRectPath(ctx, -10.5, 15, 21, 5, 2.2);
+    ctx.fillStyle = '#4B3630';
+    ctx.fill();
+    ctx.stroke();
+
+    // Glass sheen
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.fillRect(3.5, -14, 2.8, 25);
+    return;
+  }
+
   if (toolType === 'measuring_jug' || toolType === 'juicer') {
+    const clampedFill = clamp01(vesselFillRatio);
     // Clear graduated measuring jug (ca đong có vạch chia) with handle & pouring lip at (+15, -17)
     ctx.beginPath();
     ctx.arc(-11, 2, 7.2, Math.PI * 0.5, Math.PI * 1.5, false);
@@ -494,10 +605,13 @@ function drawTiltedPourVessel(
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
-    // Liquid inside graduated measuring jug
-    roundedRectPath(ctx, -8.5, -8, 16.8, 24, 3.5);
-    ctx.fillStyle = liquidColor;
-    ctx.fill();
+    // Liquid inside graduated measuring jug drains smoothly according to vesselFillRatio
+    if (clampedFill > 0.02) {
+      const liquidH = clampedFill * 25;
+      roundedRectPath(ctx, -8.5, 16.5 - liquidH, 16.8, liquidH, 3.2);
+      ctx.fillStyle = liquidColor;
+      ctx.fill();
+    }
 
     // Crisp ml graduation lines on measuring jug
     ctx.strokeStyle = 'rgba(59, 40, 32, 0.6)';
@@ -636,25 +750,68 @@ export function drawRisingSteamWisps(
   ctx: CanvasRenderingContext2D,
   originX: number,
   originY: number,
-  elapsedSec: number
+  elapsedSec: number,
+  intensityScale = 1.0
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
-  for (let i = 0; i < 3; i += 1) {
-    const cycle = (elapsedSec * 0.75 + i * 0.33) % 1;
-    const alpha = Math.sin(cycle * Math.PI) * 0.72;
-    const xBase = originX + (i - 1) * 7;
-    const yStart = originY - cycle * 14;
-    const yEnd = yStart - 16;
-    const sway = Math.sin(elapsedSec * 4 + i * 1.7) * 3.5;
+  ctx.lineJoin = 'round';
 
-    ctx.strokeStyle = `rgba(255, 253, 249, ${alpha.toFixed(2)})`;
-    ctx.lineWidth = 2.1;
+  const wispCount = 4;
+  const spreadX = 8.5;
+
+  for (let i = 0; i < wispCount; i += 1) {
+    // Stagger cycles so each wisp rises independently
+    const cycle = (elapsedSec * 0.65 + i * 0.25) % 1;
+    // Bell curve alpha: invisible at start, peaking around 0.35..0.6, fading to 0 as it dissipates
+    const alpha = Math.sin(cycle * Math.PI) * 0.68 * intensityScale;
+    if (alpha <= 0.02) continue;
+
+    const lateralOffset = (i - 1.5) * spreadX;
+    // Wisps expand slightly outward as they rise
+    const driftOut = (lateralOffset * 0.4) * cycle;
+    const xBase = originX + lateralOffset + driftOut;
+    const riseHeight = (32 + i * 5) * intensityScale;
+    const yStart = originY - cycle * 8;
+    const yEnd = yStart - riseHeight;
+    const midY1 = yStart - riseHeight * 0.35;
+    const midY2 = yStart - riseHeight * 0.7;
+
+    // Elegant S-curve sway with harmonic wave
+    const sway1 = Math.sin(elapsedSec * 3.2 + i * 1.6) * (4.2 + cycle * 3.5);
+    const sway2 = -Math.cos(elapsedSec * 2.8 + i * 1.4) * (5.5 + cycle * 4.0);
+
+    // Outer soft glow line
+    ctx.strokeStyle = `rgba(255, 252, 246, ${(alpha * 0.38).toFixed(2)})`;
+    ctx.lineWidth = 3.6 * intensityScale;
     ctx.beginPath();
     ctx.moveTo(xBase, yStart);
-    ctx.quadraticCurveTo(xBase + sway, (yStart + yEnd) * 0.5, xBase - sway * 0.5, yEnd);
+    ctx.bezierCurveTo(xBase + sway1, midY1, xBase + sway2, midY2, xBase + sway1 * 0.6, yEnd);
     ctx.stroke();
+
+    // Inner bright vapor core
+    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 1.8 * intensityScale;
+    ctx.beginPath();
+    ctx.moveTo(xBase, yStart);
+    ctx.bezierCurveTo(xBase + sway1, midY1, xBase + sway2, midY2, xBase + sway1 * 0.6, yEnd);
+    ctx.stroke();
+
+    // Floating micro vapor puff near the peak of each wisp
+    if (cycle > 0.25 && cycle < 0.85) {
+      const puffT = (cycle - 0.25) / 0.6;
+      const puffAlpha = Math.sin(puffT * Math.PI) * 0.45 * intensityScale;
+      const puffX = xBase + sway2 * 0.8;
+      const puffY = midY2 - puffT * 6;
+      const puffRadius = (2.2 + puffT * 3.0) * intensityScale;
+
+      ctx.fillStyle = `rgba(255, 254, 250, ${puffAlpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(puffX, puffY, puffRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
+
   ctx.restore();
 }
 
@@ -1235,6 +1392,291 @@ export function drawRealisticBobaShaker(
     ctx.fillStyle = clampedFill > 0.03 ? liquidColor : '#D4DCE3';
     ctx.fill();
     ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws a distinct chibi fruit piece matching the fridge & cup garnish styles.
+ * Reused across fridge grab, juicer feed/chamber, and rim garnish placement.
+ */
+export function drawChibiFruitPiece(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number,
+  fruitType: FruitGarnishType = 'orange',
+  accentColor?: string,
+  rotationRad = 0
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (rotationRad !== 0) {
+    ctx.rotate(rotationRad);
+  }
+  if (scale !== 1) {
+    ctx.scale(scale, scale);
+  }
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+  switch (fruitType) {
+    case 'berry': {
+      ctx.beginPath();
+      ctx.moveTo(0, 10.5);
+      ctx.bezierCurveTo(-10, 8, -11, -3, -5.5, -7);
+      ctx.quadraticCurveTo(0, -8.5, 5.5, -7);
+      ctx.bezierCurveTo(11, -3, 10, 8, 0, 10.5);
+      ctx.closePath();
+      ctx.fillStyle = accentColor ?? '#F25C78';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Green leaf calyx
+      ctx.beginPath();
+      ctx.ellipse(-3.5, -7.8, 4.2, 2.2, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(3.5, -7.8, 4.2, 2.2, 0.35, 0, Math.PI * 2);
+      ctx.fillStyle = '#7FB86B';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Tiny strawberry seeds
+      ctx.fillStyle = '#FFF4D6';
+      ctx.beginPath();
+      ctx.arc(-3.2, -0.5, 1.0, 0, Math.PI * 2);
+      ctx.arc(3.0, -0.5, 1.0, 0, Math.PI * 2);
+      ctx.arc(0, 4.0, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'watermelon': {
+      ctx.beginPath();
+      ctx.moveTo(-11.5, 6);
+      ctx.lineTo(11.5, 6);
+      ctx.lineTo(0, -10.5);
+      ctx.closePath();
+      ctx.fillStyle = '#FF5C6C';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-11.5, 6);
+      ctx.lineTo(11.5, 6);
+      ctx.lineWidth = 3.6;
+      ctx.strokeStyle = '#4E9A46';
+      ctx.stroke();
+
+      ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
+      ctx.beginPath();
+      ctx.arc(-2.5, 1.5, 1.0, 0, Math.PI * 2);
+      ctx.arc(2.5, 1.5, 1.0, 0, Math.PI * 2);
+      ctx.arc(0, -2.5, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'avocado': {
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 8.6, 10.6, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#679938';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 6.2, 8.0, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#C7E896';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, 3.2, 3.4, 0, Math.PI * 2);
+      ctx.fillStyle = '#7A4B2E';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      break;
+    }
+
+    case 'mango': {
+      ctx.beginPath();
+      ctx.ellipse(0, 0.5, 10.5, 7.6, -0.25, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFB838';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(-1.5, -1, 6.2, 3.8, -0.25, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFD96B';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(7.5, -6.5, 4.2, 2.2, 0.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#7FB86B';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      break;
+    }
+
+    case 'passion': {
+      ctx.beginPath();
+      ctx.arc(0, 0, 10.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#6B385C';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 7.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#F7C948';
+      ctx.fill();
+
+      ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
+      ctx.beginPath();
+      ctx.arc(-2.5, -1.8, 1.0, 0, Math.PI * 2);
+      ctx.arc(2.2, -1.0, 1.0, 0, Math.PI * 2);
+      ctx.arc(0, 2.5, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'blueberry': {
+      ctx.beginPath();
+      ctx.arc(-3.5, 1.5, 5.4, 0, Math.PI * 2);
+      ctx.fillStyle = '#5042A8';
+      ctx.fill();
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(4.0, 0.5, 5.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#6E8CE8';
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(3.5, -6.5, 4.0, 2.1, 0.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#7FB86B';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      break;
+    }
+
+    case 'leaf': {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 9.0, 4.8, -0.35, 0, Math.PI * 2);
+      ctx.fillStyle = '#7FB86B';
+      ctx.fill();
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+      break;
+    }
+
+    case 'lychee': {
+      ctx.beginPath();
+      ctx.arc(0, 0.5, 9.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFDF9';
+      ctx.fill();
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(-2.0, -1.2, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#FDE4EC';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(5.5, -7.2, 3.8, 1.9, 0.45, 0, Math.PI * 2);
+      ctx.fillStyle = '#7FB86B';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      break;
+    }
+
+    case 'guava': {
+      ctx.beginPath();
+      ctx.arc(0, 0.5, 9.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#7FB86B';
+      ctx.fill();
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0.5, 7.0, 0, Math.PI * 2);
+      ctx.fillStyle = '#F9A8B8';
+      ctx.fill();
+
+      ctx.fillStyle = '#FFF3D6';
+      ctx.beginPath();
+      ctx.arc(-2.2, -1.0, 0.9, 0, Math.PI * 2);
+      ctx.arc(2.0, -0.8, 0.9, 0, Math.PI * 2);
+      ctx.arc(0, 2.2, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    default: {
+      const isPeach = fruitType === 'peach';
+      const isLime = fruitType === 'lime';
+      let rindColor = '#FF7A1A';
+      let fleshColor = '#FFA633';
+      if (isPeach) {
+        rindColor = '#F26D30';
+        fleshColor = '#FFC27A';
+      } else if (isLime) {
+        rindColor = '#7FB86B';
+        fleshColor = '#A7D397';
+      }
+
+      ctx.beginPath();
+      ctx.arc(0, 2, 13, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fillStyle = rindColor;
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      if (!isPeach) {
+        ctx.beginPath();
+        ctx.arc(0, 2, 10.4, Math.PI, 0, false);
+        ctx.closePath();
+        ctx.fillStyle = '#FFF8EE';
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(0, 2, isPeach ? 9.8 : 9.0, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fillStyle = fleshColor;
+      ctx.fill();
+
+      if (!isPeach) {
+        ctx.strokeStyle = '#FFF8EE';
+        ctx.lineWidth = 1.3;
+        for (let a = Math.PI * 0.2; a < Math.PI * 0.9; a += Math.PI * 0.22) {
+          ctx.beginPath();
+          ctx.moveTo(0, 2);
+          ctx.lineTo(Math.cos(Math.PI - a) * 9.0, 2 - Math.sin(Math.PI - a) * 9.0);
+          ctx.stroke();
+        }
+      }
+
+      ctx.beginPath();
+      ctx.ellipse(8.0, -10.5, 4.4, 2.3, 0.55, 0, Math.PI * 2);
+      ctx.fillStyle = '#7FB86B';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+      ctx.stroke();
+      break;
+    }
   }
 
   ctx.restore();

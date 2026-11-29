@@ -2,6 +2,7 @@ import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/back
 import { AUTOBOT_PACE_PRESETS } from '@shared/config';
 import type { AutoBotPace } from '@shared/types';
 import {
+  drinkBarAdminBridge,
   triggerFlavorChatSimulation,
   triggerGiftLargeSimulation,
   triggerGiftMediumSimulation,
@@ -46,13 +47,17 @@ class AutoBotBarEngine {
     let acc = preset.orderChance;
 
     if (roll < acc) {
-      triggerOrderSimulation('AUTOBOT');
+      if (!drinkBarAdminBridge.isOrdersPaused()) {
+        triggerOrderSimulation('AUTOBOT');
+      }
       return;
     }
 
     acc += preset.flavorChatChance;
     if (roll < acc) {
-      triggerFlavorChatSimulation('AUTOBOT');
+      if (!drinkBarAdminBridge.isOrdersPaused()) {
+        triggerFlavorChatSimulation('AUTOBOT');
+      }
       return;
     }
 

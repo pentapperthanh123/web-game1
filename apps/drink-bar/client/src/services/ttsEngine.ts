@@ -2,24 +2,41 @@ import { GAMEPLAY_LIMITS } from '@shared/config';
 import {
   formatMultiDrinkLabel,
   formatTtsDonateMessage,
+  formatTtsFatigueMessage,
   formatTtsGenericOrderFallback,
   formatTtsGroupedOrderMessage,
   formatTtsLikeCheerMessage,
   formatTtsMultiDrinkOrderMessage,
+  formatTtsOrdersPausedMessage,
+  formatTtsOverLimitMessage,
   formatTtsReadyMessage,
+  formatTtsRecruitmentTeaseMessage,
+  formatTtsShortOrderWithNameFallback,
+  formatTtsShortReadyWithNameFallback,
   formatTtsStartBrewMessage,
   formatTtsSwitchFlavorMessage,
+  formatTtsTop1ThroneChangedMessage,
+  formatTtsTurboMessage,
   formatTtsWakeUpMessage,
   getMessages,
+  getTtsDonateVariants,
   type GroupedOrderTtsEntry,
 } from '@shared/i18n';
 import { getRecipeLabel, MENU_RECIPE_LIST } from '@shared/recipes';
 import { sharedTtsPlayer, selectPreferredSpeechVoice } from '@shared/ttsPlayer';
-import type { DanceStyle, DrinkBarSyncMessage, Language, RecipeId } from '@shared/types';
+import type {
+  DanceStyle,
+  DrinkBarSyncMessage,
+  IceLevel,
+  Language,
+  RecipeId,
+  RushBanterKind,
+  SugarLevel,
+} from '@shared/types';
 import { drinkBarAudio } from './audioManager';
 
 export type TtsPriority = 1 | 2 | 3 | 4 | 5;
-export type TtsSlotKind = 'donate' | 'order' | 'start_brew' | 'ready' | 'switch' | 'idle' | 'wake';
+export type TtsSlotKind = 'donate' | 'order' | 'start_brew' | 'ready' | 'switch' | 'banter' | 'idle' | 'wake';
 
 interface TtsQueueItem {
   id: number;
@@ -75,6 +92,7 @@ class DrinkBarTtsEngine {
   private nextIdleSpeakAt = 0;
   private lastIdlePhraseIdx = -1;
   private lastLikeCheerAt = 0;
+  private isTurboActive = false;
   private didRelayActiveSpeech = false;
   private activeRelayUtteranceId: number | null = null;
   private activeRelayFinish: (() => void) | null = null;
@@ -152,6 +170,14 @@ class DrinkBarTtsEngine {
     this.volume = Math.max(0, Math.min(1, volume));
   }
 
+  public setTurboActive(active: boolean): void {
+    this.isTurboActive = active;
+  }
+
+  private resolvePlaybackRate(): number {
+    return this.isTurboActive ? GAMEPLAY_LIMITS.TURBO_TTS_RATE : GAMEPLAY_LIMITS.TTS_RATE;
+  }
+
   private clearCoalescedPrewarmTimer(): void {
     if (this.coalescedPrewarmTimer) {
       clearTimeout(this.coalescedPrewarmTimer);
@@ -202,12 +228,26 @@ class DrinkBarTtsEngine {
     finish();
   }
 
+  public isDonateSpeaking(): boolean {
+    return (
+      (this.isSpeaking && this.currentPriority === PRIORITY_DONATE) ||
+      this.queue.some((q) => q.slotKind === 'donate')
+    );
+  }
+
+  public prewarmDonate(
+    nickname: string,
+    danceStyle: DanceStyle,
+    language: Language = this.language,
+    isManual = false
+  ): void {
+    if (!this.enabled) return;
+    const variants = getTtsDonateVariants(nickname.trim(), danceStyle, language, isManual);
+    sharedTtsPlayer.prewarmPhrases(variants, language);
+  }
+
   public onDanceEnded(): void {
-    this.queue = this.queue.filter((q) => q.slotKind !== 'donate');
-    if (this.isSpeaking && this.currentPriority === PRIORITY_DONATE) {
-      this.cancelCurrentUtterance();
-      this.pumpNext();
-    }
+    // Allow any finishing donate thank-you words to complete naturally without cutting off mid-sentence
   }
 
   public enqueueDonate(
@@ -225,45 +265,17 @@ class DrinkBarTtsEngine {
     const cleanName = nickname.trim();
     const genericDonateFallback = [formatTtsDonateMessage('', danceStyle, language, true)];
 
-    // If a pending donate is already waiting in queue, coalesce donors into 1 clear announcement
-    const existingPendingDonate = this.queue.find((q) => q.slotKind === 'donate');
-    if (existingPendingDonate && cleanName) {
-      const donorList = existingPendingDonate.donors ?? [];
-      if (!donorList.includes(cleanName) && donorList.length < MAX_COALESCED_DONOR_NAMES) {
-        donorList.push(cleanName);
-      }
-      const coalescedText = formatTtsDonateMessage(
-        donorList.join(', '),
-        danceStyle,
-        language,
-        isManual && donorList.length === 0,
-        true
-      );
-      existingPendingDonate.donors = donorList;
-      existingPendingDonate.danceStyle = danceStyle;
-      existingPendingDonate.text = coalescedText;
-      existingPendingDonate.fallbackTexts = genericDonateFallback;
-      existingPendingDonate.createdAt = Date.now();
-      sharedTtsPlayer.prewarmPhrases([coalescedText, ...genericDonateFallback], language);
-      const prevOnDone = existingPendingDonate.onDone;
-      existingPendingDonate.onDone = () => {
-        prevOnDone?.();
-        onSpeechDone?.();
-      };
-      return;
-    }
-
-    // Never cut off an active Donate speech mid-word; queue at most one concise follow-up behind it
-    const isFollowUpWhileDonateSpeaking =
+    // Each donate dance plays sequentially: announce the full thank-you + dance style for this donor
+    const isAnotherDonateSpeaking =
       this.isSpeaking && this.currentPriority === PRIORITY_DONATE;
     const text = formatTtsDonateMessage(
       cleanName,
       danceStyle,
       language,
       isManual,
-      isFollowUpWhileDonateSpeaking
+      false
     );
-    const shouldPreempt = !isFollowUpWhileDonateSpeaking;
+    const shouldPreempt = !isAnotherDonateSpeaking;
     this.enqueue({
       priority: PRIORITY_DONATE,
       slotKind: 'donate',
@@ -282,7 +294,16 @@ class DrinkBarTtsEngine {
     nickname: string,
     recipeId: RecipeId,
     language: Language = this.language,
-    recipeIds?: readonly RecipeId[]
+    recipeIds?: readonly RecipeId[],
+    totalUserCups: number = 1,
+    sugarLevel?: SugarLevel,
+    iceLevel?: IceLevel,
+    isHot?: boolean,
+    isSeparateIce?: boolean,
+    isExtraBold?: boolean,
+    isExtraCreamy?: boolean,
+    hasChatSizeRequest?: boolean,
+    hasChatToppingRequest?: boolean
   ): void {
     if (!this.enabled) return;
     const now = Date.now();
@@ -305,10 +326,13 @@ class DrinkBarTtsEngine {
     const orderedIds = recipeIds && recipeIds.length > 0 ? recipeIds : [recipeId];
     const drinkLabels = orderedIds.map((id) => getRecipeLabel(id, language, true));
     const summaryLabel = formatMultiDrinkLabel(drinkLabels, language);
+    const shortNameFallback = formatTtsShortOrderWithNameFallback(nickname, language);
     const singleFallback = this.buildGenericOrderFallback(drinkLabels[0], language);
     const multiFallback = formatTtsGenericOrderFallback(drinkLabels, language);
     const fallbackTexts =
-      drinkLabels.length > 1 ? [multiFallback, singleFallback] : [singleFallback];
+      drinkLabels.length > 1
+        ? [multiFallback, shortNameFallback, singleFallback]
+        : [shortNameFallback, singleFallback];
 
     // If another order intro is already queued while speaking, combine them cleanly with matching multi-drink fallback
     const existingPendingOrder = this.queue.find((q) => q.slotKind === 'order');
@@ -322,16 +346,37 @@ class DrinkBarTtsEngine {
         merged.map((entry) => entry.drinkLabel),
         language
       );
+      const mergedShortNameFallback = formatTtsShortOrderWithNameFallback(
+        merged.map((entry) => entry.nickname).join(', '),
+        language
+      );
       existingPendingOrder.orderEntries = merged;
       existingPendingOrder.language = language;
       existingPendingOrder.text = mergedText;
-      existingPendingOrder.fallbackTexts = [mergedFallback, singleFallback];
+      existingPendingOrder.fallbackTexts = [mergedFallback, mergedShortNameFallback, singleFallback];
       existingPendingOrder.createdAt = now;
-      this.scheduleCoalescedOrderPrewarm([mergedText, mergedFallback, singleFallback], language);
+      this.scheduleCoalescedOrderPrewarm([mergedText], language);
       return;
     }
 
-    const text = formatTtsMultiDrinkOrderMessage(nickname, drinkLabels, language);
+    const text = formatTtsMultiDrinkOrderMessage(
+      nickname,
+      drinkLabels,
+      language,
+      totalUserCups,
+      {
+        recipeId,
+        sugarLevel,
+        iceLevel,
+        isHot,
+        isSeparateIce,
+        isExtraBold,
+        isExtraCreamy,
+        hasChatSizeRequest,
+        hasChatToppingRequest,
+        batchCupsCount: orderedIds.length,
+      }
+    );
     // Never interrupt an active order, ready, or donate speech mid-sentence!
     const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
     this.enqueue({
@@ -366,17 +411,51 @@ class DrinkBarTtsEngine {
     });
   }
 
-  public enqueueReady(
+  public prewarmReady(
+    orderId: string,
     nickname: string,
     recipeId: RecipeId,
-    language: Language = this.language
+    language: Language = this.language,
+    isFinalBatchCup: boolean = true,
+    batchCupsCount: number = 1
   ): void {
     if (!this.enabled) return;
     const drinkLabel = getRecipeLabel(recipeId, language, true);
-    const text = formatTtsReadyMessage(nickname, drinkLabel, language);
-    const fallbackTexts = [this.buildGenericReadyFallback(drinkLabel, language)];
+    const text = formatTtsReadyMessage(
+      nickname,
+      drinkLabel,
+      language,
+      isFinalBatchCup,
+      batchCupsCount,
+      orderId
+    );
+    const shortNameFallback = formatTtsShortReadyWithNameFallback(nickname, language);
+    sharedTtsPlayer.prewarmPhrases([text, shortNameFallback], language);
+  }
+
+  public enqueueReady(
+    nickname: string,
+    recipeId: RecipeId,
+    language: Language = this.language,
+    isFinalBatchCup: boolean = true,
+    batchCupsCount: number = 1,
+    orderId?: string
+  ): void {
+    if (!this.enabled) return;
+    const drinkLabel = getRecipeLabel(recipeId, language, true);
+    const text = formatTtsReadyMessage(
+      nickname,
+      drinkLabel,
+      language,
+      isFinalBatchCup,
+      batchCupsCount,
+      orderId
+    );
+    const shortNameFallback = formatTtsShortReadyWithNameFallback(nickname, language);
+    const fallbackTexts = [shortNameFallback, this.buildGenericReadyFallback(drinkLabel, language)];
     // Never let start_brew or chat order chatter block/expire a cup's ready announcement
-    const shouldPreempt = this.isSpeaking && this.currentPriority >= PRIORITY_START_BREW;
+    const shouldPreempt =
+      this.isSpeaking && this.currentPriority !== null && this.currentPriority >= PRIORITY_START_BREW;
     this.enqueue({
       priority: PRIORITY_READY,
       slotKind: 'ready',
@@ -404,14 +483,60 @@ class DrinkBarTtsEngine {
     });
   }
 
+  private canSpeakOptionalBanter(): boolean {
+    if (this.queue.length >= 2) {
+      return false;
+    }
+    if (this.queue.some((item) => item.priority <= PRIORITY_ORDER_DELIVER)) {
+      return false;
+    }
+    if (this.isSpeaking && this.currentPriority !== null && this.currentPriority <= PRIORITY_ORDER_DELIVER) {
+      return false;
+    }
+    return true;
+  }
+
+  public enqueueFatigue(
+    language: Language = this.language,
+    action: RushBanterKind = 'RECRUIT'
+  ): void {
+    if (!this.enabled || !this.canSpeakOptionalBanter()) return;
+    this.isBaristaDozing = false;
+    const text = formatTtsFatigueMessage(language, action);
+    const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
+    this.enqueue({
+      priority: PRIORITY_IDLE,
+      slotKind: 'banter',
+      text,
+      language,
+      preemptCurrent: shouldPreempt,
+    });
+  }
+
+  public enqueueTurbo(language: Language = this.language): void {
+    if (!this.enabled) return;
+    this.isBaristaDozing = false;
+    const text = formatTtsTurboMessage(language);
+    const shouldPreempt =
+      this.isSpeaking && this.currentPriority !== null && this.currentPriority >= PRIORITY_START_BREW;
+    this.enqueue({
+      priority: PRIORITY_ORDER_DELIVER,
+      slotKind: 'idle',
+      text,
+      language,
+      preemptCurrent: shouldPreempt,
+    });
+  }
+
   public enqueueFlavorSwitch(
     nickname: string,
     recipeId: RecipeId,
-    language: Language = this.language
+    language: Language = this.language,
+    switchCount = 1
   ): void {
     if (!this.enabled) return;
     const drinkLabel = getRecipeLabel(recipeId, language, true);
-    const text = formatTtsSwitchFlavorMessage(nickname, drinkLabel, language);
+    const text = formatTtsSwitchFlavorMessage(nickname, drinkLabel, language, switchCount);
     const fallbackTexts = [this.buildGenericOrderFallback(drinkLabel, language)];
     const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
     this.enqueue({
@@ -419,6 +544,77 @@ class DrinkBarTtsEngine {
       slotKind: 'switch',
       text,
       fallbackTexts,
+      language,
+      preemptCurrent: shouldPreempt,
+    });
+  }
+
+  public enqueueOverLimit(
+    nickname: string,
+    maxAllowed: number,
+    language: Language = this.language
+  ): void {
+    if (!this.enabled) return;
+    this.isBaristaDozing = false;
+    const text = formatTtsOverLimitMessage(nickname, maxAllowed, language);
+    const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
+    this.enqueue({
+      priority: PRIORITY_ORDER_DELIVER,
+      slotKind: 'switch',
+      text,
+      language,
+      preemptCurrent: shouldPreempt,
+    });
+  }
+
+  public enqueueRecruitmentTease(
+    nickname: string,
+    language: Language = this.language
+  ): void {
+    if (!this.enabled || !this.canSpeakOptionalBanter()) return;
+    this.isBaristaDozing = false;
+    const text = formatTtsRecruitmentTeaseMessage(nickname, language);
+    const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
+    this.enqueue({
+      priority: PRIORITY_IDLE,
+      slotKind: 'banter',
+      text,
+      language,
+      preemptCurrent: shouldPreempt,
+    });
+  }
+
+  public enqueueTop1ThroneChanged(
+    nickname: string,
+    language: Language = this.language
+  ): void {
+    if (!this.enabled) return;
+    this.isBaristaDozing = false;
+    this.interruptIdle();
+    const text = formatTtsTop1ThroneChangedMessage(nickname, language);
+    this.enqueue({
+      priority: PRIORITY_DONATE,
+      slotKind: 'donate',
+      text,
+      language,
+      preemptCurrent: false,
+    });
+  }
+
+  public enqueueOrdersPaused(
+    isPaused: boolean,
+    language: Language = this.language
+  ): void {
+    if (!this.enabled) return;
+    this.isBaristaDozing = false;
+    this.interruptIdle();
+    const text = formatTtsOrdersPausedMessage(isPaused, language);
+    const shouldPreempt =
+      this.isSpeaking && this.currentPriority !== null && this.currentPriority !== PRIORITY_DONATE;
+    this.enqueue({
+      priority: PRIORITY_DONATE,
+      slotKind: 'banter',
+      text,
       language,
       preemptCurrent: shouldPreempt,
     });
@@ -522,8 +718,8 @@ class DrinkBarTtsEngine {
 
     if (opts.priority < PRIORITY_IDLE) {
       this.interruptIdle();
-      // Prefetch audio buffer immediately upon entering the TTS queue so playback starts at 0ms when its turn comes
-      sharedTtsPlayer.prewarmPhrases([cleanText, ...(opts.fallbackTexts ?? [])], opts.language);
+      // Generic fallbacks are already warmed on boot; reserve prewarm slots for the primary personalized phrase
+      sharedTtsPlayer.prewarmPhrases([cleanText], opts.language);
     }
 
     const item: TtsQueueItem = {
@@ -662,7 +858,7 @@ class DrinkBarTtsEngine {
       text: item.text,
       fallbackTexts: item.fallbackTexts,
       language: item.language,
-      rate: GAMEPLAY_LIMITS.TTS_RATE,
+      rate: this.resolvePlaybackRate(),
       pitch: GAMEPLAY_LIMITS.TTS_PITCH,
       volume: this.volume,
       allowIframeRelay: inIframe,
@@ -721,7 +917,7 @@ class DrinkBarTtsEngine {
       fallbackTexts: item.fallbackTexts,
       language: item.language,
       volume: Math.max(0.15, Math.min(1, this.volume)),
-      rate: GAMEPLAY_LIMITS.TTS_RATE,
+      rate: this.resolvePlaybackRate(),
       pitch: GAMEPLAY_LIMITS.TTS_PITCH,
       timestamp: Date.now(),
     };

@@ -68,5 +68,68 @@
     "durationMs": 10593,
     "reason": "[Sign Error] [fetchSignedWebSocketFromEulerRoute] Unexpected sign server status 500. Payload:\n{\"message\":\"A 500 error occurred whilst fetching the webcast URL. Log ID: 70bef36f-9212-4e67-9d42-7c9f22b74579\",\"code\":500,\"fallback_message\":\"illegal web id\"}",
     "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795881590163,
+    "to": 1795881737417,
+    "durationMs": 147254,
+    "reason": "TikTok connection dropped",
+    "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795886547102,
+    "to": 1795886550845,
+    "durationMs": 3743,
+    "reason": "TikTok connection dropped",
+    "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795940069945,
+    "to": 1795940073792,
+    "durationMs": 3847,
+    "reason": "Error connecting to WebSocket with message: DEVICE_BLOCKED",
+    "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795941169791,
+    "to": 1795941245440,
+    "durationMs": 75649,
+    "reason": "Mất kết nối TikTok LIVE — đang tự kết nối lại...",
+    "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795941460783,
+    "to": 1795941643250,
+    "durationMs": 182467,
+    "reason": "Mất kết nối TikTok LIVE — đang tự kết nối lại...",
+    "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795943408442,
+    "to": 1795943468903,
+    "durationMs": 60461,
+    "reason": "Mất kết nối TikTok LIVE — đang tự kết nối lại...",
+    "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795944108424,
+    "to": 1795944179788,
+    "durationMs": 71364,
+    "reason": "Mất kết nối TikTok LIVE — đang tự kết nối lại...",
+    "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795944646634,
+    "to": 1795944663565,
+    "durationMs": 16931,
+    "reason": "Mất kết nối TikTok LIVE — đang tự kết nối lại...",
+    "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1795962082061,
+    "to": 1795962095404,
+    "durationMs": 13343,
+    "reason": "Mất kết nối TikTok LIVE — đang tự kết nối lại...",
+    "username": "bap.daily.lifestyle99"
   }
 ]

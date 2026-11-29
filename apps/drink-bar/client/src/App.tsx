@@ -67,11 +67,11 @@ function applyUrlDemoPreset(): void {
     return;
   }
 
-  store.processChat({ id: 'u1', nickname: 'Minh Anh' }, 'matcha');
-  store.processChat({ id: 'u2', nickname: 'Bảo Ngọc' }, 'tradao it da');
-  store.processChat({ id: 'u3', nickname: 'Gia Huy' }, 'cafe');
-  store.processChat({ id: 'u4', nickname: 'Khánh Vy' }, 'trachanh');
-  store.processChat({ id: 'u5', nickname: 'Tuấn Kiệt' }, 'soda');
+  store.processChat({ id: 'u1', nickname: 'Minh Anh', avatarUrl: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Minh%20Anh&backgroundColor=ffd5dc' }, 'matcha');
+  store.processChat({ id: 'u2', nickname: 'Bảo Ngọc', avatarUrl: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Bao%20Ngoc&backgroundColor=d1d4f9' }, 'tradao it da');
+  store.processChat({ id: 'u3', nickname: 'Gia Huy', avatarUrl: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Gia%20Huy&backgroundColor=c0aede' }, 'cafe');
+  store.processChat({ id: 'u4', nickname: 'Khánh Vy', avatarUrl: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Khanh%20Vy&backgroundColor=b6e3f4' }, 'trachanh');
+  store.processChat({ id: 'u5', nickname: 'Tuấn Kiệt', avatarUrl: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Tuan%20Kiet&backgroundColor=ffdfbf' }, 'soda');
 
   if (preset === 'orders') {
     store.setBrewProgress(34);

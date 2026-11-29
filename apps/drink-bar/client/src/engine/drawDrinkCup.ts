@@ -5,7 +5,7 @@ import {
   RECIPE_BREW_PHASES,
   RECIPE_MAP,
 } from '@shared/recipes';
-import type { ActiveDrink, IceLevel, Language, RecipeId } from '@shared/types';
+import type { ActiveDrink, FruitGarnishType, IceLevel, Language, RecipeId } from '@shared/types';
 import {
   BOBA_SCOOP_END_PROGRESS,
   BOBA_SCOOP_START_PROGRESS,
@@ -293,18 +293,51 @@ function drawDrinkCupAtStation(
 
   if (!usePlushCream && progress >= creamStartProgress) {
     const foamGrow = clamp01((progress - creamStartProgress) / creamSpan);
-    if (drink.recipeId === 'coffee_milk') {
+    if (recipe.id === 'coffee_salt') {
       drawSaltedCoffeeCreamCap(ctx, cupCx, liquidSurfaceY, foamGrow);
-    } else if (drink.recipeId === 'cacao') {
+    } else if (recipe.hasCreamCap) {
+      drawInnerFoamLayer(
+        ctx,
+        cupCx,
+        liquidSurfaceY,
+        recipe.layers.foamColor ?? recipe.secondaryColor,
+        foamGrow
+      );
+    } else if (recipe.recipeType === 'matcha') {
+      drawInnerFoamLayer(
+        ctx,
+        cupCx,
+        liquidSurfaceY,
+        recipe.layers.foamColor ?? recipe.secondaryColor,
+        foamGrow
+      );
+      drawMatchaDustingOnFoam(ctx, cupCx, liquidSurfaceY - 3, foamGrow);
+    } else if (recipe.id === 'cacao') {
       drawInnerFoamLayer(ctx, cupCx, liquidSurfaceY, '#F3DFCE', foamGrow);
-    } else if (drink.recipeId === 'thai_tea') {
-      drawInnerFoamLayer(ctx, cupCx, liquidSurfaceY, '#FFF6DC', foamGrow);
-    } else {
-      drawInnerFoamLayer(ctx, cupCx, liquidSurfaceY, recipe.secondaryColor, foamGrow);
-      if (drink.recipeId === 'matcha') {
-        drawMatchaDustingOnFoam(ctx, cupCx, liquidSurfaceY - 3, foamGrow);
-      }
     }
+  }
+
+  // Floating white lychee pulp pieces resting atop ice cubes for Lychee Tea
+  if (recipe.fruitType === 'lychee' && progress >= 78) {
+    const floatBob = Math.sin(elapsedSec * 3.2) * 0.9;
+    ctx.save();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    for (const [lx, ly] of [
+      [cupCx - 7, liquidSurfaceY + 4 + floatBob],
+      [cupCx + 6, liquidSurfaceY + 5 - floatBob],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(lx, ly, 4.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFDF9';
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(lx - 1.1, ly - 1.0, 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#FDE4EC';
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   ctx.restore();
@@ -317,16 +350,12 @@ function drawDrinkCupAtStation(
       Math.max(CUP_TOP_Y + 4, liquidSurfaceY + 2),
       recipe.accentColor,
       clamp01((progress - creamStartProgress) / creamSpan),
-      drink.recipeId === 'thai_tea'
+      recipe.recipeType === 'milktea_boba'
     );
   }
 
-  // 7. Fresh fruit garnish perched on rim (orange, peach, lime or gifted fruit_slice >= 78%)
-  const showFruitGarnish =
-    hasFruit ||
-    drink.recipeId === 'blue_citrus' ||
-    drink.recipeId === 'peach_tea' ||
-    drink.recipeId === 'lime_tea';
+  // 7. Fresh fruit garnish perched on rim
+  const showFruitGarnish = hasFruit || Boolean(recipe.hasFruitGarnish);
   if (showFruitGarnish && progress >= 78) {
     drawFruitGarnish(ctx, cupCx, recipe.fruitType, recipe.accentColor);
   }
@@ -594,6 +623,16 @@ function drawLiquidLayersByRecipe(
     }
     if (fill.layer2TopY !== null) {
       drawWavyLiquidBand(ctx, cupCx, fill.layer2TopY, fill.layer1TopY + 8, '#A7D397', elapsedSec, 2.2, 1.5);
+    }
+    return fill.surfaceY;
+  }
+
+  if (recipeId === 'coconut_coffee') {
+    if (fill.layer1TopY < CUP_BOTTOM_Y - 1) {
+      drawWavyLiquidBand(ctx, cupCx, fill.layer1TopY, fill.layer1BottomY, '#FFF9F0', elapsedSec, 2.0, 0);
+    }
+    if (fill.layer2TopY !== null) {
+      drawWavyLiquidBand(ctx, cupCx, fill.layer2TopY, fill.layer1TopY + 7, '#5B331E', elapsedSec, 1.8, 1.4);
     }
     return fill.surfaceY;
   }
@@ -1100,7 +1139,7 @@ function drawInnerFoamLayer(
 function drawFruitGarnish(
   ctx: CanvasRenderingContext2D,
   cupCx: number,
-  fruitType: 'leaf' | 'peach' | 'bean' | 'berry' | 'lime' | 'orange',
+  fruitType: FruitGarnishType,
   accentColor: string
 ): void {
   const gx = cupCx + CUP_TOP_HALF_W - 3;
@@ -1189,6 +1228,49 @@ function drawFruitGarnish(
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
     ctx.stroke();
+  } else if (fruitType === 'lychee') {
+    ctx.beginPath();
+    ctx.arc(0, -1.5, 6.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFDF9';
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(-1.6, -2.8, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#FDE4EC';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.ellipse(4.4, -7.8, 3.5, 1.8, 0.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#7FB86B';
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+  } else if (fruitType === 'guava') {
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.2, Math.PI, 0, false);
+    ctx.closePath();
+    ctx.fillStyle = '#7FB86B';
+    ctx.fill();
+    ctx.lineWidth = 2.3;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.4, Math.PI, 0, false);
+    ctx.closePath();
+    ctx.fillStyle = '#F9A8B8';
+    ctx.fill();
+
+    ctx.fillStyle = '#FFF3D6';
+    ctx.beginPath();
+    ctx.arc(-2.5, -2.5, 0.85, 0, Math.PI * 2);
+    ctx.arc(2.4, -2.3, 0.85, 0, Math.PI * 2);
+    ctx.arc(0, -4.4, 0.85, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.beginPath();
     ctx.arc(0, 0, 9, Math.PI, 0, false);

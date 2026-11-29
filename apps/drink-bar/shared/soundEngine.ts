@@ -41,10 +41,18 @@ const DANCE_PHONK_COWBELL: readonly number[] = [
 ];
 const DANCE_PHONK_BASS: readonly number[] = [82.41, 82.41, 73.42, 65.41, 61.74, 61.74, 65.41, 73.42];
 
+// Style 4: Vũ Đạo Idol — 150 BPM K-Pop / Anime Idol Dance Sparkle Anthem
+const DANCE_IDOL_MELODY: readonly number[] = [
+  523.25, 659.25, 783.99, 880.0, 1046.5, 987.77, 880.0, 783.99,
+  659.25, 783.99, 880.0, 987.77, 1046.5, 880.0, 783.99, 659.25,
+];
+const DANCE_IDOL_BASS: readonly number[] = [130.81, 130.81, 110.0, 110.0, 87.31, 87.31, 98.0, 98.0];
+
 const DANCE_BPM_MAP: Readonly<Record<DanceStyle, number>> = {
   heart_sway: 126,
   groove_wave: 114,
   party_hype: 138,
+  super_spin: 150,
 };
 
 export class WebAudioSoundEngine {
@@ -530,7 +538,7 @@ export class WebAudioSoundEngine {
       return null;
     }
     this.notifyUnlockListeners();
-    if (ctx.state === 'running') {
+    if ((ctx.state as AudioContextState) === 'running') {
       this.hasGestureActivation = true;
       this.flushPendingPlay();
       this.ensureCafeBgmStarted();
@@ -621,6 +629,7 @@ export class WebAudioSoundEngine {
         SMALL: 'heart_sway',
         MEDIUM: 'groove_wave',
         LARGE: 'party_hype',
+        SUPER: 'super_spin',
       };
       const resolvedStyle = danceStyle ?? styleMap[tier];
       const played = this.playDanceJingle(tier, resolvedStyle);
@@ -1206,6 +1215,7 @@ export class WebAudioSoundEngine {
       SMALL: GAMEPLAY_LIMITS.DANCE_SMALL_DURATION_MS / 1000,
       MEDIUM: GAMEPLAY_LIMITS.DANCE_MEDIUM_DURATION_MS / 1000,
       LARGE: GAMEPLAY_LIMITS.DANCE_LARGE_DURATION_MS / 1000,
+      SUPER: GAMEPLAY_LIMITS.DANCE_SUPER_DURATION_MS / 1000,
     };
     const totalSec = durationMap[tier];
     const now = ctx.currentTime + 0.015;
@@ -1229,6 +1239,11 @@ export class WebAudioSoundEngine {
 
     if (style === 'groove_wave') {
       this.scheduleGrooveChillTrack(ctx, now, totalSec, beatSec);
+      return true;
+    }
+
+    if (style === 'super_spin') {
+      this.scheduleSuperIdolTrack(ctx, now, totalSec, beatSec);
       return true;
     }
 
@@ -1374,6 +1389,55 @@ export class WebAudioSoundEngine {
       } else {
         // Fast driving offbeat EDM sleigh hi-hat
         this.scheduleMusicPercussion(ctx, t, 6600, 0.11, 0.045);
+      }
+    }
+  }
+
+  /**
+   * Style 4 ("Nhảy 4: Vũ Đạo Idol") — Upbeat 150 BPM K-Pop / Anime Idol Dance Anthem
+   * High-energy synth lead, bouncing idol bass, driving four-on-the-floor kick, double handclaps, and sparkle chimes.
+   */
+  private scheduleSuperIdolTrack(
+    ctx: AudioContext,
+    now: number,
+    totalSec: number,
+    beatSec: number
+  ): void {
+    const sixteenthSec = beatSec * 0.25;
+    const totalSixteenths = Math.max(16, Math.floor(totalSec / sixteenthSec));
+
+    // Dazzling opening riser & sparkle crash
+    this.schedulePopChirp(ctx, now, 440, 1760, 0.18, 0.22);
+    this.scheduleMusicPercussion(ctx, now, 4200, 0.22, 0.18);
+    this.scheduleKickDrum(ctx, now, 170, 45, 0.32, 0.18);
+
+    for (let i = 0; i < totalSixteenths; i += 1) {
+      const t = now + i * sixteenthSec;
+
+      // Catchy anime idol synth lead melody
+      if (i % 2 === 0) {
+        const eighthIdx = Math.floor(i / 2);
+        const melFreq = DANCE_IDOL_MELODY[eighthIdx % DANCE_IDOL_MELODY.length];
+        if (melFreq > 0) {
+          this.scheduleMusicTone(ctx, t, melFreq, 'sawtooth', 0.13, sixteenthSec * 1.8);
+          this.scheduleMusicTone(ctx, t, melFreq * 2, 'sine', 0.06, sixteenthSec * 1.2);
+        }
+      }
+
+      // Driving 150 BPM 4-on-the-floor beat & bouncy synth bass
+      if (i % 4 === 0) {
+        const beatIdx = Math.floor(i / 4);
+        this.scheduleKickDrum(ctx, t, 160, 42, 0.3, 0.12);
+        const bassFreq = DANCE_IDOL_BASS[beatIdx % DANCE_IDOL_BASS.length];
+        this.scheduleWarmSubBass(ctx, t + 0.015, bassFreq, 0.28, beatSec * 0.78);
+        if (beatIdx % 2 === 1) {
+          // Snappy double idol handclap on beats 2 & 4
+          this.scheduleMusicPercussion(ctx, t, 3100, 0.22, 0.075);
+          this.schedulePopChirp(ctx, t + 0.03, 620, 1380, 0.12, 0.05);
+        }
+      } else if (i % 2 === 1) {
+        // Fast sparkling idol hi-hat
+        this.scheduleMusicPercussion(ctx, t, 7200, 0.09, 0.035);
       }
     }
   }
