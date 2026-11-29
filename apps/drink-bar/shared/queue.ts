@@ -808,13 +808,10 @@ export function applyChatToState(
   const userOrderCount = countUserActiveAndQueuedOrders(nextState, userId);
   const maxPerUser = nextState.config.maxOrdersPerUser ?? 1;
 
-  // When few viewers / no queue from other viewers, allow up to MAX_FREE_QUEUE_USER_ORDERS cups total;
-  // when other viewers are queued, strictly enforce maxPerUser quota!
-  const MAX_FREE_QUEUE_USER_ORDERS = 10;
-  let effectiveLimit: number = GAMEPLAY_LIMITS.MAX_QUEUE_TOTAL;
-  if (maxPerUser > 0) {
-    effectiveLimit = isQueueFreeForUser ? MAX_FREE_QUEUE_USER_ORDERS : maxPerUser;
-  }
+  // The host's per-viewer cap applies even when nobody else is waiting yet: a viewer spamming the
+  // drink name into an empty shop would otherwise stack up cups that everyone arriving later must wait out.
+  // They can order again as soon as their current cup(s) are done. 0 = unlimited (host's choice).
+  const effectiveLimit: number = maxPerUser > 0 ? maxPerUser : GAMEPLAY_LIMITS.MAX_QUEUE_TOTAL;
   const remainingUserQuota = Math.max(0, effectiveLimit - userOrderCount);
   const totalQueued = nextState.vipQueue.length + nextState.normalQueue.length;
   const remainingStageSpace = Math.max(0, GAMEPLAY_LIMITS.MAX_QUEUE_TOTAL - totalQueued);
@@ -908,9 +905,14 @@ export function applyChatToState(
       requestedSpecs.length > maxAllowedThisTurn && !isSingleFlavorSwitchAttempt;
 
     if (isOverLimitOrder) {
+      // A viewer already at their cup cap who keeps spamming hears the "đủ ly rồi" line rarely,
+      // so their repeats don't crowd other viewers' announcements out of the TTS queue
+      const rejectCooldownMs =
+        maxAllowedThisTurn <= 0
+          ? GAMEPLAY_LIMITS.ORDER_QUOTA_FULL_NOTICE_COOLDOWN_MS
+          : GAMEPLAY_LIMITS.ORDER_SPAM_COOLDOWN_MS;
       const canNotifyReject =
-        spamRecord.lastRejectAt === 0 ||
-        now - spamRecord.lastRejectAt >= GAMEPLAY_LIMITS.ORDER_SPAM_COOLDOWN_MS;
+        spamRecord.lastRejectAt === 0 || now - spamRecord.lastRejectAt >= rejectCooldownMs;
       if (!canNotifyReject) {
         return { state: nextState, effects: {} };
       }

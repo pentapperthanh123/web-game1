@@ -22,24 +22,10 @@ export interface DrinkBarMessages {
   menuCardTitle: string;
   menuTypePrefix: string;
   giftCardTitle: string;
-  giftRowLikeLabel: string;
-  giftRowLikeDesc: string;
-  giftRowRoseLabel: string;
-  giftRowRoseDesc: string;
-  giftRowMediumLabel: string;
-  giftRowMediumDesc: string;
-  giftRowBigLabel: string;
-  giftRowBigDesc: string;
-  giftRowSuperLabel: string;
-  giftRowSuperDesc: string;
   ctaOrderTitle: string;
   ctaOrderChatHint: string;
   ctaOrderCustomizeHint: string;
   ctaDonateTitle: string;
-  ctaDanceSmall: string;
-  ctaDanceMedium: string;
-  ctaDanceLarge: string;
-  ctaDanceSuper: string;
   queueCardTitle: string;
   nowLabel: string;
   waitingIdle: string;
@@ -215,24 +201,10 @@ const EN_MESSAGES: DrinkBarMessages = {
   menuCardTitle: 'DRINK MENU',
   menuTypePrefix: 'type',
   giftCardTitle: 'GIFT PERKS',
-  giftRowLikeLabel: 'Like',
-  giftRowLikeDesc: 'Faster brew',
-  giftRowRoseLabel: 'Rose (1+)',
-  giftRowRoseDesc: 'VIP',
-  giftRowMediumLabel: 'Gift (5+)',
-  giftRowMediumDesc: 'Jump Queue + Groove Wave',
-  giftRowBigLabel: 'Big (10+)',
-  giftRowBigDesc: 'VIP Board + Party Hype',
-  giftRowSuperLabel: 'Super (20+)',
-  giftRowSuperDesc: 'Claim #1 Crown + Idol Spin',
   ctaOrderTitle: 'MENU',
   ctaOrderChatHint: 'Comment a drink:',
   ctaOrderCustomizeHint: 'less ice · less sugar · no ice',
   ctaDonateTitle: 'TIPS FOR DANCE',
-  ctaDanceSmall: 'Rose (1+): VIP + Heart Sway',
-  ctaDanceMedium: 'Gift (5+): Jump Queue #1 + Groove Wave',
-  ctaDanceLarge: 'Big (10+): VIP Board + Party Hype',
-  ctaDanceSuper: 'Super (20+): Claim #1 Crown + Idol Spin',
   queueCardTitle: 'ORDER QUEUE',
   nowLabel: 'NOW',
   waitingIdle: 'Type a drink keyword!',
@@ -410,24 +382,10 @@ const VI_MESSAGES: DrinkBarMessages = {
   menuCardTitle: 'MENU THỨC UỐNG',
   menuTypePrefix: 'gõ',
   giftCardTitle: 'QUY ĐỔI QUÀ',
-  giftRowLikeLabel: 'Like',
-  giftRowLikeDesc: 'Pha nhanh hơn',
-  giftRowRoseLabel: 'Rose (1+)',
-  giftRowRoseDesc: 'VIP',
-  giftRowMediumLabel: 'Gift (5+)',
-  giftRowMediumDesc: 'Chen Hàng + Sóng Tay',
-  giftRowBigLabel: 'Big (10+)',
-  giftRowBigDesc: 'Bảng Vàng + Quẩy Nhiệt',
-  giftRowSuperLabel: 'Super (20+)',
-  giftRowSuperDesc: 'Soán Ngôi #1 + Vũ Đạo Idol',
   ctaOrderTitle: 'MENU',
   ctaOrderChatHint: 'Gõ tên món vào chat:',
   ctaOrderCustomizeHint: 'ít đá · ít đường · không đá',
   ctaDonateTitle: 'TIẾT MỤC NHẢY',
-  ctaDanceSmall: 'Rose (1+): VIP + Bắn Tim',
-  ctaDanceMedium: 'Gift (5+): Chen Hàng #1 + Sóng Tay',
-  ctaDanceLarge: 'Big (10+): Lên Bảng Vàng VIP + Quẩy Nhiệt',
-  ctaDanceSuper: 'Super (20+): Soán Ngôi Top 1 + Vũ Đạo Idol',
   queueCardTitle: 'HÀNG CHỜ PHA',
   nowLabel: 'NOW',
   waitingIdle: 'Gõ tên món trên Menu!',

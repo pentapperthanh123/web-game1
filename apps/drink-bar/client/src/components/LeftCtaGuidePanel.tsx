@@ -1,10 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Heart, MessageCircle, Music, Sparkles, Star } from 'lucide-react';
-import { GAMEPLAY_LIMITS } from '@shared/config';
+import { Crown, Gift, Heart, MessageCircle, Music, Sparkles, Star, type LucideIcon } from 'lucide-react';
+import { GAMEPLAY_LIMITS, GIFT_TIER_THRESHOLDS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getMessages } from '@shared/i18n';
 import { DRINK_CATEGORIES, getRecipesByCategory } from '@shared/recipes';
 import { useDrinkBarStore } from '../store/drinkBarStore';
+
+interface DanceGuideRow {
+  labelKey: 'btnDanceSmall' | 'btnDanceMedium' | 'btnDanceLarge' | 'btnDanceSuper';
+  /** Gift value that unlocks this dance — shown as a gift icon + number, without any gift wording. */
+  minValue: number;
+  Icon: LucideIcon;
+  rowClass: string;
+  iconClass: string;
+}
+
+const DANCE_GUIDE_ROWS: readonly DanceGuideRow[] = [
+  { labelKey: 'btnDanceSmall', minValue: GIFT_TIER_THRESHOLDS.SMALL_MIN, Icon: Heart, rowClass: 'bg-[#FFF2F6] text-[#9E3A5A]', iconClass: 'text-[#E84A6F] fill-[#F4A6BE]' },
+  { labelKey: 'btnDanceMedium', minValue: GIFT_TIER_THRESHOLDS.MEDIUM_MIN, Icon: Sparkles, rowClass: 'bg-[#E8F6FA] text-[#1E6A7E]', iconClass: 'text-[#2E7E94]' },
+  { labelKey: 'btnDanceLarge', minValue: GIFT_TIER_THRESHOLDS.LARGE_MIN, Icon: Crown, rowClass: 'bg-[#FFF4C8] text-[#8A5200]', iconClass: 'text-[#C47C0E]' },
+  { labelKey: 'btnDanceSuper', minValue: GIFT_TIER_THRESHOLDS.SUPER_MIN, Icon: Star, rowClass: 'bg-[#F9ECFF] text-[#802078]', iconClass: 'text-[#C72BB8] fill-[#FAD02C]' },
+];
 
 const WallSignHanger: React.FC = () => (
   <svg
@@ -46,7 +62,7 @@ export const LeftCtaGuidePanel: React.FC = () => {
   const slideTitle = language === 'EN' ? activeCategory.slideTitleEn : activeCategory.slideTitleVi;
 
   return (
-    <div aria-label="Order and Donate to Dance guides" className="pointer-events-none">
+    <div aria-label="Order menu and dance guide" className="pointer-events-none">
       {/* Left Wall-Mounted Board: Auto-sliding 4-category menu (6.5s interval, exact fixed footprint) */}
       <aside className="absolute top-[92px] left-[8px] w-[184px] z-10">
         <WallSignHanger />
@@ -131,46 +147,23 @@ export const LeftCtaGuidePanel: React.FC = () => {
             </span>
           </div>
 
+          {/* Same names as the Admin dance buttons; no gift tiers listed (TikTok restricts gift-solicitation overlays) */}
           <div className="p-1.5 space-y-1 leading-tight">
-            <div className="rounded-[8px] bg-[#FFF2F6] border-[1.8px] border-[#3B2820] px-2 py-1 shadow-[0_1.5px_0_rgba(59,40,32,0.14)]">
-              <span className="flex items-center gap-1 text-[10.5px] font-black text-[#9E3A5A]">
-                <Heart className="w-3 h-3 text-[#E84A6F] fill-[#F4A6BE] shrink-0" strokeWidth={2.6} />
-                {msg.giftRowRoseLabel}
-              </span>
-              <span className="block text-[9.5px] font-black text-[#3B2820] mt-0.5">
-                {msg.giftRowRoseDesc} + {msg.danceNameHeart}
-              </span>
-            </div>
-
-            <div className="rounded-[8px] bg-[#E8F6FA] border-[1.8px] border-[#3B2820] px-2 py-1 shadow-[0_1.5px_0_rgba(59,40,32,0.14)]">
-              <span className="flex items-center gap-1 text-[10.5px] font-black text-[#1E6A7E]">
-                <Sparkles className="w-3 h-3 text-[#2E7E94] shrink-0" strokeWidth={2.6} />
-                {msg.giftRowMediumLabel}
-              </span>
-              <span className="block text-[9.5px] font-black text-[#3B2820] mt-0.5">
-                {msg.giftRowMediumDesc}
-              </span>
-            </div>
-
-            <div className="rounded-[8px] bg-[#FFF4C8] border-[1.8px] border-[#3B2820] px-2 py-1 shadow-[0_1.5px_0_rgba(59,40,32,0.14)]">
-              <span className="flex items-center gap-1 text-[10.5px] font-black text-[#8A5200]">
-                <Crown className="w-3 h-3 text-[#C47C0E] shrink-0" strokeWidth={2.6} />
-                {msg.giftRowBigLabel}
-              </span>
-              <span className="block text-[9.5px] font-black text-[#3B2820] mt-0.5">
-                {msg.giftRowBigDesc}
-              </span>
-            </div>
-
-            <div className="rounded-[8px] bg-[#F9ECFF] border-[1.8px] border-[#3B2820] px-2 py-1 shadow-[0_1.5px_0_rgba(59,40,32,0.14)]">
-              <span className="flex items-center gap-1 text-[10.5px] font-black text-[#802078]">
-                <Star className="w-3 h-3 text-[#C72BB8] fill-[#FAD02C] shrink-0" strokeWidth={2.4} />
-                {msg.giftRowSuperLabel}
-              </span>
-              <span className="block text-[9.5px] font-black text-[#3B2820] mt-0.5">
-                {msg.giftRowSuperDesc}
-              </span>
-            </div>
+            {DANCE_GUIDE_ROWS.map(({ labelKey, minValue, Icon, rowClass, iconClass }) => (
+              <div
+                key={labelKey}
+                className={`rounded-[8px] border-[1.8px] border-[#3B2820] pl-1.5 pr-1 py-[6px] shadow-[0_1.5px_0_rgba(59,40,32,0.14)] flex items-center justify-between gap-1 ${rowClass}`}
+              >
+                <span className="flex items-center gap-1 text-[10px] font-black tracking-tight min-w-0">
+                  <Icon className={`w-3 h-3 shrink-0 ${iconClass}`} strokeWidth={2.6} />
+                  <span className="truncate">{msg[labelKey]}</span>
+                </span>
+                <span className="shrink-0 inline-flex items-center gap-[2px] rounded-full bg-[#FFFDF9] border-[1.5px] border-[#3B2820] pl-[3px] pr-1 py-[1px] text-[9px] font-black text-[#3B2820] leading-none">
+                  <Gift className="w-[11px] h-[11px] text-[#E84A6F] shrink-0" strokeWidth={2.6} aria-hidden="true" />
+                  {minValue}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </aside>
