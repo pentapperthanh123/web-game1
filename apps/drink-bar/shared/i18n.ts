@@ -8,7 +8,7 @@ import type {
   SugarLevel,
   TikTokConnectionState,
 } from './types';
-import { getRecipeLabel } from './recipes';
+import { getRecipeLabel, isColdOnlyRecipe } from './recipes';
 
 export interface DrinkBarMessages {
   brandTitle: string;
@@ -1320,15 +1320,7 @@ export function formatTtsOrderMessage(
 
   // 3. Hot drink banter (Option A & Temperature variants)
   if (context?.isHot) {
-    const isColdOnlyDrink =
-      context.recipeId === 'berry_soda' ||
-      context.recipeId === 'passion_soda' ||
-      context.recipeId === 'blue_citrus' ||
-      context.recipeId === 'avocado_smoothie' ||
-      context.recipeId === 'strawberry_smoothie' ||
-      context.recipeId === 'mango_smoothie' ||
-      context.recipeId === 'watermelon_juice' ||
-      context.recipeId === 'guava_juice';
+    const isColdOnlyDrink = context.recipeId ? isColdOnlyRecipe(context.recipeId) : false;
 
     if (isColdOnlyDrink) {
       if (language === 'EN') {
@@ -1487,6 +1479,15 @@ export function formatTtsOrderMessage(
         `Nhiều đá lạnh buốt sảng khoái cho ${cleanName} nè, đã khát luôn!`,
       ]);
     }
+    if (ice === 'LESS') {
+      if (language === 'EN') {
+        return `Light ice for ${cleanName}! Smooth, chilled, and full of flavor!`;
+      }
+      return pickRandomVariant([
+        `Ít đá vừa mát vừa đậm vị cho ${cleanName} nè, chuẩn gu luôn nha!`,
+        `Quán bỏ ít đá cho ${cleanName} uống đỡ lạnh cổ mà vẫn thơm ngon nha!`,
+      ]);
+    }
     if (sugar === 'LESS') {
       if (language === 'EN') {
         return `Less sweet for ${cleanName}! Perfectly balanced and waistline friendly!`;
@@ -1572,6 +1573,12 @@ export function formatOrderSpeechBubble(
     return `Combo khủng của ${cleanName}! 🍹✨`;
   }
   if (isHot) {
+    if (isColdOnlyRecipe(recipeId)) {
+      if (language === 'EN') {
+        return `${cleanName}: Chilled ${drinkLabel}! 🧊😂`;
+      }
+      return `${cleanName}: ${drinkLabel} mát lạnh nhé! 🧊😂`;
+    }
     if (language === 'EN') {
       return `${cleanName}: Hot ${drinkLabel}! ☕♨️`;
     }

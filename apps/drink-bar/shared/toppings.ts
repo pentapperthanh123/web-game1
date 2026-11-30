@@ -49,7 +49,16 @@ export const TOPPING_LIST: readonly ToppingSpec[] = [
     nameVi: 'Sốt Socola',
     badgeColor: '#E2C7B8',
     layer: 'wall',
-    keywords: ['sot socola', 'sot chocolate', 'sot choco', 'sốt socola', 'sốt chocolate', 'drizzle'],
+    keywords: [
+      'sot socola',
+      'sot chocolate',
+      'sot choco',
+      'sot cacao',
+      'sốt socola',
+      'sốt chocolate',
+      'sốt cacao',
+      'drizzle',
+    ],
   },
   {
     id: 'cream_swirl',
@@ -252,8 +261,8 @@ export const BASIC_TOPPING_ROTATION: readonly ToppingId[] = [
 
 export const MATCHA_TOPPING_ROTATION: readonly ToppingId[] = [
   'cream_swirl',
-  'boba_pearls',
   'egg_pudding',
+  'choco_drizzle',
   'sparkle_aura',
 ];
 

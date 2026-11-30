@@ -23,7 +23,13 @@ import {
   tickInventoryAutoRestock,
   updateInventoryMaxCapacity,
 } from './inventory';
-import { getRecipeLabel, parseDrinkChat, pickRandomRecipeId, RECIPE_MAP } from './recipes';
+import {
+  getRecipeLabel,
+  isColdOnlyRecipe,
+  parseDrinkChat,
+  pickRandomRecipeId,
+  RECIPE_MAP,
+} from './recipes';
 import {
   GLOW_LAYER_TOPPINGS,
   mergeUniqueToppings,
@@ -709,9 +715,15 @@ function resolveUpdatedOrderPreferences(
   let isSeparateIce = Boolean(targetOrder.isSeparateIce);
 
   if (parsed.isHot) {
-    isHot = true;
-    isSeparateIce = false;
-    iceLevel = 'NONE';
+    if (isColdOnlyRecipe(recipeId)) {
+      isHot = false;
+      isSeparateIce = false;
+      iceLevel = 'NORMAL';
+    } else {
+      isHot = true;
+      isSeparateIce = false;
+      iceLevel = 'NONE';
+    }
   } else if (parsed.isSeparateIce) {
     isHot = false;
     isSeparateIce = true;
@@ -1035,6 +1047,9 @@ export function applyChatToState(
       const secretComboName = secretCombo
         ? resolveSecretComboName(spec.recipeId, spec.toppings, nextState.config.language) ?? undefined
         : undefined;
+      const isColdOnlyHotRequest = Boolean(spec.isHot && isColdOnlyRecipe(spec.recipeId));
+      const orderIceLevel: IceLevel = isColdOnlyHotRequest ? 'NORMAL' : spec.iceLevel;
+      const orderIsHot = isColdOnlyHotRequest ? false : spec.isHot;
 
       createdOrders.push({
         orderId: createOrderId('order'),
@@ -1043,8 +1058,8 @@ export function applyChatToState(
         toppings: spec.toppings,
         secretComboName,
         sugarLevel: spec.sugarLevel,
-        iceLevel: spec.iceLevel,
-        isHot: spec.isHot,
+        iceLevel: orderIceLevel,
+        isHot: orderIsHot,
         isSeparateIce: spec.isSeparateIce,
         isExtraBold: spec.isExtraBold,
         isExtraCreamy: spec.isExtraCreamy,
@@ -1078,6 +1093,7 @@ export function applyChatToState(
       spamRecord.totalOrdersPlaced = (spamRecord.totalOrdersPlaced ?? 0) + createdOrders.length;
       const totalUserCups = spamRecord.totalOrdersPlaced;
       const firstOrder = createdOrders[0];
+      const firstRequestedHot = Boolean(requestedSpecs[0]?.isHot || firstOrder.isHot);
 
       const speechText = formatOrderSpeechBubble(
         user.nickname,
@@ -1087,7 +1103,7 @@ export function applyChatToState(
         createdOrders.length,
         firstOrder.sugarLevel,
         firstOrder.iceLevel,
-        firstOrder.isHot,
+        firstRequestedHot,
         firstOrder.isSeparateIce,
         firstOrder.isExtraBold,
         firstOrder.isExtraCreamy,
@@ -1101,18 +1117,20 @@ export function applyChatToState(
 
       const isCurrentlyDancing = now < nextState.danceUntil;
       const msg = getMessages(nextState.config.language);
+      let nextSpeech = orderSpeech;
+      if (hadFollowHint) {
+        nextSpeech = {
+          text: msg.toppingFollowHintSpeech,
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        };
+      } else if (isCurrentlyDancing && nextState.bartenderSpeech) {
+        nextSpeech = nextState.bartenderSpeech;
+      }
       nextState = {
         ...nextState,
         inventory: workingInventory,
         normalQueue: [...nextState.normalQueue, ...createdOrders],
-        bartenderSpeech: hadFollowHint
-          ? {
-              text: msg.toppingFollowHintSpeech,
-              expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
-            }
-          : isCurrentlyDancing && nextState.bartenderSpeech
-          ? nextState.bartenderSpeech
-          : orderSpeech,
+        bartenderSpeech: nextSpeech,
       };
       const wasIdleBeforeOrder = nextState.activeDrink === null;
       nextState = promoteNextFromQueue(nextState, now);
@@ -1152,7 +1170,7 @@ export function applyChatToState(
                 batchCupsCount: createdOrders.length,
                 sugarLevel: firstOrder.sugarLevel,
                 iceLevel: firstOrder.iceLevel,
-                isHot: firstOrder.isHot,
+                isHot: firstRequestedHot,
                 isSeparateIce: firstOrder.isSeparateIce,
                 isExtraBold: firstOrder.isExtraBold,
                 isExtraCreamy: firstOrder.isExtraCreamy,
@@ -2019,9 +2037,16 @@ export function addToppingToActiveDrink(
     if (isBobaExcludedRecipe(nextActive.recipeId) && nextTopping === 'boba_pearls') {
       return { state, effects: {} };
     }
+    const mergedToppings = mergeUniqueToppings(nextActive.toppings, [nextTopping]);
+    const nextSecretCombo = resolveSecretCombo(nextActive.recipeId, mergedToppings);
+    const nextSecretComboName = nextSecretCombo
+      ? resolveSecretComboName(nextActive.recipeId, mergedToppings, state.config.language) ??
+        undefined
+      : nextActive.secretComboName;
     nextActive = {
       ...nextActive,
-      toppings: mergeUniqueToppings(nextActive.toppings, [nextTopping]),
+      toppings: mergedToppings,
+      secretComboName: nextSecretComboName,
       lastUpdatedAt: now,
     };
     didAdd = true;

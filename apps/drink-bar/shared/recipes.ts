@@ -162,14 +162,23 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'cf den nong',
       'cf nóng',
       'cf nong',
+      'cà phê đá',
+      'ca phe da',
+      'cafe đá',
+      'cafe da',
+      'cf đá',
+      'cf da',
       'cf đen',
       'cf den',
       'cfden',
       'cfd',
       'đen đá',
       'den da',
+      'đen nóng',
+      'den nong',
       'black coffee',
       'americano',
+      'espresso',
     ],
   },
   {
@@ -224,6 +233,8 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'cfs',
       'nâu đá',
       'nau da',
+      'nâu nóng',
+      'nau nong',
       'cf nâu',
       'cf nau',
       'cà phê',
@@ -234,7 +245,6 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'cafe',
       'cf',
       'coffee',
-      'espresso',
       'latte',
     ],
   },
@@ -309,6 +319,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     keywords: [
       'cà phê kem muối',
       'ca phe kem muoi',
+      'caphe kem muoi',
       'cafe kem muối',
       'cafe kem muoi',
       'cà phê muối đá',
@@ -409,13 +420,15 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     toolType: 'coffee_machine',
     fruitType: 'bean',
     hasCreamCap: false,
-    hasSteam: true,
+    hasSteam: false,
     usesShaker: true,
     keywords: [
       'cà phê cốt dừa',
       'ca phe cot dua',
+      'caphe cot dua',
       'cà phê dừa',
       'ca phe dua',
+      'caphe dua',
       'cafe cốt dừa',
       'cafe cot dua',
       'cafe dừa',
@@ -462,6 +475,10 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'tra sua truyen thong',
       'trà sữa thái đỏ',
       'tra sua thai do',
+      'trà thái đỏ',
+      'tra thai do',
+      'ts thái đỏ',
+      'ts thai do',
       'trà sữa latte',
       'tra sua latte',
       'hồng trà sữa',
@@ -648,14 +665,20 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'sua tuoi tran chau duong nau',
       'trà sữa trân châu đường đen',
       'tra sua tran chau duong den',
+      'trà sữa trân châu đường nâu',
+      'tra sua tran chau duong nau',
       'trà sữa đường đen',
       'tra sua duong den',
+      'trà sữa đường nâu',
+      'tra sua duong nau',
       'ts đường đen',
       'ts duong den',
       'trân châu đường đen',
       'tran chau duong den',
       'sữa tươi đường đen',
       'sua tuoi duong den',
+      'sữa tươi đường nâu',
+      'sua tuoi duong nau',
       'sữa đường đen',
       'sua duong den',
       'đường đen',
@@ -706,6 +729,10 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'ts dâu',
       'ts dau',
       'tsdau',
+      'sữa tươi dâu',
+      'sua tuoi dau',
+      'sữa dâu tây',
+      'sua dau tay',
       'sữa dâu',
       'sua dau',
       'strawberry milk tea',
@@ -798,8 +825,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'trà tắc',
       'tra tac',
       'tratac',
+      'trà quất',
+      'tra quat',
+      'traquat',
       'nước chanh',
       'nuoc chanh',
+      'chanh sả',
+      'chanh sa',
       'chanh tươi',
       'chanh tuoi',
       'chanh đá',
@@ -1031,6 +1063,12 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'cam vat',
       'cam đá',
       'cam da',
+      'cam mật ong',
+      'cam mat ong',
+      'cam đường',
+      'cam duong',
+      'cam sữa',
+      'cam sua',
       'orange juice',
       'orange',
     ],
@@ -1152,6 +1190,8 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'dau sua',
       'dâu dầm',
       'dau dam',
+      'st dâu tây',
+      'st dau tay',
       'st dâu',
       'st dau',
       'stdau',
@@ -1233,11 +1273,22 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'nuoc ep oi hong',
       'nước ép ổi',
       'nuoc ep oi',
+      'nước ổi hồng',
+      'nuoc oi hong',
+      'nước ổi',
+      'nuoc oi',
       'ép ổi hồng',
       'ep oi hong',
       'ép ổi',
       'ep oi',
       'epoi',
+      'ổi ép',
+      'oi ep',
+      'oiep',
+      'sinh tố ổi',
+      'sinh to oi',
+      'st ổi',
+      'st oi',
       'ổi hồng',
       'oi hong',
       'guava juice',
@@ -1836,10 +1887,18 @@ export function getBrewStep(
   return phases[phases.length - 1];
 }
 
+export function isColdOnlyRecipe(recipeId: RecipeId): boolean {
+  const recipe = RECIPE_MAP[recipeId];
+  return recipe.recipeType === 'soda' || recipe.recipeType === 'juice_smoothie';
+}
+
 export function isHotDrinkOrder(
-  drink: Pick<ActiveDrink, 'recipeId' | 'iceLevel' | 'isHot'> | null
+  drink: Pick<ActiveDrink, 'recipeId' | 'iceLevel' | 'isHot' | 'isSeparateIce'> | null
 ): boolean {
   if (!drink) return false;
+  if (drink.isSeparateIce || isColdOnlyRecipe(drink.recipeId)) {
+    return false;
+  }
   const recipe = RECIPE_MAP[drink.recipeId];
   return Boolean(drink.isHot || (recipe?.hasSteam && drink.iceLevel === 'NONE'));
 }
@@ -2321,8 +2380,9 @@ const LEADING_QTY_REGEX = /(?:^|[^a-z0-9])(\d{1,2})\s*(?:ly|coc|tach|chai|phan|s
 const TRAILING_QTY_REGEX =
   /^\s*(?:(?:x|\*)\s*(\d{1,2})|(\d{1,2})\s*(?:ly|coc|tach|chai|phan|suat|cai))(?=[^a-z0-9]|$)/;
 const BOLD_COFFEE_MODIFIER_REGEX =
-  /(^|[^a-z])(?:nhieu\s+(?:cafe|ca phe|cf)|extra\s+shot|double\s+shot)(?=[^a-z]|$)/gi;
+  /(^|[^a-z])(?:(?:nhieu|dam)\s+(?:cafe|ca phe|cf)|extra\s+shot|double\s+shot)(?=[^a-z]|$)/gi;
 const TRAILING_THEM_REGEX = /(?:^|[^a-z])them\s*$/;
+const TRAILING_SOT_REGEX = /(?:^|[^a-z])sot\s*$/;
 const COFFEE_SHOT_ALIAS_KEYWORDS = new Set(['cafe', 'ca phe', 'caphe', 'cf', 'coffee']);
 
 interface SegmentModifiers {
@@ -2481,6 +2541,14 @@ function scanDrinkMatchesInSegment(cleanedSegment: string): ScannedDrinkMatch[] 
     if (recipeId) {
       const kwStart = match.index + match[1].length;
       const kwEnd = kwStart + matchedKw.length;
+      const beforeMatch = cleanedSegment.slice(0, kwStart);
+
+      // Protect chocolate/cacao sauce toppings ("sốt socola", "sốt choco", "sốt cacao") from spawning a Cacao drink
+      if (recipeId === 'cacao' && TRAILING_SOT_REGEX.test(beforeMatch)) {
+        match = DRINK_SCAN_REGEX.exec(cleanedSegment);
+        continue;
+      }
+
       const prevMatch = matches[matches.length - 1];
       const betweenPrev = prevMatch ? cleanedSegment.slice(prevMatch.kwEnd, kwStart) : '';
 

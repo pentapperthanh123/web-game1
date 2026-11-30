@@ -339,16 +339,17 @@ class DrinkBarTtsEngine {
     }
 
     this.isBaristaDozing = false;
-    const effectiveLabel = secretComboName
-      ? secretComboName
-      : toppings && toppings.length > 0 && (!recipeIds || recipeIds.length <= 1)
-      ? `${getRecipeLabel(recipeId, language, true)} thêm ${getToppingLabel(toppings[0], language)}`
-      : null;
-
     const orderedIds = recipeIds && recipeIds.length > 0 ? recipeIds : [recipeId];
-    const drinkLabels = effectiveLabel
-      ? [effectiveLabel]
-      : orderedIds.map((id) => getRecipeLabel(id, language, true));
+    const firstLabel = this.formatDrinkLabelWithToppings(
+      orderedIds[0],
+      language,
+      toppings,
+      secretComboName
+    );
+    const drinkLabels =
+      orderedIds.length === 1
+        ? [firstLabel]
+        : [firstLabel, ...orderedIds.slice(1).map((id) => getRecipeLabel(id, language, true))];
     const summaryLabel = formatMultiDrinkLabel(drinkLabels, language);
     const shortNameFallback = formatTtsShortOrderWithNameFallback(nickname, language);
     const singleFallback = this.buildGenericOrderFallback(drinkLabels[0], language);
@@ -436,6 +437,25 @@ class DrinkBarTtsEngine {
     });
   }
 
+  private formatDrinkLabelWithToppings(
+    recipeId: RecipeId,
+    language: Language,
+    toppings?: readonly ToppingId[],
+    secretComboName?: string
+  ): string {
+    if (secretComboName) {
+      return secretComboName;
+    }
+    const baseLabel = getRecipeLabel(recipeId, language, true);
+    if (!toppings || toppings.length === 0) {
+      return baseLabel;
+    }
+    const joiner = language === 'EN' ? ' and ' : ' và ';
+    const connector = language === 'EN' ? 'with' : 'thêm';
+    const toppingNames = toppings.map((id) => getToppingLabel(id, language)).join(joiner);
+    return `${baseLabel} ${connector} ${toppingNames}`;
+  }
+
   public prewarmReady(
     orderId: string,
     nickname: string,
@@ -447,11 +467,12 @@ class DrinkBarTtsEngine {
     toppings?: readonly ToppingId[]
   ): void {
     if (!this.enabled) return;
-    const effectiveLabel = secretComboName
-      ? secretComboName
-      : toppings && toppings.length > 0
-      ? `${getRecipeLabel(recipeId, language, true)} thêm ${getToppingLabel(toppings[0], language)}`
-      : getRecipeLabel(recipeId, language, true);
+    const effectiveLabel = this.formatDrinkLabelWithToppings(
+      recipeId,
+      language,
+      toppings,
+      secretComboName
+    );
     const text = formatTtsReadyMessage(
       nickname,
       effectiveLabel,
@@ -475,11 +496,12 @@ class DrinkBarTtsEngine {
     toppings?: readonly ToppingId[]
   ): void {
     if (!this.enabled) return;
-    const effectiveLabel = secretComboName
-      ? secretComboName
-      : toppings && toppings.length > 0
-      ? `${getRecipeLabel(recipeId, language, true)} thêm ${getToppingLabel(toppings[0], language)}`
-      : getRecipeLabel(recipeId, language, true);
+    const effectiveLabel = this.formatDrinkLabelWithToppings(
+      recipeId,
+      language,
+      toppings,
+      secretComboName
+    );
     const text = formatTtsReadyMessage(
       nickname,
       effectiveLabel,

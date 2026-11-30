@@ -2,6 +2,7 @@ import { DRINK_BAR_PALETTE, GAMEPLAY_LIMITS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import {
   formatBrewStepBadge,
+  isHotDrinkOrder,
   RECIPE_BREW_PHASES,
   RECIPE_MAP,
 } from '@shared/recipes';
@@ -255,9 +256,9 @@ function drawDrinkCupAtStation(
     elapsedSec
   );
 
-  // Boba pearls appear for thai_tea OR any drink with boba_pearls topping (43%+)!
+  // Boba pearls appear for boba milk teas (recipe.hasBoba) OR any drink with boba_pearls topping (43%+)!
   const hasBottomBoba =
-    (drink.recipeId === 'thai_tea' || drink.toppings.includes('boba_pearls')) &&
+    (Boolean(recipe.hasBoba) || drink.toppings.includes('boba_pearls')) &&
     progress >= BOBA_SCOOP_START_PROGRESS + 1;
   const hasJelly =
     drink.toppings.includes('jelly_cubes') &&
@@ -287,11 +288,20 @@ function drawDrinkCupAtStation(
     elapsedSec
   );
 
-  // Bottom toppings:
-  // When boba + jelly/pudding coexist, boba shifts left and jelly/pudding shifts right
-  const isBottomDuo = hasBottomBoba && (hasJelly || hasPudding);
-  const bobaShiftX = isBottomDuo ? -7 : 0;
-  const secondaryShiftX = isBottomDuo ? 7 : 0;
+  // Bottom toppings layout: separate horizontally whenever 2+ bottom toppings coexist
+  const bottomToppingCount = Number(hasBottomBoba) + Number(hasJelly) + Number(hasPudding);
+  const isBottomDuo = bottomToppingCount >= 2;
+  let bobaShiftX = 0;
+  let jellyShiftX = 0;
+  let puddingShiftX = 0;
+  if (hasBottomBoba && (hasJelly || hasPudding)) {
+    bobaShiftX = -7;
+    jellyShiftX = 7;
+    puddingShiftX = 7;
+  } else if (hasJelly && hasPudding) {
+    jellyShiftX = -7;
+    puddingShiftX = 7;
+  }
   const hasLiquidYet = progress >= 60;
 
   if (hasBottomBoba) {
@@ -314,7 +324,7 @@ function drawDrinkCupAtStation(
     if (jellyAlpha > 0.05) {
       drawJellyCubes(
         ctx,
-        cupCx + secondaryShiftX,
+        cupCx + jellyShiftX,
         liquidSurfaceY,
         elapsedSec,
         jellyAlpha,
@@ -329,7 +339,7 @@ function drawDrinkCupAtStation(
     if (puddingAlpha > 0.05) {
       drawEggPudding(
         ctx,
-        cupCx + secondaryShiftX,
+        cupCx + puddingShiftX,
         liquidSurfaceY,
         elapsedSec,
         puddingAlpha,
@@ -352,11 +362,11 @@ function drawDrinkCupAtStation(
     }
   }
 
-  // Cream Cheese (thai_tea >= 77%) / Salted Cream (cafe >= 78%) / Inner Foam (>= 78%) added ONLY AFTER main liquid pour finishes!
+  // Cream Cheese (milktea_boba >= 77%) / Salted Cream (coffee/cacao >= 78%) / Inner Foam (>= 78%) added ONLY AFTER main liquid pour finishes!
   let creamStartProgress = 78;
-  if (drink.recipeId === 'thai_tea') {
+  if (recipe.recipeType === 'milktea_boba') {
     creamStartProgress = THAI_TEA_CREAM_START_PROGRESS;
-  } else if (drink.recipeId === 'coffee_milk' || drink.recipeId === 'cacao') {
+  } else if (recipe.recipeType === 'coffee' || recipe.recipeType === 'cacao') {
     creamStartProgress = CAFE_CREAM_START_PROGRESS;
   }
   const creamSpan = Math.max(4, 84 - creamStartProgress);
@@ -443,13 +453,13 @@ function drawDrinkCupAtStation(
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
-  // Warm aromatic coffee steam wisps rising from open cup during coffee pour before lid seals
+  const isHotOrder = isHotDrinkOrder(drink);
+  // Warm aromatic steam wisps for hot drinks (stays visible after sealing) or during coffee/cacao pour
   if (
-    drink.recipeId === 'coffee_milk' &&
-    progress >= 56 &&
-    progress < LID_PICKUP_END_PROGRESS
+    (isHotOrder && progress >= 56) ||
+    (recipe.hasSteam && progress >= 56 && progress < LID_PICKUP_END_PROGRESS)
   ) {
-    drawRisingSteamWisps(ctx, cupCx, CUP_TOP_Y - 2, elapsedSec);
+    drawRisingSteamWisps(ctx, cupCx, CUP_TOP_Y - (isHotOrder ? 10 : 2), elapsedSec);
   }
 
   if (progress >= LID_PICKUP_END_PROGRESS) {
@@ -468,8 +478,8 @@ function drawDrinkCupAtStation(
       drawLidSnapGleam(ctx, cupCx, CUP_TOP_Y, snapT);
     }
 
-    // 9b. Clean Takeaway Straw inserted strictly after lid seal (>= 96%)
-    if (progress >= STRAW_INSERT_START_PROGRESS) {
+    // 9b. Clean Takeaway Straw inserted strictly after lid seal (>= 96%) — skipped for hot drinks
+    if (!isHotOrder && progress >= STRAW_INSERT_START_PROGRESS) {
       const insertT =
         drink.phase === 'SHOWCASE'
           ? 1
@@ -679,6 +689,40 @@ function resolveIceCubeCount(iceLevel: IceLevel): number {
   }
 }
 
+function drawBrownSugarTigerStripes(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  topY: number
+): void {
+  const leftX = cupCx - CUP_BOTTOM_HALF_W + 4;
+  const rightX = cupCx + CUP_BOTTOM_HALF_W - 4;
+  const startY = Math.max(CUP_TOP_Y + 14, topY + 3);
+  const bottomY = CUP_BOTTOM_Y - 10;
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(109, 62, 32, 0.78)';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+
+  ctx.beginPath();
+  ctx.moveTo(leftX, startY);
+  ctx.bezierCurveTo(leftX + 10, startY + 14, leftX - 2, startY + 28, leftX + 8, bottomY);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(rightX, startY + 5);
+  ctx.bezierCurveTo(rightX - 11, startY + 18, rightX + 1, startY + 32, rightX - 7, bottomY);
+  ctx.stroke();
+
+  ctx.lineWidth = 2.0;
+  ctx.strokeStyle = 'rgba(142, 82, 38, 0.55)';
+  ctx.beginPath();
+  ctx.moveTo(cupCx - 3, startY + 8);
+  ctx.quadraticCurveTo(cupCx + 6, startY + 24, cupCx - 4, bottomY - 4);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawLiquidLayersByRecipe(
   ctx: CanvasRenderingContext2D,
   cupCx: number,
@@ -686,70 +730,176 @@ function drawLiquidLayersByRecipe(
   progress: number,
   elapsedSec: number
 ): number {
+  const recipe = RECIPE_MAP[recipeId];
   const fill = computeLiquidFillSnapshot(recipeId, progress);
 
-  if (recipeId === 'matcha') {
+  if (recipe.recipeType === 'matcha') {
     if (fill.layer1TopY < CUP_BOTTOM_Y - 1) {
-      drawWavyLiquidBand(ctx, cupCx, fill.layer1TopY, fill.layer1BottomY, '#FFFDF7', elapsedSec, 2.4, 0);
+      drawWavyLiquidBand(
+        ctx,
+        cupCx,
+        fill.layer1TopY,
+        fill.layer1BottomY,
+        recipe.layers.bottomColor,
+        elapsedSec,
+        2.4,
+        0
+      );
     }
     if (fill.layer2TopY !== null) {
-      drawWavyLiquidBand(ctx, cupCx, fill.layer2TopY, fill.layer1TopY + 8, '#A7D397', elapsedSec, 2.2, 1.5);
+      drawWavyLiquidBand(
+        ctx,
+        cupCx,
+        fill.layer2TopY,
+        fill.layer1TopY + 8,
+        recipe.layers.topColor ?? recipe.baseColor,
+        elapsedSec,
+        2.2,
+        1.5
+      );
     }
     return fill.surfaceY;
   }
 
   if (recipeId === 'coconut_coffee') {
     if (fill.layer1TopY < CUP_BOTTOM_Y - 1) {
-      drawWavyLiquidBand(ctx, cupCx, fill.layer1TopY, fill.layer1BottomY, '#FFF9F0', elapsedSec, 2.0, 0);
+      drawWavyLiquidBand(
+        ctx,
+        cupCx,
+        fill.layer1TopY,
+        fill.layer1BottomY,
+        recipe.layers.bottomColor,
+        elapsedSec,
+        2.0,
+        0
+      );
     }
     if (fill.layer2TopY !== null) {
-      drawWavyLiquidBand(ctx, cupCx, fill.layer2TopY, fill.layer1TopY + 7, '#5B331E', elapsedSec, 1.8, 1.4);
-    }
-    return fill.surfaceY;
-  }
-
-  if (recipeId === 'coffee_milk' || recipeId === 'cacao') {
-    const baseHex = recipeId === 'cacao' ? '#7B462B' : '#613820';
-    const topTint = recipeId === 'cacao' ? 'rgba(168, 108, 72, 0.24)' : 'rgba(138, 86, 48, 0.24)';
-    const bottomTint = recipeId === 'cacao' ? 'rgba(66, 30, 14, 0.38)' : 'rgba(48, 24, 12, 0.34)';
-    if (fill.layer1TopY < CUP_BOTTOM_Y - 1) {
-      drawWavyLiquidBand(ctx, cupCx, fill.layer1TopY, fill.layer1BottomY, baseHex, elapsedSec, 1.5, 1.2);
-      const roastGrad = ctx.createLinearGradient(0, fill.layer1TopY, 0, CUP_BOTTOM_Y);
-      roastGrad.addColorStop(0, topTint);
-      roastGrad.addColorStop(1, bottomTint);
-      ctx.fillStyle = roastGrad;
-      ctx.fillRect(
-        cupCx - CUP_TOP_HALF_W,
-        fill.layer1TopY,
-        CUP_TOP_HALF_W * 2,
-        Math.max(0, CUP_BOTTOM_Y - fill.layer1TopY + 2)
+      drawWavyLiquidBand(
+        ctx,
+        cupCx,
+        fill.layer2TopY,
+        fill.layer1TopY + 7,
+        recipe.layers.topColor ?? recipe.baseColor,
+        elapsedSec,
+        1.8,
+        1.4
       );
     }
     return fill.surfaceY;
   }
 
-  if (recipeId === 'berry_soda') {
+  if (recipe.recipeType === 'soda') {
     if (fill.layer1TopY < CUP_BOTTOM_Y - 1) {
-      drawWavyLiquidBand(ctx, cupCx, fill.layer1TopY, fill.layer1BottomY, '#E04F6D', elapsedSec, 1.6, 0.3);
+      drawWavyLiquidBand(
+        ctx,
+        cupCx,
+        fill.layer1TopY,
+        fill.layer1BottomY,
+        recipe.layers.bottomColor,
+        elapsedSec,
+        1.6,
+        0.3
+      );
     }
     if (fill.layer2TopY !== null) {
-      drawWavyLiquidBand(ctx, cupCx, fill.layer2TopY, fill.layer1TopY + 6, '#7FC8D9', elapsedSec, 2.0, 1.4);
+      drawWavyLiquidBand(
+        ctx,
+        cupCx,
+        fill.layer2TopY,
+        fill.layer1TopY + 6,
+        recipe.layers.topColor ?? recipe.baseColor,
+        elapsedSec,
+        2.0,
+        1.4
+      );
       drawFizzBubbles(ctx, cupCx, fill.layer2TopY + 5, CUP_BOTTOM_Y - 6, elapsedSec);
     }
     return fill.surfaceY;
   }
 
-  // Uniform single-layer drinks: thai_tea, peach_tea, lime_tea, blue_citrus
+  if (recipe.recipeType === 'coffee' || recipe.recipeType === 'cacao') {
+    if (fill.layer1TopY < CUP_BOTTOM_Y - 1) {
+      if (recipe.layers.topColor && recipe.layers.bottomRatio) {
+        const filledHeight = Math.max(0, CUP_BOTTOM_Y - fill.layer1TopY);
+        const splitY = CUP_BOTTOM_Y - filledHeight * recipe.layers.bottomRatio;
+        drawWavyLiquidBand(
+          ctx,
+          cupCx,
+          fill.layer1TopY,
+          fill.layer1BottomY,
+          recipe.layers.topColor,
+          elapsedSec,
+          1.5,
+          1.2
+        );
+        drawWavyLiquidBand(
+          ctx,
+          cupCx,
+          splitY,
+          fill.layer1BottomY,
+          recipe.layers.bottomColor,
+          elapsedSec,
+          1.2,
+          0.4
+        );
+      } else {
+        const baseHex = recipe.layers.bottomColor;
+        const topTint =
+          recipe.recipeType === 'cacao' ? 'rgba(168, 108, 72, 0.24)' : 'rgba(138, 86, 48, 0.22)';
+        const bottomTint =
+          recipe.recipeType === 'cacao' ? 'rgba(66, 30, 14, 0.38)' : 'rgba(42, 20, 10, 0.36)';
+        drawWavyLiquidBand(
+          ctx,
+          cupCx,
+          fill.layer1TopY,
+          fill.layer1BottomY,
+          baseHex,
+          elapsedSec,
+          1.5,
+          1.2
+        );
+        const roastGrad = ctx.createLinearGradient(0, fill.layer1TopY, 0, CUP_BOTTOM_Y);
+        roastGrad.addColorStop(0, topTint);
+        roastGrad.addColorStop(1, bottomTint);
+        ctx.fillStyle = roastGrad;
+        ctx.fillRect(
+          cupCx - CUP_TOP_HALF_W,
+          fill.layer1TopY,
+          CUP_TOP_HALF_W * 2,
+          Math.max(0, CUP_BOTTOM_Y - fill.layer1TopY + 2)
+        );
+      }
+    }
+    return fill.surfaceY;
+  }
+
+  // Uniform single-layer drinks: milkteas, fruit teas, juices & smoothies
   if (fill.layer1TopY < CUP_BOTTOM_Y - 1) {
-    const recipe = RECIPE_MAP[recipeId];
-    drawWavyLiquidBand(ctx, cupCx, fill.layer1TopY, fill.layer1BottomY, recipe.baseColor, elapsedSec, 1.8, 0.6);
-    if (recipeId === 'thai_tea') {
+    drawWavyLiquidBand(
+      ctx,
+      cupCx,
+      fill.layer1TopY,
+      fill.layer1BottomY,
+      recipe.layers.bottomColor,
+      elapsedSec,
+      1.8,
+      0.6
+    );
+    if (recipe.hasTigerStripe) {
+      drawBrownSugarTigerStripes(ctx, cupCx, fill.layer1TopY);
+    } else if (recipeId === 'thai_tea') {
       const sugarGrad = ctx.createLinearGradient(0, CUP_BOTTOM_Y - 24, 0, CUP_BOTTOM_Y + 2);
       sugarGrad.addColorStop(0, 'rgba(116, 66, 36, 0)');
       sugarGrad.addColorStop(1, 'rgba(116, 66, 36, 0.34)');
       ctx.fillStyle = sugarGrad;
       ctx.fillRect(cupCx - CUP_TOP_HALF_W, CUP_BOTTOM_Y - 24, CUP_TOP_HALF_W * 2, 26);
-    } else if (recipeId === 'blue_citrus' || recipeId === 'peach_tea' || recipeId === 'lime_tea') {
+    } else if (
+      recipeId === 'blue_citrus' ||
+      recipeId === 'peach_tea' ||
+      recipeId === 'lime_tea' ||
+      recipeId === 'strawberry_tea'
+    ) {
       drawFreshCitrusPulp(ctx, cupCx, fill.layer1TopY, fill.layer1BottomY, elapsedSec);
     }
   }
@@ -815,9 +965,9 @@ function drawIceDropAndFloatingCubes(
 
   const phases = RECIPE_BREW_PHASES[recipeId];
   const icePhase = phases.find((p) => p.action === 'add_ice');
-  // For thai_tea, boba is scooped first (42..49%) and ice drops right after (49..56%)
+  // For boba milk teas, boba is scooped first (42..49%) and ice drops right after (49..56%)
   const iceStart =
-    recipeId === 'thai_tea' ? BOBA_SCOOP_END_PROGRESS : (icePhase?.minProgress ?? 42);
+    RECIPE_MAP[recipeId]?.hasBoba ? BOBA_SCOOP_END_PROGRESS : (icePhase?.minProgress ?? 42);
   const iceEnd = icePhase?.maxProgress ?? 56;
 
   // Ice appears once dropping starts (iceStart) and STAYS floating smoothly through pouring, sealing, and finished cup!
