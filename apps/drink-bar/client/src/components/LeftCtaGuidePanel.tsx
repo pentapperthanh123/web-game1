@@ -131,12 +131,6 @@ export const LeftCtaGuidePanel: React.FC = () => {
                 </div>
               ))}
             </div>
-
-            <div className="rounded-[6px] bg-[#F9EFE2] border-[1.2px] border-[#3B2820]/45 px-1 py-[2px] text-center">
-              <p className="text-[8.5px] font-black text-[#5C4033] leading-tight">
-                {msg.ctaOrderCustomizeHint}
-              </p>
-            </div>
           </div>
         </div>
       </aside>
