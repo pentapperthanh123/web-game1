@@ -151,12 +151,6 @@ function runTtsSideEffect(
     );
     return;
   }
-  if (hint.kind === 'follow_hint') {
-    drinkBarTts.enqueueFollowHint(hint.nickname, lang);
-    return;
-  }
-    return;
-  }
   if (hint.kind === 'switch' && hint.recipeId) {
     drinkBarTts.enqueueFlavorSwitch(hint.nickname, hint.recipeId, lang, hint.switchCount ?? 1);
     return;
