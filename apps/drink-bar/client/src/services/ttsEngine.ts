@@ -12,6 +12,7 @@ import {
   formatTtsOrdersPausedMessage,
   formatTtsOverLimitMessage,
   formatTtsBrewingActiveReminderMessage,
+  formatTtsGroupedReadyMessage,
   formatTtsReadyMessage,
   formatTtsRecruitmentTeaseMessage,
   formatTtsShortOrderWithNameFallback,
@@ -62,6 +63,7 @@ interface TtsQueueItem {
   createdAt: number;
   donors?: string[];
   orderEntries?: GroupedOrderTtsEntry[];
+  readyEntries?: { nickname: string; drinkLabel: string }[];
   danceStyle?: DanceStyle;
   isManual?: boolean;
   onDone?: () => void;
@@ -361,9 +363,9 @@ class DrinkBarTtsEngine {
         ? [multiFallback, shortNameFallback, singleFallback]
         : [shortNameFallback, singleFallback];
 
-    // If another order intro is already queued while speaking, combine them cleanly with matching multi-drink fallback
+    // If another order intro is already queued, coalesce them into a single batch speech to prevent flooding
     const existingPendingOrder = this.queue.find((q) => q.slotKind === 'order');
-    if (existingPendingOrder && this.isSpeaking) {
+    if (existingPendingOrder) {
       const merged = [
         ...(existingPendingOrder.orderEntries ?? []),
         { nickname, drinkLabel: summaryLabel },
@@ -424,6 +426,10 @@ class DrinkBarTtsEngine {
     secretComboName?: string
   ): void {
     if (!this.enabled) return;
+    // When queue is busy or orders are pending, skip start_brew announcements so they do not crowd out order/ready speeches
+    if (this.queue.some((q) => q.slotKind === 'order' || q.slotKind === 'ready' || q.slotKind === 'donate')) {
+      return;
+    }
     this.isBaristaDozing = false;
     const drinkLabel = secretComboName || getRecipeLabel(recipeId, language, true);
     const text = formatTtsStartBrewMessage(nickname, drinkLabel, language);
@@ -514,6 +520,28 @@ class DrinkBarTtsEngine {
     );
     const shortNameFallback = formatTtsShortReadyWithNameFallback(nickname, language);
     const fallbackTexts = [shortNameFallback, this.buildGenericReadyFallback(effectiveLabel, language)];
+    // If another ready announcement is already pending, combine them into a consolidated batch announcement
+    const existingPendingReady = this.queue.find((q) => q.slotKind === 'ready');
+    if (existingPendingReady) {
+      const merged = [
+        ...(existingPendingReady.readyEntries ?? [
+          { nickname: existingPendingReady.donors?.[0] || 'bạn yêu', drinkLabel: existingPendingReady.text },
+        ]),
+        { nickname, drinkLabel: effectiveLabel },
+      ].slice(-MAX_COALESCED_ORDER_ENTRIES);
+      const mergedText = formatTtsGroupedReadyMessage(merged, language);
+      const mergedFallback = formatTtsGenericOrderFallback(
+        merged.map((entry) => entry.drinkLabel),
+        language
+      );
+      existingPendingReady.readyEntries = merged;
+      existingPendingReady.language = language;
+      existingPendingReady.text = mergedText;
+      existingPendingReady.fallbackTexts = [mergedFallback, shortNameFallback];
+      existingPendingReady.createdAt = Date.now();
+      return;
+    }
+
     // Never let start_brew or chat order chatter block/expire a cup's ready announcement
     const shouldPreempt =
       this.isSpeaking && this.currentPriority !== null && this.currentPriority >= PRIORITY_START_BREW;
@@ -523,6 +551,8 @@ class DrinkBarTtsEngine {
       text,
       fallbackTexts,
       language,
+      readyEntries: [{ nickname, drinkLabel: effectiveLabel }],
+      donors: [nickname],
       preemptCurrent: shouldPreempt,
     });
   }

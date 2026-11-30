@@ -1745,9 +1745,40 @@ export function formatTtsGroupedOrderMessage(
   });
   const summary = parts.join(', ');
   if (language === 'EN') {
-    return `Got fresh orders right up: ${summary}!`;
+    return pickRandomVariant([
+      `Rush orders up: ${summary}! Shaking them all up!`,
+      `Got fresh orders: ${summary}! On it right away!`,
+    ]);
   }
-  return `Chốt đơn liên tục luôn nè: ${summary}!`;
+  return pickRandomVariant([
+    `Chốt đơn liền một mẻ: ${summary}! Quán pha liền tay nha!`,
+    `Lên đơn combo nhiều bạn luôn nè: ${summary}! Đợi quán xíu xiu nha!`,
+    `Gom đơn pha nhanh cho cả nhà: ${summary}! Có liền tay nè!`,
+  ]);
+}
+
+export function formatTtsGroupedReadyMessage(
+  entries: readonly { nickname: string; drinkLabel: string }[],
+  language: Language
+): string {
+  if (entries.length === 0) return '';
+  if (entries.length === 1) {
+    return formatTtsReadyMessage(entries[0].nickname, entries[0].drinkLabel, language);
+  }
+  const parts = entries.map((entry) => {
+    const cleanName = sanitizeTtsNickname(entry.nickname, language);
+    return language === 'EN'
+      ? `${entry.drinkLabel} for ${cleanName}`
+      : `${entry.drinkLabel} của ${cleanName}`;
+  });
+  const summary = parts.join(', ');
+  if (language === 'EN') {
+    return `Ting! Ready for pickup: ${summary}! Enjoy everyone!`;
+  }
+  return pickRandomVariant([
+    `Ting ting! Xong mẻ nước ngon lành: ${summary}! Mời cả nhà nhận nước nha!`,
+    `Đã hoàn thành các món: ${summary}! Nhận nước liền tay thôi các bạn yêu ơi!`,
+  ]);
 }
 
 export function formatTtsStartBrewMessage(
