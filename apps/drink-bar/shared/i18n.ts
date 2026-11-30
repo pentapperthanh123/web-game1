@@ -2117,6 +2117,35 @@ export function formatOrderWaitingReminderSpeech(
   ]);
 }
 
+export function formatBrewingActiveReminderSpeech(
+  nickname: string,
+  recipeId: RecipeId,
+  language: Language
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  const drinkLabel = getRecipeLabel(recipeId, language, true);
+  if (language === 'EN') {
+    return `Currently brewing ${drinkLabel} for ${cleanName}! Please wait for your turn 🙏`;
+  }
+  return `Đang pha ${drinkLabel} cho bạn ${cleanName} rồi nha, vui lòng đợi lượt tiếp theo giúp quán nhé! 🙏`;
+}
+
+export function formatTtsBrewingActiveReminderMessage(
+  nickname: string,
+  recipeId: RecipeId,
+  language: Language
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  const drinkLabel = getRecipeLabel(recipeId, language, true);
+  if (language === 'EN') {
+    return `Currently brewing ${drinkLabel} for ${cleanName}! Please wait for the next turn!`;
+  }
+  return pickRandomVariant([
+    `Quán đang pha ${drinkLabel} cho bạn ${cleanName} rồi nha, vui lòng đợi lượt tiếp theo giúp quán nhé!`,
+    `Ly ${drinkLabel} của ${cleanName} đang được pha trên quầy rồi nè, bạn yêu đợi nhận ly xong hẵng đặt lượt tiếp theo nha!`,
+  ]);
+}
+
 export function formatOrderModifierUpdatedSpeech(
   nickname: string,
   recipeId: RecipeId,

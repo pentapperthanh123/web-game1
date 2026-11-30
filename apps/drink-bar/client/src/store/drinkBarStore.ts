@@ -171,6 +171,10 @@ function runTtsSideEffect(
     drinkBarTts.enqueueOverLimit(hint.nickname, hint.maxAllowed ?? 1, lang);
     return;
   }
+  if (hint.kind === 'brewing_active' && hint.recipeId) {
+    drinkBarTts.enqueueBrewingActiveReminder(hint.nickname, hint.recipeId, lang);
+    return;
+  }
   if (hint.kind === 'recruitment') {
     drinkBarTts.enqueueRecruitmentTease(hint.nickname, lang);
     return;

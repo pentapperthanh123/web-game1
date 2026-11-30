@@ -11,6 +11,7 @@ import {
   formatTtsMultiDrinkOrderMessage,
   formatTtsOrdersPausedMessage,
   formatTtsOverLimitMessage,
+  formatTtsBrewingActiveReminderMessage,
   formatTtsReadyMessage,
   formatTtsRecruitmentTeaseMessage,
   formatTtsShortOrderWithNameFallback,
@@ -670,6 +671,24 @@ class DrinkBarTtsEngine {
     if (!this.enabled) return;
     this.isBaristaDozing = false;
     const text = formatTtsOverLimitMessage(nickname, maxAllowed, language);
+    const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
+    this.enqueue({
+      priority: PRIORITY_ORDER_DELIVER,
+      slotKind: 'switch',
+      text,
+      language,
+      preemptCurrent: shouldPreempt,
+    });
+  }
+
+  public enqueueBrewingActiveReminder(
+    nickname: string,
+    recipeId: RecipeId,
+    language: Language = this.language
+  ): void {
+    if (!this.enabled) return;
+    this.isBaristaDozing = false;
+    const text = formatTtsBrewingActiveReminderMessage(nickname, recipeId, language);
     const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
     this.enqueue({
       priority: PRIORITY_ORDER_DELIVER,

@@ -1,5 +1,6 @@
 import { DEFAULT_DRINK_BAR_CONFIG, GAMEPLAY_LIMITS } from './config';
 import {
+  formatBrewingActiveReminderSpeech,
   formatFatigueSpeechBubble,
   formatHeartRechargeSpeechBubble,
   formatOrderModifierUpdatedSpeech,
@@ -103,7 +104,8 @@ export interface QueueTtsHint {
     | 'over_limit'
     | 'recruitment'
     | 'leaderboard_top1_changed'
-    | 'follow_hint';
+    | 'follow_hint'
+    | 'brewing_active';
   orderId?: string;
   nickname: string;
   recipeId?: RecipeId;
@@ -1024,7 +1026,40 @@ export function applyChatToState(
     const isOverLimitOrder =
       requestedSpecs.length > maxAllowedThisTurn && !isSingleFlavorSwitchAttempt;
 
+    const isUserCurrentlyActiveAtBar = isUserActiveNow(nextState, userId);
+
     if (isOverLimitOrder) {
+      // If the user's cup is currently active & brewing on the bar station and they comment again
+      if (isUserCurrentlyActiveAtBar && nextState.activeDrink) {
+        const canNotifyActiveReminder =
+          spamRecord.lastRejectAt === 0 || now - spamRecord.lastRejectAt >= GAMEPLAY_LIMITS.ORDER_SPAM_COOLDOWN_MS;
+        if (!canNotifyActiveReminder) {
+          return { state: nextState, effects: {} };
+        }
+        spamRecord.lastRejectAt = now;
+        return {
+          state: {
+            ...nextState,
+            bartenderSpeech: {
+              text: formatBrewingActiveReminderSpeech(
+                user.nickname,
+                nextState.activeDrink.recipeId,
+                nextState.config.language
+              ),
+              expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+            },
+          },
+          effects: {
+            sfxToPlay: 'chime',
+            ttsHint: {
+              kind: 'brewing_active',
+              nickname: user.nickname,
+              recipeId: nextState.activeDrink.recipeId,
+            },
+          },
+        };
+      }
+
       // A viewer already at their cup cap who keeps spamming hears the "đủ ly rồi" line rarely,
       // so their repeats don't crowd other viewers' announcements out of the TTS queue
       const rejectCooldownMs =
