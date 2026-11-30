@@ -1,4 +1,4 @@
-import { DRINK_BAR_PALETTE, STAGE_METRICS } from '@shared/config';
+import { DRINK_BAR_PALETTE, SHOP_PLAQUE_TITLE, STAGE_METRICS } from '@shared/config';
 import type { BrewPhaseAction } from '@shared/recipes';
 import type { DanceStyle, RecipeId } from '@shared/types';
 import { drawMatchaCanister, drawMotionArcs, drawRealisticBobaShaker } from './brewEffects';
@@ -309,7 +309,7 @@ function drawUpperShelfDecor(
   ctx.fill();
   ctx.stroke();
 
-  // 2. Cute pastel wooden café plaque in center ("♡ SWEET BAR ♡")
+  // 2. Cute pastel wooden café plaque in center
   const signX = 304;
   roundedRectPath(ctx, signX, shelfY - 30, 112, 28, 8);
   ctx.fillStyle = '#FFFDF9';
@@ -323,7 +323,7 @@ function drawUpperShelfDecor(
   ctx.fillStyle = '#9E3A5A';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('♡ SWEET BAR ♡', signX + 56, shelfY - 15.5);
+  ctx.fillText(SHOP_PLAQUE_TITLE, signX + 56, shelfY - 15.5);
 
   // 3. Coffee beans glass canister on right
   const beanX = 434;
@@ -1856,12 +1856,12 @@ function drawCounterMiniPlaque(ctx: CanvasRenderingContext2D, trimY: number): vo
   ctx.arc(plaqueX + plaqueW - 6.5, plaqueY + plaqueH * 0.5, 1.6, 0, Math.PI * 2);
   ctx.fill();
 
-  // Crisp centered brand text "♡ SWEET BAR ♡"
+  // Crisp centered brand text
   ctx.font = '900 8.5px "Fredoka", "Nunito", sans-serif';
   ctx.fillStyle = '#9E3A5A';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('♡ SWEET BAR ♡', 360, plaqueY + plaqueH * 0.5 + 0.6);
+  ctx.fillText(SHOP_PLAQUE_TITLE, 360, plaqueY + plaqueH * 0.5 + 0.6);
 
   ctx.restore();
 }

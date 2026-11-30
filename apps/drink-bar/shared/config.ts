@@ -17,10 +17,13 @@ export const DRINK_BAR_STORAGE_KEYS = {
   LAST_TIKTOK_ID: 'drink_bar_last_tiktok_id',
   ADMIN_PREFS: 'drink_bar_admin_prefs_v1',
   SHOW_LIVE_PREVIEW: 'drink_bar_show_live_preview',
+  MANUAL_TTS_HISTORY: 'drink_bar_manual_tts_history_v1',
+  UNLOCKED_TOPPING_USERS: 'drink_bar_unlocked_topping_users_v1',
 } as const;
 
 export const DEFAULT_TIKTOK_USERNAME = 'bap.daily.lifestyle99' as const;
 export const DEFAULT_TIKTOK_ROOM_ID = '7713147571686476565' as const;
+export const SHOP_PLAQUE_TITLE = '♡ BẮP DAILY ♡' as const;
 
 export const TIKTOK_API_ENDPOINTS = {
   CHECK: '/api/tiktok/check',
@@ -154,6 +157,11 @@ export const GAMEPLAY_LIMITS = {
   TTS_STALE_ITEM_MS: 16000,
   TTS_READY_STALE_MS: 3200,
   TTS_WATCHDOG_MS: 7500,
+  MANUAL_TTS_MAX_CHARS: 160,
+  MANUAL_TTS_HISTORY_LIMIT: 5,
+  MAX_CHAT_TOPPINGS_PER_CUP: 2,
+  TTS_FOLLOW_HINT_COOLDOWN_MS: 15000,
+  UNLOCKED_USERS_MAX_TRACKED: 500,
   CAFE_BGM_URL: '/audio/cafe-bgm.mp3',
   CAFE_BGM_PLAYLIST: [
     '/audio/cafe-bgm.mp3',
@@ -249,4 +257,18 @@ export const DEMO_BOT_NAMES: readonly string[] = [
   'Khả Hân',
   'Phúc Lâm',
   'Yến Nhi',
+];
+
+export const MANUAL_TTS_PRESET_PHRASES_VI: readonly string[] = [
+  'Chào bạn mới vào live nha, comment tên món để mình pha liền tay nhé!',
+  'Quán hoàn toàn miễn phí nha, bạn chỉ cần gõ matcha, trà sữa, trà đào hoặc cà phê!',
+  'Cảm ơn bạn yêu đã thả tim và ở lại chơi cùng quán nha!',
+  'Bạn muốn ít đá, ít đường hay không đá cứ nhắn kèm tên món giúp mình nha!',
+];
+
+export const MANUAL_TTS_PRESET_PHRASES_EN: readonly string[] = [
+  'Welcome to the live bar! Drop a drink name in chat and I will make it for you!',
+  'Ordering is totally free! Just type matcha, milk tea, peach tea, coffee or soda!',
+  'Thank you so much for the likes and hanging out at the cafe!',
+  'You can customize with less sugar, less ice or no ice right in chat!',
 ];

@@ -343,6 +343,16 @@ export class DrinkBarCoreReceiver {
           store.setMaxOrdersPerUser(payload.maxOrdersPerUser);
         }
         break;
+      case 'SPEAK_CUSTOM_TEXT':
+        if (typeof payload.speechText === 'string' && payload.speechText.trim()) {
+          store.speakCustomText(payload.speechText, payload.showSpeechBubble ?? true);
+        }
+        break;
+      case 'UNLOCK_USER_TOPPINGS':
+        if (typeof payload.userId === 'string' && payload.userId.trim()) {
+          store.unlockUserToppings(payload.userId, payload.unlocked ?? true);
+        }
+        break;
     }
   }
 
@@ -559,11 +569,18 @@ export class DrinkBarCoreReceiver {
         }
         break;
       }
-      case 'JOIN':
+      case 'JOIN': {
+        if (event.user) {
+          store.markUsersOnline([normalizeUserId(event.user)]);
+        }
+        break;
+      }
       case 'FOLLOW':
       case 'SHARE': {
         if (event.user) {
-          store.markUsersOnline([normalizeUserId(event.user)]);
+          const uid = normalizeUserId(event.user);
+          store.markUsersOnline([uid]);
+          store.unlockUserToppings(uid, true);
         }
         break;
       }

@@ -539,6 +539,57 @@ export function triggerJumpBrewStep(progress: number): void {
   });
 }
 
+export function triggerSpeakCustomText(
+  speechText: string,
+  showSpeechBubble = true
+): void {
+  const clean = speechText.trim().slice(0, GAMEPLAY_LIMITS.MANUAL_TTS_MAX_CHARS).trim();
+  if (!clean) return;
+  drinkBarAdminBridge.emitAdminAction('SPEAK_CUSTOM_TEXT', {
+    speechText: clean,
+    showSpeechBubble,
+  });
+}
+
+export function triggerFollowSimulation(nickname?: string): void {
+  const cleanName = nickname?.trim() || 'Minh Anh';
+  const userId = `viewer_${cleanName.toLowerCase().replace(/\s+/g, '_')}`;
+  const avatarUrl = buildViewerAvatarUrl(cleanName);
+  drinkBarAdminBridge.emitLiveEvent({
+    type: 'FOLLOW',
+    source: 'SIMULATOR',
+    timestamp: Date.now(),
+    user: {
+      id: userId,
+      nickname: cleanName,
+      avatarUrl,
+    },
+  });
+}
+
+export function triggerShareSimulation(nickname?: string): void {
+  const cleanName = nickname?.trim() || 'Minh Anh';
+  const userId = `viewer_${cleanName.toLowerCase().replace(/\s+/g, '_')}`;
+  const avatarUrl = buildViewerAvatarUrl(cleanName);
+  drinkBarAdminBridge.emitLiveEvent({
+    type: 'SHARE',
+    source: 'SIMULATOR',
+    timestamp: Date.now(),
+    user: {
+      id: userId,
+      nickname: cleanName,
+      avatarUrl,
+    },
+  });
+}
+
+export function triggerUnlockUserToppings(userId: string, unlocked = true): void {
+  drinkBarAdminBridge.emitAdminAction('UNLOCK_USER_TOPPINGS', {
+    userId,
+    unlocked,
+  });
+}
+
 export function triggerTikTokDanceTest(
   danceTier: GiftTier = 'LARGE',
   danceStyle?: DanceStyle
