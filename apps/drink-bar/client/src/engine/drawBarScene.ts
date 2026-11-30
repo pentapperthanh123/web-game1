@@ -10,7 +10,8 @@ import {
   type SyrupIngredientSpec,
 } from '@shared/ingredients';
 import { RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
-import type { DanceStyle, Language, RecipeId, VipLeaderEntry } from '@shared/types';
+import { TOPPING_SWATCH } from '@shared/toppings';
+import type { DanceStyle, Language, RecipeId, ToppingId, VipLeaderEntry } from '@shared/types';
 import {
   clamp01,
   drawChibiFruitPiece,
@@ -104,6 +105,11 @@ export interface BarEquipmentState {
   isCreamContainerAway: boolean;
   /** Pastel wall lights pulse during the 1000-heart like party dance. */
   isLikePartyLights: boolean;
+  /** Topping-tray compartment being scooped from right now (glows; its spoon is in the barista's hand). */
+  activeTrayTopping: ToppingId | null;
+  /** Fridge flan cups: highlighted while being fetched, one missing until it lands on the drink. */
+  isFetchingFlan: boolean;
+  isFlanTaken: boolean;
 }
 
 const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
@@ -137,6 +143,9 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   activeCreamIngredient: null,
   isCreamContainerAway: false,
   isLikePartyLights: false,
+  activeTrayTopping: null,
+  isFetchingFlan: false,
+  isFlanTaken: false,
 };
 
 export function roundedRectPath(
@@ -362,7 +371,9 @@ function renderBackdropInternal(
     activeRecipe,
     elapsedSec,
     equip.activeCreamIngredient,
-    equip.isCreamContainerAway && activeRecipe ? getRecipeCreamSpec(activeRecipe.id)?.ingredient ?? null : null
+    equip.isCreamContainerAway && activeRecipe ? getRecipeCreamSpec(activeRecipe.id)?.ingredient ?? null : null,
+    equip.isFetchingFlan,
+    equip.isFlanTaken
   );
   ctx.restore();
 }
@@ -396,7 +407,9 @@ export function drawBarBackdrop(
     !equip.isHoldingSodaBottle &&
     !equip.isOpeningFridge &&
     !equip.isCreamContainerAway &&
-    equip.activeCreamIngredient === null;
+    equip.activeCreamIngredient === null &&
+    !equip.isFetchingFlan &&
+    !equip.isFlanTaken;
 
   if (isShelfAtRest) {
     if (!cachedRestingBackdropCanvas) {
@@ -1519,7 +1532,7 @@ function renderRestingCounterProps(ctx: CanvasRenderingContext2D): void {
   drawDoubleShakerMachine(ctx, 12, COUNTER_TOP_Y + 14, false, false, 0, '#D89E68', false, 0);
   drawSugarJarAndButton(ctx, 108, COUNTER_TOP_Y + 16, false, 0);
   drawCounterBrownSugarBottle(ctx, 148, COUNTER_TOP_Y + 16, false);
-  drawCounterBobaJar(ctx, 169, COUNTER_TOP_Y + 16, false);
+  drawCounterToppingTray(ctx, COUNTER_TOP_Y + 16, null);
   drawCounterIceBin(ctx, 219, COUNTER_TOP_Y + 16, false);
   drawCounterJuicerMachine(
     ctx,
@@ -1639,7 +1652,7 @@ export function drawBarCounter(
     );
     drawSugarJarAndButton(ctx, 108, COUNTER_TOP_Y + 16, equip.isPressingSugarButton, elapsedSec);
     drawCounterBrownSugarBottle(ctx, 148, COUNTER_TOP_Y + 16, equip.isHoldingBrownSugarBottle);
-    drawCounterBobaJar(ctx, 169, COUNTER_TOP_Y + 16, equip.isScoopingBoba);
+    drawCounterToppingTray(ctx, COUNTER_TOP_Y + 16, equip.activeTrayTopping);
     drawCounterIceBin(ctx, 219, COUNTER_TOP_Y + 16, equip.isScoopingIce);
     drawCounterJuicerMachine(
       ctx,
@@ -1776,66 +1789,154 @@ function drawSugarJarAndButton(
   ctx.restore();
 }
 
-const BOBA_JAR_PEARL_OFFSETS: readonly (readonly [number, number])[] = [
-  [9, 22], [17, 23], [26, 22], [35, 23],
-  [13, 15], [22, 16], [31, 15],
-];
+/**
+ * Two-tier stainless topping tray (replaces the old single boba jar):
+ * back row = 3 round pearl bins (black / white / golden), front row = 2 jelly bins (pudding / coffee).
+ */
+const TOPPING_TRAY = {
+  X: 165,
+  W: 52,
+  BACK_BIN_W: 15.5,
+  BACK_BIN_H: 12,
+  BACK_GAP: 2,
+  FRONT_BIN_W: 24.5,
+  FRONT_BIN_H: 15,
+  FRONT_GAP: 3,
+  BASE_H: 5,
+} as const;
+const TOPPING_TRAY_BACK: readonly ToppingId[] = ['boba_pearls', 'white_pearls', 'golden_pearls'];
+const TOPPING_TRAY_FRONT: readonly ToppingId[] = ['pudding_jelly', 'coffee_jelly'];
 
-function drawCounterBobaJar(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  baseY: number,
-  isScooping: boolean
-): void {
-  const w = 44;
-  const h = 30;
-  const topY = baseY - h;
+interface TrayBin {
+  x: number;
+  topY: number;
+  w: number;
+  h: number;
+}
 
-  ctx.save();
-  ctx.lineWidth = OUTLINE_MEDIUM;
+function resolveTrayBin(id: ToppingId, baseY: number): TrayBin | null {
+  const back = TOPPING_TRAY_BACK.indexOf(id);
+  if (back >= 0) {
+    return {
+      x: TOPPING_TRAY.X + 0.75 + back * (TOPPING_TRAY.BACK_BIN_W + TOPPING_TRAY.BACK_GAP),
+      topY: baseY - TOPPING_TRAY.BASE_H - 8 - TOPPING_TRAY.BACK_BIN_H,
+      w: TOPPING_TRAY.BACK_BIN_W,
+      h: TOPPING_TRAY.BACK_BIN_H,
+    };
+  }
+  const front = TOPPING_TRAY_FRONT.indexOf(id);
+  if (front >= 0) {
+    return {
+      x: TOPPING_TRAY.X + front * (TOPPING_TRAY.FRONT_BIN_W + TOPPING_TRAY.FRONT_GAP),
+      topY: baseY - TOPPING_TRAY.BASE_H - TOPPING_TRAY.FRONT_BIN_H + 1,
+      w: TOPPING_TRAY.FRONT_BIN_W,
+      h: TOPPING_TRAY.FRONT_BIN_H,
+    };
+  }
+  return null;
+}
+
+/** Stage point (bin center x, just above its contents) the barista scoops a topping from. */
+export function resolveToppingTraySlot(id: ToppingId): { x: number; y: number } {
+  const bin = resolveTrayBin(id, COUNTER_TOP_Y + 16);
+  if (!bin) return { x: TOPPING_TRAY.X + TOPPING_TRAY.W * 0.5, y: COUNTER_TOP_Y - 14 };
+  return { x: bin.x + bin.w * 0.5, y: bin.topY - 4 };
+}
+
+function drawTrayBinContents(ctx: CanvasRenderingContext2D, id: ToppingId, bin: TrayBin): void {
+  const { fill, shade } = TOPPING_SWATCH[id];
+  const cx = bin.x + bin.w * 0.5;
+  ctx.lineWidth = 1.1;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-
-  // Resting stainless boba ladle peeking out when barista isn't scooping boba
-  if (!isScooping) {
+  if (TOPPING_TRAY_BACK.includes(id)) {
+    for (const [ox, oy] of [[-4, 1], [0.5, -0.5], [4.5, 1]] as const) {
+      ctx.beginPath();
+      ctx.arc(cx + ox, bin.topY + oy, 3, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + ox - 0.9, bin.topY + oy - 0.9, 0.9, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fill();
+    }
+    return;
+  }
+  for (const [ox, oy, rot] of [[-7, 0.5, 0.15], [0, -1, -0.12], [7, 0.5, 0.2]] as const) {
     ctx.save();
-    ctx.translate(x + 33, topY - 4);
-    ctx.rotate(0.42);
-    roundedRectPath(ctx, -2.5, -10, 5, 13, 2);
-    ctx.fillStyle = '#D99B66';
+    ctx.translate(cx + ox, bin.topY + oy);
+    ctx.rotate(rot);
+    roundedRectPath(ctx, -3, -3, 6, 6, 1.4);
+    ctx.fillStyle = fill;
     ctx.fill();
-    ctx.lineWidth = 2.0;
     ctx.stroke();
+    ctx.fillStyle = shade;
+    ctx.fillRect(-2.2, 1.2, 4.4, 1);
     ctx.restore();
   }
+}
 
-  // Warm translucent syrup/boba jar body
-  ctx.lineWidth = OUTLINE_MEDIUM;
-  roundedRectPath(ctx, x, topY, w, h, 6);
-  ctx.fillStyle = '#F6E7D8';
-  ctx.fill();
-  ctx.stroke();
-
-  // Glossy black boba pearls visible inside jar
-  ctx.fillStyle = '#4A2E23';
-  for (let i = 0; i < BOBA_JAR_PEARL_OFFSETS.length; i += 1) {
-    const [ox, oy] = BOBA_JAR_PEARL_OFFSETS[i];
+function drawTrayBin(ctx: CanvasRenderingContext2D, id: ToppingId, bin: TrayBin, isActive: boolean): void {
+  if (isActive) {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = DRINK_BAR_PALETTE.SIGNATURE_GLOW;
     ctx.beginPath();
-    ctx.arc(x + ox, topY + oy, 3.2, 0, Math.PI * 2);
+    ctx.ellipse(bin.x + bin.w * 0.5, bin.topY + bin.h * 0.3, bin.w * 0.85, bin.h, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
-
-  // Rim lid + mini "BOBA" label
-  roundedRectPath(ctx, x - 1.5, topY - 1, w + 3, 6.5, 3);
-  ctx.fillStyle = '#FFFDF9';
+  drawTrayBinContents(ctx, id, bin);
+  roundedRectPath(ctx, bin.x, bin.topY, bin.w, bin.h, 3);
+  const steel = ctx.createLinearGradient(bin.x, 0, bin.x + bin.w, 0);
+  steel.addColorStop(0, '#F1F4F7');
+  steel.addColorStop(1, '#CBD3DC');
+  ctx.fillStyle = steel;
   ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
+  // Color tab on the bin front so each compartment reads at a glance
+  roundedRectPath(ctx, bin.x + bin.w * 0.5 - 3, bin.topY + bin.h * 0.45, 6, 3.4, 1.2);
+  ctx.fillStyle = TOPPING_SWATCH[id].fill;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
 
-  ctx.font = '900 6px "Fredoka", "Nunito", sans-serif';
-  ctx.fillStyle = '#4A2E23';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('TRÂN CHÂU', x + w * 0.5, topY + 9.5);
-
+function drawCounterToppingTray(ctx: CanvasRenderingContext2D, baseY: number, activeTopping: ToppingId | null): void {
+  ctx.save();
+  // Back row (raised behind), then front row, then the base plate
+  for (const id of TOPPING_TRAY_BACK) {
+    const bin = resolveTrayBin(id, baseY);
+    if (bin) drawTrayBin(ctx, id, bin, id === activeTopping);
+  }
+  // Resting ladle in the black-pearl bin while nobody is scooping
+  if (activeTopping === null) {
+    const restBin = resolveTrayBin('boba_pearls', baseY);
+    if (restBin) {
+      ctx.save();
+      ctx.translate(restBin.x + restBin.w * 0.7, restBin.topY - 3);
+      ctx.rotate(0.42);
+      roundedRectPath(ctx, -2.2, -10, 4.4, 12, 2);
+      ctx.fillStyle = '#D99B66';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  for (const id of TOPPING_TRAY_FRONT) {
+    const bin = resolveTrayBin(id, baseY);
+    if (bin) drawTrayBin(ctx, id, bin, id === activeTopping);
+  }
+  roundedRectPath(ctx, TOPPING_TRAY.X - 1.5, baseY - TOPPING_TRAY.BASE_H, TOPPING_TRAY.W + 3, TOPPING_TRAY.BASE_H, 2.4);
+  ctx.fillStyle = '#B8C2CC';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -3336,7 +3437,9 @@ function drawBackCornerFridge(
   activeRecipe: (typeof RECIPE_MAP)[RecipeId] | null,
   elapsedSec: number,
   activeCream: CreamIngredientId | null,
-  awayCream: CreamIngredientId | null
+  awayCream: CreamIngredientId | null,
+  isFetchingFlan: boolean,
+  isFlanTaken: boolean
 ): void {
   const w = 88;
   const h = COUNTER_TOP_Y + 4 - topY;
@@ -3566,18 +3669,14 @@ function drawBackCornerFridge(
   ctx.fillStyle = '#D9F0F6';
   ctx.fill();
 
-  // Reserve Brown Sugar syrup bottle ("Đ.ĐEN") in Fridge
-  roundedRectPath(ctx, winX + 53, shelf3Y - 20, 13, 19, 4);
-  ctx.fillStyle = '#6D3E20';
-  ctx.fill();
-  ctx.stroke();
-  roundedRectPath(ctx, winX + 55, shelf3Y - 14, 9, 6, 1.5);
-  ctx.fillStyle = '#F7DFC2';
-  ctx.fill();
-  roundedRectPath(ctx, winX + 57, shelf3Y - 25, 5, 5, 1.5);
-  ctx.fillStyle = '#FFF1DC';
-  ctx.fill();
-  ctx.stroke();
+  // Chilled flan cups (bánh plan) — one goes missing while it is fetched for an order
+  drawFridgeFruitHighlight(ctx, winX + FRIDGE_FLAN_FRONT_X - 4, shelf3Y - 10, isFetchingFlan, TOPPING_SWATCH.egg_pudding.fill);
+  drawFlanCup(ctx, winX + FRIDGE_FLAN_BACK_X, shelf3Y, 0);
+  if (!isFlanTaken) {
+    drawFlanCup(ctx, winX + FRIDGE_FLAN_FRONT_X, shelf3Y, 0);
+  }
+  ctx.lineWidth = OUTLINE_MEDIUM;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
   // Glass door specular reflection & handle (door slides/swings open slightly during fridge grab!)
   const doorOffset = isOpening ? 16 : 0;
@@ -3638,6 +3737,48 @@ const FRIDGE_CREAM_SLOTS: readonly { x: number; y: number }[] = [0, 1, 2, 3].map
     slot * FRIDGE_CREAM_SLOT_STEP_X,
   y: BAR_STATION_COORDS.FRIDGE_TOP_Y + FRIDGE_WINDOW_OFFSET_Y + FRIDGE_CREAM_SHELF_OFFSET_Y,
 }));
+
+const FRIDGE_FLAN_BACK_X = 56;
+const FRIDGE_FLAN_FRONT_X = 65;
+const FRIDGE_SHELF3_OFFSET_Y = 156;
+
+/** Stage position (cup center x, shelf top y) of the flan cup the barista takes from the fridge. */
+export const FRIDGE_FLAN_SLOT = {
+  x: BAR_STATION_COORDS.FRIDGE_X + FRIDGE_WINDOW_INSET_X + FRIDGE_FLAN_FRONT_X,
+  y: BAR_STATION_COORDS.FRIDGE_TOP_Y + FRIDGE_WINDOW_OFFSET_Y + FRIDGE_SHELF3_OFFSET_Y,
+} as const;
+
+/** Small clear cup holding a flan (caramel top), standing on `baseY`; also drawn in the barista's hand. */
+export function drawFlanCup(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  tiltRad: number,
+  scale = 1
+): void {
+  ctx.save();
+  ctx.translate(cx, baseY);
+  if (tiltRad !== 0) ctx.rotate(tiltRad);
+  if (scale !== 1) ctx.scale(scale, scale);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.beginPath();
+  ctx.moveTo(-5.5, -11);
+  ctx.lineTo(5.5, -11);
+  ctx.lineTo(4.2, 0);
+  ctx.lineTo(-4.2, 0);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255, 253, 249, 0.92)';
+  ctx.fill();
+  ctx.stroke();
+  roundedRectPath(ctx, -4.2, -8, 8.4, 7.4, 1.8);
+  ctx.fillStyle = TOPPING_SWATCH.egg_pudding.fill;
+  ctx.fill();
+  ctx.fillStyle = TOPPING_SWATCH.egg_pudding.shade;
+  ctx.fillRect(-4.2, -8.4, 8.4, 2.4);
+  ctx.restore();
+}
 
 /** Stage position (container center x, shelf top y) of a cream's slot on the fridge top shelf. */
 export function resolveFridgeCreamSlot(spec: CreamIngredientSpec): { readonly x: number; readonly y: number } {

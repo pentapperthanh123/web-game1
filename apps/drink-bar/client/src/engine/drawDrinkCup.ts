@@ -22,6 +22,7 @@ import {
   CUP_CORNER_R,
   CUP_HEIGHT,
   CREAM_APPLY_START_PROGRESS,
+  TOP_TOPPING_LAND_PROGRESS,
   CUP_PICKUP_END_PROGRESS,
   CUP_TOP_HALF_W,
   CUP_TOP_Y,
@@ -355,14 +356,15 @@ function drawDrinkCupAtStation(
     );
   }
 
-  // 6b. Jelly cubes & flan sit on top of the drink, added after the pour (>= 84%) just before the lid.
+  // 6b. Jelly cubes & flan sit on top of the drink, spooned in after the pour (84–87.5%) just before the lid.
   //     A "forgot topping" mishap keeps them out until the barista scoops them in.
   const topJellies = JELLY_TOPPINGS.filter((id) => drink.toppings.includes(id));
   const hasTopFlan = drink.toppings.includes('egg_pudding');
   const isToppingForgotten = drink.mishap?.kind === 'forgot_topping' && isMishapHolding(drink);
-  if ((topJellies.length > 0 || hasTopFlan) && progress >= TOP_TOPPING_ADD_PROGRESS && !isToppingForgotten) {
-    const topAlpha = drink.phase === 'SHOWCASE' ? 1 : clamp01((progress - TOP_TOPPING_ADD_PROGRESS) / TOP_TOPPING_FADE_PROGRESS);
-    const creamLift = usePlushCream ? TOP_TOPPING_CREAM_LIFT_PX * creamGrow : 0;
+  if ((topJellies.length > 0 || hasTopFlan) && progress >= TOP_TOPPING_LAND_PROGRESS && !isToppingForgotten) {
+    const topAlpha = drink.phase === 'SHOWCASE' ? 1 : clamp01((progress - TOP_TOPPING_LAND_PROGRESS) / TOP_TOPPING_FADE_PROGRESS);
+    // On a whipped / cheese cream swirl the toppings rest on its middle tier (same scale as drawCreamSwirl)
+    const creamLift = usePlushCream ? TOP_TOPPING_CREAM_REST_PX * (CREAM_SWIRL_MIN_SCALE + (1 - CREAM_SWIRL_MIN_SCALE) * creamGrow) : 0;
     const topBaseY = Math.max(CUP_TOP_Y + 5, liquidSurfaceY + 3) - creamLift;
     drawTopToppings(ctx, cupCx, topBaseY, topJellies, hasTopFlan, topAlpha, elapsedSec);
   }
@@ -1109,11 +1111,10 @@ function drawBobaPearls(
 /** Jelly toppings: soft cubes piled on top of the drink, each in its own swatch color. */
 const JELLY_TOPPINGS: readonly ToppingId[] = ['pudding_jelly', 'coffee_jelly'];
 
-/** Toppings on top of the drink are added after the main pour, just before the lid. */
-const TOP_TOPPING_ADD_PROGRESS = 84;
-const TOP_TOPPING_FADE_PROGRESS = 2.5;
-/** Raise the top layer when a whipped / cheese cream swirl is already on the drink. */
-const TOP_TOPPING_CREAM_LIFT_PX = 9;
+const TOP_TOPPING_FADE_PROGRESS = 1.2;
+/** Height of the cream swirl's middle tier (unscaled); top toppings rest there. */
+const TOP_TOPPING_CREAM_REST_PX = 21;
+const CREAM_SWIRL_MIN_SCALE = 0.35;
 const TOP_JELLY_SIZE = 7;
 const TOP_FLAN_W = 24;
 const TOP_FLAN_H = 13;
@@ -1240,7 +1241,7 @@ function drawCreamSwirl(
   grow: number,
   isMilkTeaPlush = false
 ): void {
-  const scale = 0.35 + grow * 0.65;
+  const scale = CREAM_SWIRL_MIN_SCALE + grow * (1 - CREAM_SWIRL_MIN_SCALE);
   ctx.save();
   // Anchor base directly on liquid surface so cream rises smoothly up to fill dome lid with zero empty gap
   ctx.translate(cupCx, surfaceY);

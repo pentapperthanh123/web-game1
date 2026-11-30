@@ -1,5 +1,5 @@
-import { GAMEPLAY_LIMITS, GIFT_TIER_THRESHOLDS } from './config';
-import type { GiftTier, Language, RecipeId, RecipePipelineType, ToppingId } from './types';
+import { FLAN_FETCH, GAMEPLAY_LIMITS, GIFT_TIER_THRESHOLDS } from './config';
+import type { ActiveDrink, GiftTier, Language, RecipeId, RecipePipelineType, ToppingId } from './types';
 
 export interface ToppingSpec {
   id: ToppingId;
@@ -58,7 +58,7 @@ export const TOPPING_LIST: readonly ToppingSpec[] = [
     nameVi: 'Bánh Plan',
     badgeColor: '#FCE8B8',
     layer: 'bottom',
-    keywords: ['banh plan', 'bánh plan', 'banh flan', 'bánh flan', 'flan', 'caramen', 'caramel'],
+    keywords: ['banh plan', 'bánh plan', 'banh flan', 'bánh flan', 'flan', 'plan', 'caramen', 'caramel'],
   },
 ] as const;
 
@@ -70,6 +70,26 @@ export const TOPPING_MAP: Record<ToppingId, ToppingSpec> = {
   coffee_jelly: TOPPING_LIST[4],
   egg_pudding: TOPPING_LIST[5],
 };
+
+/** Toppings that sit on top of the drink (spooned in after the pour, just before the lid). */
+export const TOP_LAYER_TOPPINGS: readonly ToppingId[] = ['pudding_jelly', 'coffee_jelly', 'egg_pudding'];
+
+/** True while the brew holds for the flan trip to the fridge (time-free, like the mishap hold). */
+export function isFlanFetching(drink: ActiveDrink | null): boolean {
+  return Boolean(
+    drink &&
+      drink.flanFetch &&
+      drink.phase === 'BREWING' &&
+      drink.progress <= FLAN_FETCH.AT_PROGRESS + 0.001
+  );
+}
+
+/** 0..1 through the flan trip at `now` (epoch ms); -1 when not fetching. */
+export function resolveFlanFetchT(drink: ActiveDrink | null, now: number): number {
+  if (!drink?.flanFetch || !isFlanFetching(drink)) return -1;
+  const t = (now - drink.flanFetch.startedAt) / drink.flanFetch.durationMs;
+  return t < 0 ? 0 : t > 1 ? 1 : t;
+}
 
 /** Pearl toppings: a boba milk tea uses the chosen pearls instead of its built-in black ones. */
 export const PEARL_TOPPINGS: readonly ToppingId[] = ['boba_pearls', 'white_pearls', 'golden_pearls'];
@@ -251,6 +271,9 @@ export function parseToppingsFromSegment(normalizedText: string): {
  * Input is accent-stripped, lower-cased chat text.
  */
 const TOPPING_CHAT_ALIASES: readonly (readonly [RegExp, string])[] = [
+  // Common typos / shorthand first: "tran chan", "tran trau", "tranchau" -> "tran chau"; "t/c" -> "tc"
+  [/\b(?:tran chan|tran trau|tranchau)\b/g, 'tran chau'],
+  [/\bt\/c\b/g, 'tc'],
   [/\b(?:tran chau|tc) trang\b/g, 'white pearl'],
   [/\b(?:tran chau|tc) hoang kim\b/g, 'golden pearl'],
   [/\b(?:tran chau|tc) den\b/g, 'black pearl'],

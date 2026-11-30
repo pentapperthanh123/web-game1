@@ -282,6 +282,8 @@ export interface DrinkOrder {
 export interface ActiveDrink extends DrinkOrder {
   progress: number; // 0 to 100
   mishap?: DrinkMishap;
+  /** Flan fetched from the fridge: brew holds at FLAN_FETCH.AT_PROGRESS for `durationMs`. */
+  flanFetch?: { startedAt: number; durationMs: number };
   phase: DrinkPhase;
   showcaseRemainingMs: number;
   lastUpdatedAt: number;

@@ -19,6 +19,8 @@ export interface BaristaFxFrame {
   mishapT: number;
   /** "!" pop above the head (e.g. the barista notices a forgotten topping). */
   alertMark: boolean;
+  /** 0..1 through the flan trip to the fridge, -1 when not fetching (set by the canvas loop). */
+  flanFetchT: number;
 }
 
 export function createBaristaFxFrame(): BaristaFxFrame {
@@ -30,6 +32,7 @@ export function createBaristaFxFrame(): BaristaFxFrame {
     mishapKind: null,
     mishapT: 0,
     alertMark: false,
+    flanFetchT: -1,
   };
 }
 

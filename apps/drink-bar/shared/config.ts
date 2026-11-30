@@ -240,6 +240,15 @@ export const DREAM_BUBBLE_TIMING = {
   PICTURE_COUNT: 3,
 } as const;
 
+/**
+ * Flan (bánh plan) is kept in the fridge: orders with flan pause the brew just before the top toppings
+ * while the barista walks over, takes a flan cup and carries it back.
+ */
+export const FLAN_FETCH = {
+  AT_PROGRESS: 83.6,
+  DURATION_MS: 1800,
+} as const;
+
 /** Default mishap chance per order, in percent (admin slider can change it, 0 = off). */
 export const DEFAULT_MISHAP_RATE = 3;
 

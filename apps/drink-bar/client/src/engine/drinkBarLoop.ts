@@ -8,11 +8,13 @@ import type {
   DrinkBarLiveState,
   RecipePipelineType,
   SfxKind,
+  ToppingId,
 } from '@shared/types';
 import { drinkBarAudio } from '../services/audioManager';
 import { drinkBarTts } from '../services/ttsEngine';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 import { IDLE_DIRECTOR_RULES, LIKE_MILESTONES } from '@shared/config';
+import { isFlanFetching, resolveCupPearls, resolveFlanFetchT } from '@shared/toppings';
 import { getRecipeCreamSpec } from '@shared/ingredients';
 import {
   clamp01,
@@ -27,6 +29,7 @@ import {
   resolveCreamApplyEndProgress,
   resolveCreamBeat,
   resolveMainPourEndProgress,
+  TOP_TOPPING_LAND_PROGRESS,
   STRAW_INSERT_START_PROGRESS,
 } from './brewEffects';
 import {
@@ -50,6 +53,11 @@ import {
   isHoldingOatsideSubstep,
   isHoldingSodaBottleSubstep,
   isLidPickupSubstep,
+  isTopToppingScoopSubstep,
+  isFlanTripCupTaken,
+  isFlanTripDoorOpen,
+  resolveFlanFetchStandX,
+  resolveTopScoopBeat,
   isMatchaGrabSubstep,
   isMatchaReturnSubstep,
   isMatchaScoopSubstep,
@@ -101,8 +109,11 @@ function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind |
   if (isMatchaScoopSubstep(drink) || isCacaoScoopSubstep(drink)) {
     return 'matcha_scoop';
   }
-  if (isBobaScoopSubstep(drink)) {
+  if (isBobaScoopSubstep(drink) || isTopToppingScoopSubstep(drink)) {
     return 'topping';
+  }
+  if (isFlanFetching(drink)) {
+    return 'cup_place';
   }
   if (isBrownSugarCoatSubstep(drink)) {
     return 'pour';
@@ -175,6 +186,8 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   ) {
     return `${drink.orderId}:fruit_garnish`;
   }
+  if (isFlanFetching(drink)) return `${drink.orderId}:flan_fetch`;
+  if (isTopToppingScoopSubstep(drink)) return `${drink.orderId}:top_topping_scoop`;
   if (isLidPickupSubstep(drink)) return `${drink.orderId}:lid_pickup`;
   if (
     drink.progress >= LID_PICKUP_END_PROGRESS &&
@@ -267,6 +280,9 @@ export class DrinkBarCanvasLoop {
     activeCreamIngredient: null,
     isCreamContainerAway: false,
     isLikePartyLights: false,
+    activeTrayTopping: null,
+    isFetchingFlan: false,
+    isFlanTaken: false,
   };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -482,7 +498,13 @@ export class DrinkBarCanvasLoop {
     drinkParticles.update(dtSec);
 
     // Smoothly lerp barista X position toward active station equipment (gentle stroll when idle)
-    const targetBaristaX = resolveTargetBaristaX(primary, isDancing, isWaving, this.idleDirector.frame);
+    // Flan trip to the fridge (time-based hold) drives the arms, the walk target and the fridge door
+    const flanFetchT = isDancing ? -1 : resolveFlanFetchT(primary, nowEpoch);
+    this.baristaFx.flanFetchT = flanFetchT;
+    const targetBaristaX =
+      flanFetchT >= 0
+        ? resolveFlanFetchStandX(flanFetchT)
+        : resolveTargetBaristaX(primary, isDancing, isWaving, this.idleDirector.frame);
     const prevBaristaX = this.baristaPosX;
     const isIdleStroll = !isDancing && !isWaving && !primary;
     const lerpRate = isIdleStroll ? 2.8 : 7.5;
@@ -609,7 +631,22 @@ export class DrinkBarCanvasLoop {
             primary.recipeId !== 'coconut_coffee' &&
             !isBobaScoopSubstep(primary) &&
             !isBrownSugarCoatSubstep(primary)));
-      this.equipmentState.isOpeningFridge = !isPausedForDance && isFridgeGrabSubstep(primary);
+      this.equipmentState.isOpeningFridge =
+        !isPausedForDance && (isFridgeGrabSubstep(primary) || (flanFetchT >= 0 && isFlanTripDoorOpen(flanFetchT)));
+      this.equipmentState.isFetchingFlan = flanFetchT >= 0 && !isFlanTripCupTaken(flanFetchT);
+      this.equipmentState.isFlanTaken =
+        primary.phase === 'BREWING' &&
+        Boolean(primary.flanFetch) &&
+        (flanFetchT >= 0 ? isFlanTripCupTaken(flanFetchT) : primary.progress < TOP_TOPPING_LAND_PROGRESS);
+      // Topping-tray compartment in use: pearls during the pearl scoop, jellies during the top scoop
+      let trayTopping: ToppingId | null = null;
+      if (!isPausedForDance && isBobaScoopSubstep(primary)) {
+        trayTopping = resolveCupPearls(Boolean(primaryRecipe.hasBoba), primary.toppings)[0] ?? null;
+      } else if (!isPausedForDance && isTopToppingScoopSubstep(primary)) {
+        const beatTopping = resolveTopScoopBeat(primary).topping;
+        trayTopping = beatTopping === 'egg_pudding' ? null : beatTopping;
+      }
+      this.equipmentState.activeTrayTopping = trayTopping;
 
       // Fridge cream: highlighted while being fetched; its fridge slot stays empty until the cream is on the cup
       const creamSpec = getRecipeCreamSpec(primary.recipeId);
@@ -646,6 +683,9 @@ export class DrinkBarCanvasLoop {
       this.equipmentState.isScoopingBoba = false;
       this.equipmentState.isScoopingIce = false;
       this.equipmentState.isOpeningFridge = false;
+      this.equipmentState.isFetchingFlan = false;
+      this.equipmentState.isFlanTaken = false;
+      this.equipmentState.activeTrayTopping = null;
       this.equipmentState.activeCreamIngredient = null;
       this.equipmentState.isCreamContainerAway = false;
       if (!primary) {

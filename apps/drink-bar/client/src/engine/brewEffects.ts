@@ -1,5 +1,6 @@
 import { DRINK_BAR_PALETTE } from '@shared/config';
 import { getRecipeCreamSpec } from '@shared/ingredients';
+import { TOP_LAYER_TOPPINGS } from '@shared/toppings';
 import { RECIPE_BREW_PHASES, RECIPE_MAP } from '@shared/recipes';
 import type { BrewToolType, FruitGarnishType, RecipeId } from '@shared/types';
 import { roundedRectPath } from './drawBarScene';
@@ -231,6 +232,22 @@ export const BROWN_SUGAR_BOBA_END_PROGRESS = 52.5;
 export const SHAKER_LIFT_END_PROGRESS = 60;
 export const THAI_TEA_POUR_END_PROGRESS = 74;
 export const LID_PICKUP_END_PROGRESS = 90;
+/** Default lid pickup start; cups with top toppings start it after the top-topping scoop. */
+export const LID_PICKUP_START_PROGRESS = 84;
+/** Jelly / flan are spooned onto the drink in this window (before the lid). */
+export const TOP_TOPPING_SCOOP_START_PROGRESS = 84;
+export const TOP_TOPPING_SCOOP_END_PROGRESS = 87.5;
+/** Top toppings appear on the drink when the first spoon tips over the cup. */
+export const TOP_TOPPING_LAND_PROGRESS = 86;
+
+/** Jelly / flan on top get their own scoop step (a "forgot topping" mishap does that scoop instead). */
+export function hasTopToppingScoop(drink: { toppings: readonly string[]; mishap?: { kind: string } }): boolean {
+  return drink.mishap?.kind !== 'forgot_topping' && TOP_LAYER_TOPPINGS.some((id) => drink.toppings.includes(id));
+}
+
+export function resolveLidPickupStartProgress(drink: { toppings: readonly string[]; mishap?: { kind: string } }): number {
+  return hasTopToppingScoop(drink) ? TOP_TOPPING_SCOOP_END_PROGRESS : LID_PICKUP_START_PROGRESS;
+}
 export const LID_SNAP_MOMENT_PROGRESS = 93.5;
 export const LID_SNAP_END_PROGRESS = 96;
 export const STRAW_INSERT_START_PROGRESS = 96;

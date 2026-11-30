@@ -2,6 +2,7 @@ import {
   DEFAULT_DRINK_BAR_CONFIG,
   GAMEPLAY_LIMITS,
   DEFAULT_MISHAP_RATE,
+  FLAN_FETCH,
   LIKE_CYCLE_MAX,
   LIKE_MILESTONES,
   MISHAP_KINDS,
@@ -2469,6 +2470,29 @@ function tickSingleStation(
         mishapStarted: true,
       };
     }
+  }
+
+  // Flan lives in the fridge: hold the brew while the barista fetches a flan cup
+  const flanFetch = drink.flanFetch;
+  if (flanFetch && now < flanFetch.startedAt + flanFetch.durationMs) {
+    return { drink: { ...drink, lastUpdatedAt: now }, justHit100: false, finishedShowcase: false };
+  }
+  if (
+    !flanFetch &&
+    drink.toppings.includes('egg_pudding') &&
+    drink.progress <= FLAN_FETCH.AT_PROGRESS &&
+    nextProgress >= FLAN_FETCH.AT_PROGRESS
+  ) {
+    return {
+      drink: {
+        ...drink,
+        progress: FLAN_FETCH.AT_PROGRESS,
+        flanFetch: { startedAt: now, durationMs: FLAN_FETCH.DURATION_MS },
+        lastUpdatedAt: now,
+      },
+      justHit100: false,
+      finishedShowcase: false,
+    };
   }
 
   return {
