@@ -1,5 +1,7 @@
 import type {
   AutoBotPace,
+  BaristaExpression,
+  MishapKind,
   DanceStyle,
   IceLevel,
   Language,
@@ -127,6 +129,20 @@ export interface DrinkBarMessages {
   btnTestSleep: string;
   btnTestFatigue: string;
   btnTestTurbo: string;
+  btnTestLikes100: string;
+  btnTestLikes500: string;
+  btnTestOrderStorm: string;
+  btnTestExpression: string;
+  expressionNames: Readonly<Record<BaristaExpression, string>>;
+  mishapSectionTitle: string;
+  mishapRateLabel: string;
+  mishapStormLabel: string;
+  mishapRandomOption: string;
+  btnTestMishap: string;
+  mishapTestGuestName: string;
+  mishapNames: Readonly<Record<MishapKind, string>>;
+  /** Fun tag shown under the finished cup. */
+  mishapTags: Readonly<Record<MishapKind, string>>;
   btnPauseOrders: string;
   btnResumeOrders: string;
   ordersPausedBadge: string;
@@ -161,6 +177,8 @@ export interface DrinkBarMessages {
   vipBoardTitle: string;
   vipBoardWaiting: string;
   vipBoardFallbackName: string;
+  likeMilestoneDance1Speech: string;
+  likeMilestoneDance2Speech: string;
   safeZoneToggleLabel: string;
   tiktokConnectTitle: string;
   tiktokPlaceholder: string;
@@ -326,6 +344,41 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnTestSleep: 'Test Sleep',
   btnTestFatigue: 'Test Fatigue',
   btnTestTurbo: 'Test Turbo',
+  btnTestLikes100: '+100 Hearts',
+  btnTestLikes500: '+500 Hearts',
+  btnTestOrderStorm: 'Test Order Storm (+6 orders)',
+  btnTestExpression: 'Test Expression',
+  expressionNames: {
+    normal: 'Normal',
+    focused: 'Focused',
+    shaking: 'Shaking',
+    happy: 'Happy',
+    panicked: 'Panicked',
+    dizzy: 'Dizzy',
+    exhausted: 'Exhausted',
+  },
+  mishapSectionTitle: 'Funny Mishaps',
+  mishapRateLabel: 'Mishap rate',
+  mishapStormLabel: 'Order storm',
+  mishapRandomOption: 'Random',
+  btnTestMishap: 'Test Mishap',
+  mishapTestGuestName: 'Test Guest',
+  mishapNames: {
+    forgot_topping: 'Forgot topping',
+    wrong_ice: 'Ice by mistake',
+    too_much_sugar: 'Too much sugar',
+    shaker_overflow: 'Shaker overflow',
+    dropped_ice: 'Dropped ice',
+    bonus_topping: 'Bonus topping',
+  },
+  mishapTags: {
+    forgot_topping: 'Forgot topping -> Double scoop',
+    wrong_ice: 'Almost iced (Scooped out)',
+    too_much_sugar: 'Extra sweet (Oops)',
+    shaker_overflow: 'Foam overload',
+    dropped_ice: 'Dropped 1 ice cube',
+    bonus_topping: 'On the house',
+  },
   btnPauseOrders: 'Stop New Orders (End Live)',
   btnResumeOrders: 'Orders Paused · Resume',
   ordersPausedBadge: 'Last Orders Closed',
@@ -348,10 +401,12 @@ const EN_MESSAGES: DrinkBarMessages = {
   danceNameHype: 'Party Hype',
   danceNameSuper: 'Idol Spin',
   ttsIdlePhrases: [
-    'Hey cuties! The drink bar is open, drop matcha, tradao, coffee or soda in chat so I can mix one for you!',
-    'Yawn... getting a tiny bit sleepy waiting for orders! Someone order an iced coffee to wake me up!',
-    'Send a little rose to watch a cute TikTok dance, or drop a drink name to queue up!',
-    'Fresh peach tea, iced matcha and sparkling soda are waiting for your order right here!',
+    'The lobby is quiet right now, comment a drink name and I will make it for you!',
+    'What are you craving today, milk tea, matcha or salted coffee?',
+    'Just nodding off waiting for guests, type a drink from the menu to wake me up!',
+    'We have every refreshing drink you like, comment your favorite one!',
+    'Tap some hearts so the bar brews faster and we can all party together!',
+    'Do not be shy, order away, my hands are free to make yours right now!',
   ],
   masterVolumeLabel: 'Master Volume',
   btnTestAudio: 'Test Audio',
@@ -365,6 +420,8 @@ const EN_MESSAGES: DrinkBarMessages = {
   vipBoardTitle: 'VIP GUESTS',
   vipBoardWaiting: 'Waiting…',
   vipBoardFallbackName: 'VIP Guest',
+  likeMilestoneDance1Speech: '💖 500 hearts! Thank you all!',
+  likeMilestoneDance2Speech: '🎉 1,000 hearts! Party time with Bắp Daily!',
   safeZoneToggleLabel: 'Stage Safe-Zone Guide',
   tiktokConnectTitle: 'TikTok LIVE Connect (server/)',
   tiktokPlaceholder: '@username or TikTok Live link...',
@@ -530,6 +587,41 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnTestSleep: 'Test Ngủ gật',
   btnTestFatigue: 'Test Mệt xỉu',
   btnTestTurbo: 'Test Turbo',
+  btnTestLikes100: '+100 Tim',
+  btnTestLikes500: '+500 Tim',
+  btnTestOrderStorm: 'Test Bão Đơn (+6 đơn)',
+  btnTestExpression: 'Test Biểu Cảm',
+  expressionNames: {
+    normal: 'Bình thường',
+    focused: 'Tập trung',
+    shaking: 'Lắc bình',
+    happy: 'Vui vẻ',
+    panicked: 'Hoảng hốt',
+    dizzy: 'Chóng mặt',
+    exhausted: 'Mệt xỉu',
+  },
+  mishapSectionTitle: 'Cơ chế Pha Lỗi',
+  mishapRateLabel: 'Tỷ lệ pha lỗi',
+  mishapStormLabel: 'Bão đơn',
+  mishapRandomOption: 'Ngẫu nhiên',
+  btnTestMishap: 'Test Pha Lỗi',
+  mishapTestGuestName: 'Khách Test',
+  mishapNames: {
+    forgot_topping: 'Quên bỏ topping',
+    wrong_ice: 'Bỏ nhầm đá',
+    too_much_sugar: 'Rót quá đường',
+    shaker_overflow: 'Lắc trào bọt',
+    dropped_ice: 'Rơi viên đá',
+    bonus_topping: 'Múc nhầm thêm topping',
+  },
+  mishapTags: {
+    forgot_topping: 'Quên topping -> Bù x2',
+    wrong_ice: 'Suýt nhầm đá (Đã vớt)',
+    too_much_sugar: 'Ngọt sâu răng (Lỡ tay)',
+    shaker_overflow: 'Bọt tràn bờ đê',
+    dropped_ice: 'Rớt 1 cục đá',
+    bonus_topping: 'Quán lỡ tay tặng thêm',
+  },
   btnPauseOrders: 'Ngưng nhận đơn (Nghỉ Live)',
   btnResumeOrders: 'Đang ngưng đơn · Mở lại',
   ordersPausedBadge: 'Ngưng nhận đơn',
@@ -552,12 +644,12 @@ const VI_MESSAGES: DrinkBarMessages = {
   danceNameHype: 'Quẩy Nhiệt',
   danceNameSuper: 'Vũ Đạo Idol',
   ttsIdlePhrases: [
-    'Sảnh chờ đang vắng nè mấy bạn yêu ơi! Gõ matcha, trà đào, cafe hay soda vào chat để mình pha cho nha!',
-    'Ngáp một cái nhẹ luôn á! Buồn ngủ quá trời rồi nè, ai order ly cafe sữa cho chủ quán tỉnh táo đi nào!',
-    'Tặng hoa hồng là có ngay điệu nhảy Bắn Tim siêu cưng nha, hoặc gõ tên món để mình pha liền tay!',
-    'Trà đào, trà chanh, nước cam tươi mát lạnh đang chờ mấy bạn chốt đơn nè, gõ liền tay nha!',
-    'Ngồi gật gù chờ khách nè mấy bạn ơi, vào bình luận món yêu thích để mình pha liền tay nha!',
-    'Vào xem live nhớ gọi một ly nước thiệt ngon cho vui nha mấy bạn yêu ơi!',
+    'Sảnh chờ đang vắng nè, mọi người comment tên món để mình pha nha!',
+    'Hôm nay bạn muốn uống trà sữa, matcha hay cà phê muối nè?',
+    'Ngồi gật gù chờ khách nè, gõ tên nước trên menu để gọi mình dậy nha!',
+    'Quán có đủ món giải khát, comment tên món yêu thích của bạn đi nào!',
+    'Thả tim nhẹ để quán tăng tốc pha chế và quẩy cùng nhau nhé cả nhà!',
+    'Đừng ngại gọi món nha, mình đang rảnh tay pha liền cho bạn luôn!',
   ],
   masterVolumeLabel: 'Âm lượng tổng',
   btnTestAudio: 'Thử âm thanh',
@@ -571,6 +663,8 @@ const VI_MESSAGES: DrinkBarMessages = {
   vipBoardTitle: 'KHÁCH HÀNG VIP',
   vipBoardWaiting: 'Đang chờ…',
   vipBoardFallbackName: 'Khách VIP',
+  likeMilestoneDance1Speech: '💖 Đạt 500 Tim! Cảm ơn cả nhà!',
+  likeMilestoneDance2Speech: '🎉 Đạt 1.000 Tim! Quẩy nhẹ cùng Bắp Daily!',
   safeZoneToggleLabel: 'Vạch vùng chat trên Stage',
   tiktokConnectTitle: 'Kết nối TikTok LIVE (server/)',
   tiktokPlaceholder: '@username hoặc link LIVE TikTok...',
@@ -1409,31 +1503,31 @@ export function formatTtsOrderMessage(
     ]);
   }
 
-  // 7. Upsell banter: Chat size upgrade (suggesting Gifts)
+  // 7. Size request banter (hearts / comments only — no gift solicitation in spoken lines)
   if (context?.hasChatSizeRequest) {
     if (language === 'EN') {
       return pickRandomVariant([
-        `Order up for ${cleanName}! Quick tip: send a rose gift to instantly upgrade to a giant VIP cup!`,
-        `Want a super-sized drink ${cleanName}? Gift a rose and the barista will supersize it with glowing magic!`,
+        `Order up for ${cleanName}! A big ${drinkLabel} coming right up, tap some hearts to speed up the bar!`,
+        `Super-sized cravings ${cleanName}? Your ${drinkLabel} is on the way, hearts make the barista brew faster!`,
       ]);
     }
     return pickRandomVariant([
-      `Lên đơn ${drinkLabel} cho ${cleanName} nha! Mà bật mí nè, tặng quán 1 bông hoa hồng là được nâng cấp lên ly khổng lồ lấp lánh VIP liền á!`,
-      `Thích ly to khổng lồ hả ${cleanName}? Thả nhẹ một bông hoa hồng là quán nâng cấp ly bự chảng phát sáng liền nha!`,
+      `Lên đơn ${drinkLabel} cho ${cleanName} nha! Thả tim nhẹ để quán tăng tốc pha cho bạn liền á!`,
+      `Thích ly to hả ${cleanName}? Quán pha ${drinkLabel} liền nè, thả tim là quầy chạy nhanh gấp đôi luôn nha!`,
     ]);
   }
 
-  // 8. Upsell banter: Chat topping request (suggesting Gifts)
+  // 8. Topping request banter (toppings unlock with Follow / Share)
   if (context?.hasChatToppingRequest) {
     if (language === 'EN') {
       return pickRandomVariant([
-        `Got your ${drinkLabel} for ${cleanName}! Tip the stream with a gift to unlock unlimited boba toppings!`,
-        `Craving extra toppings ${cleanName}? Send a sweet gift and watch toppings burst right into your cup!`,
+        `Got your ${drinkLabel} for ${cleanName}! Follow or share the live to unlock toppings for your cup!`,
+        `Craving extra toppings ${cleanName}? A quick follow or share unlocks them right into your cup!`,
       ]);
     }
     return pickRandomVariant([
-      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Thả nhẹ hoa hồng hoặc tim là quầy phủ full trân châu thạch dẻo ngập ly cho bạn luôn nha!`,
-      `${cleanName} thèm nhiều topping hả? Tặng một món quà nhỏ là quán bắn pháo hoa thêm trân châu đầy ắp cho bạn liền nè!`,
+      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Follow hoặc share live là mở khóa topping cho ly của bạn luôn nha!`,
+      `${cleanName} thèm nhiều topping hả? Follow hoặc share live một cái là quán thêm topping ngập ly cho bạn liền nè!`,
     ]);
   }
 
@@ -2235,7 +2329,7 @@ export function formatTtsRecruitmentTeaseMessage(
     `Ủa ${cleanName} muốn nạp CV ứng tuyển hả? Gửi liền qua đây nha, lương trả bằng trà sữa full topping mỗi ngày luôn á!`,
     `Cảm ơn ${cleanName} cổ vũ nha! Hai đứa mình cố lên vì một cái Tết thật ấm no bánh chưng đầy thịt nè!`,
     `Đúng rồi ${cleanName} ơi, nói phụ tui một tiếng cho chủ quán duyệt tăng lương thưởng Tết liền đi bạn yêu!`,
-    `Trời ơi ${cleanName} xin ứng tuyển thiệt hả? Tặng một bông hoa hồng cho chủ quán duyệt hồ sơ cái rẹt nè!`,
+    `Trời ơi ${cleanName} xin ứng tuyển thiệt hả? Thả tim thật nhiều cho chủ quán duyệt hồ sơ cái rẹt nè!`,
     `Nghe ${cleanName} nhắc thưởng Tết ấm no là tự nhiên hết mệt ngang luôn á! Cố lên pha tiếp nè cả nhà!`,
   ], `recruit_tts_${language}`);
 }
@@ -2268,4 +2362,28 @@ export function formatTtsFollowWelcomeMessage(nickname: string, language: Langua
     return `Yay! Thanks ${cleanName} for following! Free toppings unlocked!`;
   }
   return `Cảm ơn ${cleanName} đã follow nha! Đã mở khóa topping miễn phí rồi nè!`;
+}
+
+const TTS_MISHAP_LINES: Readonly<Record<Language, Readonly<Record<MishapKind, (name: string) => string>>>> = {
+  VI: {
+    forgot_topping: (name) => `Ối quên bỏ topping cho ${name}, để mình múc bù gấp đôi liền nha!`,
+    wrong_ice: (name) => `Á chết, ${name} dặn không đá mà mình lỡ tay, đợi mình vớt ra nha!`,
+    too_much_sugar: (name) => `Ui lỡ tay rót hơi nhiều đường cho ${name} rồi, uống ngọt xíu cho yêu đời nha!`,
+    shaker_overflow: (name) => `Hic lắc sung quá trào bọt luôn rồi, mời ${name} nhận ly siêu bọt nha!`,
+    dropped_ice: (name) => `Rớt có một cục đá ra ngoài à, không sao đâu ${name} ha!`,
+    bonus_topping: (name) => `Quán lỡ tay múc nhầm thêm topping cho ${name}, coi như quán mời nha!`,
+  },
+  EN: {
+    forgot_topping: (name) => `Oops, I forgot the topping for ${name}, let me add a double scoop right now!`,
+    wrong_ice: (name) => `Oh no, ${name} said no ice and I slipped, give me a sec to scoop it out!`,
+    too_much_sugar: (name) => `Oops, a little too much sugar for ${name}, enjoy an extra sweet sip!`,
+    shaker_overflow: (name) => `I shook it too hard and it foamed over, here is an extra foamy cup for ${name}!`,
+    dropped_ice: (name) => `Just one ice cube fell out, no big deal right ${name}?`,
+    bonus_topping: (name) => `I accidentally added an extra topping for ${name}, it is on the house!`,
+  },
+};
+
+/** Apology / cover-up line spoken when a brewing mishap happens. */
+export function formatTtsMishapMessage(kind: MishapKind, nickname: string, language: Language): string {
+  return TTS_MISHAP_LINES[language][kind](sanitizeTtsNickname(nickname, language));
 }

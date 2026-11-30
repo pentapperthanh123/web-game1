@@ -12,7 +12,7 @@ import type {
   SugarLevel,
   ToppingId,
 } from './types';
-import { mergeUniqueToppings, parseToppingsFromSegment } from './toppings';
+import { applyToppingChatAliases, mergeUniqueToppings, parseToppingsFromSegment } from './toppings';
 
 export interface DrinkLayers {
   bottomColor: string;
@@ -1312,6 +1312,18 @@ export function getRecipesByCategory(category: DrinkCategoryId): readonly DrinkR
   return MENU_RECIPE_LIST.filter((recipe) => recipe.category === category);
 }
 
+/** Recipes whose sweetness comes from the counter sugar button (15–20% of the brew). */
+export function recipeUsesSugarButton(recipe: DrinkRecipe): boolean {
+  const pipeline = recipe.recipeType;
+  return (
+    pipeline !== 'matcha' &&
+    pipeline !== 'cacao' &&
+    recipe.id !== 'coconut_coffee' &&
+    recipe.id !== 'strawberry_milk_tea' &&
+    !recipe.hasTigerStripe
+  );
+}
+
 export type BrewPhaseAction =
   | 'dispense'
   | 'tool_prep'
@@ -2596,7 +2608,7 @@ function extractQuantityAroundMatch(beforeText: string, afterText: string): {
 
 export function parseDrinkChat(text: string): ParsedDrinkChat {
   const rawLower = text.trim().toLowerCase();
-  const normalized = normalizeChatText(text);
+  const normalized = applyToppingChatAliases(normalizeChatText(text));
 
   const segments = normalized
     .split(SEGMENT_SPLIT_REGEX)

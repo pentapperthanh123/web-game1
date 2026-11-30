@@ -4,7 +4,9 @@ import {
   DRINK_BAR_LOCAL_SYNC_ENDPOINTS,
   DRINK_BAR_PORTS,
   DRINK_BAR_SOCKET_EVENTS,
+  DRINK_BAR_STORAGE_KEYS,
   GAMEPLAY_LIMITS,
+  ORDER_STORM,
   TIKTOK_API_ENDPOINTS,
 } from '@shared/config';
 import { MENU_RECIPE_LIST, RECIPE_MAP } from '@shared/recipes';
@@ -13,7 +15,9 @@ import { shouldAcceptExternalSnapshot } from '@shared/queue';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import type {
+  BaristaExpression,
   DanceStyle,
+  MishapKind,
   DrinkBarAdminActionName,
   DrinkBarAdminActionPayload,
   DrinkBarLiveState,
@@ -560,6 +564,42 @@ export function triggerOrderSimulation(source: 'SIMULATOR' | 'AUTOBOT' = 'SIMULA
     text: keyword,
     cleanText: keyword,
   });
+}
+
+/** Push several random orders at once to walk through order-storm level 1 → 2 → exhausted. */
+export function triggerOrderStormTest(): void {
+  for (let i = 0; i < ORDER_STORM.TEST_ORDER_COUNT; i += 1) {
+    window.setTimeout(() => triggerOrderSimulation('SIMULATOR'), i * ORDER_STORM.TEST_ORDER_STAGGER_MS);
+  }
+}
+
+/** Mishap rate (0–25 %): kept in this admin's localStorage too, so the slider survives a reload. */
+export function setMishapRate(mishapRatePercent: number): void {
+  try {
+    window.localStorage.setItem(DRINK_BAR_STORAGE_KEYS.MISHAP_RATE, String(mishapRatePercent));
+  } catch {
+    // Ignore localStorage errors
+  }
+  drinkBarAdminBridge.emitAdminAction('SET_MISHAP_RATE', { mishapRatePercent });
+}
+
+export function loadStoredMishapRate(): number | null {
+  try {
+    const raw = window.localStorage.getItem(DRINK_BAR_STORAGE_KEYS.MISHAP_RATE);
+    const parsed = raw === null ? Number.NaN : Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Queue a sample order that always gets this mishap (ignores rate & cooldown). */
+export function triggerMishapTest(mishapKind: MishapKind | 'random'): void {
+  drinkBarAdminBridge.emitAdminAction('TEST_MISHAP', { mishapKind });
+}
+
+export function triggerBaristaExpressionTest(baristaExpression: BaristaExpression): void {
+  drinkBarAdminBridge.emitAdminAction('TEST_BARISTA_EXPRESSION', { baristaExpression });
 }
 
 export function triggerFlavorChatSimulation(

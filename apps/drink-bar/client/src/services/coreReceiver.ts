@@ -402,6 +402,19 @@ export class DrinkBarCoreReceiver {
           store.unlockUserToppings(payload.userId, payload.unlocked ?? true);
         }
         break;
+      case 'SET_MISHAP_RATE':
+        if (typeof payload.mishapRatePercent === 'number') {
+          store.setMishapRate(payload.mishapRatePercent);
+        }
+        break;
+      case 'TEST_MISHAP':
+        store.testMishap(payload.mishapKind ?? 'random');
+        break;
+      case 'TEST_BARISTA_EXPRESSION':
+        if (payload.baristaExpression) {
+          store.testBaristaExpression(payload.baristaExpression);
+        }
+        break;
     }
   }
 

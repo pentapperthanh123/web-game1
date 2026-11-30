@@ -1,5 +1,14 @@
 import { DRINK_BAR_PALETTE, SHOP_PLAQUE_TITLE, STAGE_METRICS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
+import {
+  CHOCO_SAUCE_INGREDIENT,
+  getRecipeCreamSpec,
+  CREAM_INGREDIENT_LIST,
+  SYRUP_INGREDIENTS,
+  type CreamIngredientId,
+  type CreamIngredientSpec,
+  type SyrupIngredientSpec,
+} from '@shared/ingredients';
 import { RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
 import type { DanceStyle, Language, RecipeId, VipLeaderEntry } from '@shared/types';
 import {
@@ -88,6 +97,13 @@ export interface BarEquipmentState {
   hasQueuedGuests: boolean;
   vipLeaderboard?: VipLeaderEntry[];
   showVipLeaderboard: boolean;
+  language: Language;
+  /** Cream being fetched from the fridge right now (slot glows), null otherwise. */
+  activeCreamIngredient: CreamIngredientId | null;
+  /** True while the active drink's cream container is out of its fridge slot. */
+  isCreamContainerAway: boolean;
+  /** Pastel wall lights pulse during the 1000-heart like party dance. */
+  isLikePartyLights: boolean;
 }
 
 const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
@@ -117,6 +133,10 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   hasQueuedGuests: false,
   vipLeaderboard: [],
   showVipLeaderboard: true,
+  language: 'VI',
+  activeCreamIngredient: null,
+  isCreamContainerAway: false,
+  isLikePartyLights: false,
 };
 
 export function roundedRectPath(
@@ -238,7 +258,10 @@ function renderBackdropInternal(
 
   // 2.5 VIP Leaderboard (Drawn dynamically in drawBarBackdrop on top of backdrop layer)
   if (includeTwinkleSparkles) {
-    drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec);
+    drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language);
+    if (equip.isLikePartyLights) {
+      drawLikePartyWallLights(ctx, elapsedSec);
+    }
   }
 
   // 3. Upper Decorative Cafe Shelf (y: 282, x: 222 -> 498): Cute cafe charm props + CACAO canister
@@ -269,27 +292,27 @@ function renderBackdropInternal(
       (isTeaBaseRecipe && equip.stepProgress >= 0.575) ||
       (activeRecipe?.id === 'taro_milk_tea' && equip.stepProgress >= 0.52) ||
       (activeRecipe?.id === 'strawberry_milk_tea' && equip.stepProgress >= 0.52));
-  const isPumpingBerrySyrup = activeRecipe?.syrupSlot === 1 && isSyrupStepReady;
-  const isPumpingPeachSyrup = activeRecipe?.syrupSlot === 2 && isSyrupStepReady;
-  const isPumpingLimeSyrup = activeRecipe?.syrupSlot === 3 && isSyrupStepReady;
-  const isPumpingTaroSyrup = activeRecipe?.syrupSlot === 4 && isSyrupStepReady;
-  const isPumpingBlueberrySyrup = activeRecipe?.syrupSlot === 5 && isSyrupStepReady;
+  const activeSyrupSlot = isSyrupStepReady ? activeRecipe?.syrupSlot ?? null : null;
 
   drawStainlessTeaUrn(ctx, 162, 320, 'TRÀ SỮA', isDispensingThaiMilkTea, '#D89E68');
   drawStainlessTeaUrn(ctx, 219, 320, 'THÁI XANH', isDispensingThaiGreenTea, '#6DC698');
   drawStainlessTeaUrn(ctx, 276, 320, 'TRÀ NỀN', isDispensingTeaBase, '#C98A4B');
 
-  // 5 Pastel Syrup Pump Bottles beside the tea urns (Berry, Peach/Citrus, Lime, Taro, Blueberry)
-  const berryPump = isPumpingBerrySyrup ? Math.abs(Math.sin(elapsedSec * 8)) * 4 : 0;
-  const peachPump = isPumpingPeachSyrup ? Math.abs(Math.sin(elapsedSec * 8)) * 4 : 0;
-  const limePump = isPumpingLimeSyrup ? Math.abs(Math.sin(elapsedSec * 8)) * 4 : 0;
-  const taroPump = isPumpingTaroSyrup ? Math.abs(Math.sin(elapsedSec * 8)) * 4 : 0;
-  const blueberryPump = isPumpingBlueberrySyrup ? Math.abs(Math.sin(elapsedSec * 8)) * 4 : 0;
-  drawSyrupPumpBottle(ctx, 336, 348, '#F9CCD9', '#E04F6D', berryPump);
-  drawSyrupPumpBottle(ctx, 360, 352, '#FDE4BA', '#F7B955', peachPump);
-  drawSyrupPumpBottle(ctx, 384, 350, '#D9F0C7', '#7FB86B', limePump);
-  drawSyrupPumpBottle(ctx, 408, 350, '#EFE3F7', '#9E73B6', taroPump);
-  drawSyrupPumpBottle(ctx, 432, 350, '#DCE3FF', '#5042A8', blueberryPump);
+  // 5 labelled syrup pump bottles beside the tea urns; bottle centers sit on BAR_STATION_COORDS.SYRUP_n_X
+  // so the barista's pump hand lands on the right bottle. The bottle in use glows and lifts.
+  const pumpPress = Math.abs(Math.sin(elapsedSec * 8)) * 4;
+  for (const syrup of SYRUP_INGREDIENTS) {
+    const isActive = activeSyrupSlot === syrup.slot;
+    drawSyrupShelfBottle(
+      ctx,
+      SYRUP_BOTTLE_LEFT_X[syrup.slot - 1],
+      BAR_STATION_COORDS.SHELF_Y,
+      syrup,
+      isActive ? pumpPress : 0,
+      isActive,
+      elapsedSec
+    );
+  }
 
   // Prominent Shelf Matcha Tin ("MATCHA" ceramic canister with bamboo lid — hides while barista lifts it!)
   if (!equip.isTakingMatchaFromShelf) {
@@ -337,7 +360,9 @@ function renderBackdropInternal(
     BAR_STATION_COORDS.FRIDGE_TOP_Y,
     equip.isOpeningFridge,
     activeRecipe,
-    elapsedSec
+    elapsedSec,
+    equip.activeCreamIngredient,
+    equip.isCreamContainerAway && activeRecipe ? getRecipeCreamSpec(activeRecipe.id)?.ingredient ?? null : null
   );
   ctx.restore();
 }
@@ -369,7 +394,9 @@ export function drawBarBackdrop(
     !equip.isTakingMatchaFromShelf &&
     !equip.isHoldingOatside &&
     !equip.isHoldingSodaBottle &&
-    !equip.isOpeningFridge;
+    !equip.isOpeningFridge &&
+    !equip.isCreamContainerAway &&
+    equip.activeCreamIngredient === null;
 
   if (isShelfAtRest) {
     if (!cachedRestingBackdropCanvas) {
@@ -388,7 +415,10 @@ export function drawBarBackdrop(
       drawSoftArchSparkle(ctx, 510, 238, 4.8, twinkleB, '#F4A6BE');
       drawSoftArchSparkle(ctx, 360, 210, 4.4, twinkleA, '#FFFDF9');
       // Draw live VIP leaderboard on top of cached resting backdrop
-      drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec);
+      drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language);
+      if (equip.isLikePartyLights) {
+        drawLikePartyWallLights(ctx, elapsedSec);
+      }
       return;
     }
   }
@@ -396,140 +426,311 @@ export function drawBarBackdrop(
   renderBackdropInternal(ctx, elapsedSec, equip, true);
 }
 
+// Café-menu styled VIP podium board (rank 2 | rank 1 | rank 3), tuned to the pastel bar palette
+const VIP_BOARD_LAYOUT = {
+  CENTER_X: 360,
+  // Centered under the lamps; right edge (512) keeps a 16px gap to the dance board DOM panel at x=528
+  X: 208,
+  // Top edge sits clear below the pendant bulbs; bottom keeps the same gap above the shelf decor
+  Y: 178,
+  W: 304,
+  H: 54,
+  RIBBON_W: 150,
+  RIBBON_H: 20,
+  // Cards share one horizontal centerline in the band below the ribbon
+  CARD_MID_Y: 209,
+} as const;
+
+const VIP_RANK_STYLES = {
+  1: { cardTop: '#FFF8DF', cardBottom: '#FFE6A3', stroke: '#E0A33A', medal: '#F7C95B', medalShine: '#FFF1C2', name: '#7A4300', score: '#C27400' },
+  2: { cardTop: '#FBFCFE', cardBottom: '#E7ECF3', stroke: '#AEB9C8', medal: '#CBD5E1', medalShine: '#F1F5F9', name: '#3B2820', score: '#64748B' },
+  3: { cardTop: '#FFF5EC', cardBottom: '#F8D9C2', stroke: '#D39A76', medal: '#E3A57D', medalShine: '#FBE3D2', name: '#3B2820', score: '#9A5B3A' },
+} as const;
+
+type VipRank = keyof typeof VIP_RANK_STYLES;
+
+// Equal 8px side padding and 6px gaps: 8 + 78 + 6 + 120 + 6 + 78 + 8 = 304
+const VIP_SLOTS: ReadonlyArray<{ rank: VipRank; index: number; x: number; w: number; h: number }> = [
+  { rank: 2, index: 1, x: 216, w: 78, h: 28 },
+  { rank: 1, index: 0, x: 300, w: 120, h: 32 },
+  { rank: 3, index: 2, x: 426, w: 78, h: 28 },
+];
+const VIP_MEDAL_TEXT_GAP = 5;
+const VIP_CARD_PAD_X = 6;
+
+function fitTextToWidth(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
+  if (ctx.measureText(text).width <= maxW) return text;
+  const chars = Array.from(text);
+  while (chars.length > 1 && ctx.measureText(`${chars.join('')}…`).width > maxW) {
+    chars.pop();
+  }
+  return `${chars.join('')}…`;
+}
+
+function drawVipRibbon(ctx: CanvasRenderingContext2D, title: string): void {
+  const { CENTER_X, Y, RIBBON_W, RIBBON_H } = VIP_BOARD_LAYOUT;
+  const left = CENTER_X - RIBBON_W / 2;
+  const top = Y - RIBBON_H / 2;
+  const tail = 10;
+
+  // Folded tails tucked behind the banner
+  ctx.fillStyle = '#E07592';
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = 1.6;
+  for (const side of [-1, 1] as const) {
+    const edgeX = side < 0 ? left + 6 : left + RIBBON_W - 6;
+    ctx.beginPath();
+    ctx.moveTo(edgeX, top + 3);
+    ctx.lineTo(edgeX + side * tail * 1.6, top + 3);
+    ctx.lineTo(edgeX + side * tail * 1.05, top + RIBBON_H / 2 + 3);
+    ctx.lineTo(edgeX + side * tail * 1.6, top + RIBBON_H + 3);
+    ctx.lineTo(edgeX, top + RIBBON_H + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Main banner
+  roundedRectPath(ctx, left, top, RIBBON_W, RIBBON_H, 6);
+  const ribbonGrad = ctx.createLinearGradient(0, top, 0, top + RIBBON_H);
+  ribbonGrad.addColorStop(0, '#F9A8BE');
+  ribbonGrad.addColorStop(1, DRINK_BAR_PALETTE.ROSE_ACCENT);
+  ctx.fillStyle = ribbonGrad;
+  ctx.fill();
+  ctx.stroke();
+
+  // Stitched seam inside the banner
+  ctx.save();
+  ctx.setLineDash([3, 2.5]);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.lineWidth = 1;
+  roundedRectPath(ctx, left + 3, top + 3, RIBBON_W - 6, RIBBON_H - 6, 4);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.font = '900 10px "Fredoka", "Nunito", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#B83E63';
+  ctx.strokeText(title, CENTER_X, Y + 0.5);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(title, CENTER_X, Y + 0.5);
+
+  // Tiny gold crown perched on the banner
+  const cy = top - 1;
+  ctx.beginPath();
+  ctx.moveTo(CENTER_X - 9, cy);
+  ctx.lineTo(CENTER_X - 10, cy - 8);
+  ctx.lineTo(CENTER_X - 4.5, cy - 4);
+  ctx.lineTo(CENTER_X, cy - 10);
+  ctx.lineTo(CENTER_X + 4.5, cy - 4);
+  ctx.lineTo(CENTER_X + 10, cy - 8);
+  ctx.lineTo(CENTER_X + 9, cy);
+  ctx.closePath();
+  ctx.fillStyle = DRINK_BAR_PALETTE.VIP_GOLD;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.fillStyle = DRINK_BAR_PALETTE.ROSE_ACCENT;
+  ctx.beginPath();
+  ctx.arc(CENTER_X, cy - 3.5, 1.6, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawVipMedal(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  rank: VipRank,
+  isEmpty: boolean
+): void {
+  const style = VIP_RANK_STYLES[rank];
+  ctx.save();
+  if (isEmpty) ctx.globalAlpha = 0.45;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = style.medal;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx - r * 0.3, cy - r * 0.35, r * 0.32, 0, Math.PI * 2);
+  ctx.fillStyle = style.medalShine;
+  ctx.fill();
+  ctx.font = `900 ${rank === 1 ? 10.5 : 9.5}px "Fredoka", "Nunito", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.fillText(String(rank), cx, cy + 0.8);
+  ctx.restore();
+}
+
+/** Soft pastel wall spots for the 1000-heart party dance (alpha range kept low so the scene stays readable). */
+const LIKE_PARTY_LIGHT_SPOTS: readonly { x: number; y: number; r: number; color: string; phase: number }[] = [
+  { x: 120, y: 170, r: 70, color: '#F48BA3', phase: 0 },
+  { x: 600, y: 170, r: 70, color: '#8FD3E6', phase: 1.6 },
+  { x: 230, y: 250, r: 56, color: '#F7C95B', phase: 3.1 },
+  { x: 490, y: 250, r: 56, color: '#C9A7E8', phase: 4.4 },
+  { x: 110, y: 470, r: 62, color: '#9BD17E', phase: 2.3 },
+  { x: 610, y: 470, r: 62, color: '#F9A8BE', phase: 5.2 },
+];
+const LIKE_PARTY_LIGHT_MIN_ALPHA = 0.08;
+const LIKE_PARTY_LIGHT_PULSE_ALPHA = 0.14;
+const LIKE_PARTY_LIGHT_PULSE_SPEED = 4.2;
+
+function drawLikePartyWallLights(ctx: CanvasRenderingContext2D, elapsedSec: number): void {
+  ctx.save();
+  for (const spot of LIKE_PARTY_LIGHT_SPOTS) {
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * LIKE_PARTY_LIGHT_PULSE_SPEED + spot.phase);
+    const alpha = LIKE_PARTY_LIGHT_MIN_ALPHA + LIKE_PARTY_LIGHT_PULSE_ALPHA * pulse;
+    ctx.fillStyle = spot.color;
+    // Two stacked discs give a soft edge without allocating a gradient every frame
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, spot.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, spot.r * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function drawVipLeaderboard(
   ctx: CanvasRenderingContext2D,
   leaderboard: readonly VipLeaderEntry[] | undefined,
   isEnabledByHost: boolean,
-  elapsedSec: number
+  elapsedSec: number,
+  language: Language = 'VI'
 ): void {
   // An empty board ("Tặng Hoa để lên Top 1…") makes the stream look flopped, so it stays hidden until a first VIP
   if (!isEnabledByHost || !leaderboard || leaderboard.length === 0) {
     return;
   }
-  const topList = leaderboard.slice(0, 3);
-  const containerW = 340;
-  const containerH = 34;
-  const startX = 360 - containerW / 2; // 190
-  const startY = 192; // Higher up in arch alcove, spacious and well-separated from shelves
+  const msg = getMessages(language);
+  const { X, Y, W, H } = VIP_BOARD_LAYOUT;
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Semi-transparent pastel container background
-  roundedRectPath(ctx, startX, startY, containerW, containerH, 8);
-  ctx.fillStyle = 'rgba(255, 253, 249, 0.88)';
+  // Soft drop shadow + cream menu card with cartoon outline
+  roundedRectPath(ctx, X, Y + 3, W, H, 12);
+  ctx.fillStyle = 'rgba(181, 115, 120, 0.22)';
   ctx.fill();
-  ctx.strokeStyle = '#F0CCD8';
-  ctx.lineWidth = 1.8;
+
+  roundedRectPath(ctx, X, Y, W, H, 12);
+  const boardGrad = ctx.createLinearGradient(0, Y, 0, Y + H);
+  boardGrad.addColorStop(0, '#FFFDF8');
+  boardGrad.addColorStop(1, DRINK_BAR_PALETTE.CARD_SOFT);
+  ctx.fillStyle = boardGrad;
+  ctx.fill();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
-  // Header ribbon banner on top edge
-  const ribbonW = 96;
-  const ribbonH = 13;
-  const ribbonX = 360 - ribbonW / 2;
-  const ribbonY = startY - 7;
-  roundedRectPath(ctx, ribbonX, ribbonY, ribbonW, ribbonH, 6);
-  ctx.fillStyle = '#FFE4EC';
-  ctx.fill();
-  ctx.strokeStyle = '#FFAEC2';
-  ctx.lineWidth = 1.2;
+  // Stitched inner border, like the menu boards on the wall
+  ctx.save();
+  ctx.setLineDash([4, 3]);
+  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.PEACH_BADGE;
+  roundedRectPath(ctx, X + 4, Y + 4, W - 8, H - 8, 9);
   ctx.stroke();
+  ctx.restore();
 
-  ctx.font = '900 8.5px "Fredoka", "Nunito", sans-serif';
-  ctx.fillStyle = '#C23B6B';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('👑 KHÁCH HÀNG VIP', 360, ribbonY + ribbonH / 2);
+  drawVipRibbon(ctx, msg.vipBoardTitle);
 
-  // 3 Rank columns: Top 1 (center or left-to-right order: Top 2 | Top 1 | Top 3)
-  // Standard podium layout: Left = Rank 2, Center = Rank 1, Right = Rank 3
-  const ranksLayout = [
-    { rank: 2, entry: topList[1], x: startX + 6, w: 104 },
-    { rank: 1, entry: topList[0], x: startX + 114, w: 112 },
-    { rank: 3, entry: topList[2], x: startX + 230, w: 104 },
-  ];
-
-  for (const item of ranksLayout) {
-    const { rank, entry, x, w } = item;
+  for (const slot of VIP_SLOTS) {
+    const { rank, x, w, h } = slot;
+    const y = VIP_BOARD_LAYOUT.CARD_MID_Y - h / 2;
+    const entry = leaderboard[slot.index];
+    const style = VIP_RANK_STYLES[rank];
     const isTop1 = rank === 1;
-    const itemH = 24;
-    const itemY = startY + 6;
+    const medalR = isTop1 ? 9.5 : 8;
+    const midY = VIP_BOARD_LAYOUT.CARD_MID_Y;
+    // Widest text the card allows next to the medal
+    const maxTextW = w - VIP_CARD_PAD_X * 2 - medalR * 2 - VIP_MEDAL_TEXT_GAP;
 
     if (!entry) {
-      // Empty slot placeholder
-      roundedRectPath(ctx, x, itemY, w, itemH, 5);
-      ctx.fillStyle = 'rgba(255, 245, 248, 0.45)';
+      roundedRectPath(ctx, x, y, w, h, 9);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(230, 200, 210, 0.4)';
-      ctx.lineWidth = 1;
+      ctx.save();
+      ctx.setLineDash([3, 2.5]);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#E9C3CF';
       ctx.stroke();
-
-      ctx.font = '700 8.5px "Fredoka", "Nunito", sans-serif';
+      ctx.restore();
+      ctx.font = '700 7.5px "Fredoka", "Nunito", sans-serif';
+      const waitText = fitTextToWidth(ctx, msg.vipBoardWaiting, maxTextW);
+      const groupW = medalR * 2 + VIP_MEDAL_TEXT_GAP + ctx.measureText(waitText).width;
+      const groupX = x + (w - groupW) / 2;
+      drawVipMedal(ctx, groupX + medalR, midY, medalR, rank, true);
+      ctx.font = '700 7.5px "Fredoka", "Nunito", sans-serif';
       ctx.fillStyle = '#C8A2AE';
-      ctx.textAlign = 'center';
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const rankBadge = rank === 2 ? '🥈 #2 Đang chờ' : '🥉 #3 Đang chờ';
-      ctx.fillText(rankBadge, x + w / 2, itemY + itemH / 2);
+      ctx.fillText(waitText, groupX + medalR * 2 + VIP_MEDAL_TEXT_GAP, midY + 0.5);
       continue;
     }
 
-    // Filled VIP card
-    roundedRectPath(ctx, x, itemY, w, itemH, 5);
+    // Filled tier card; rank 1 gets a breathing gold glow
+    roundedRectPath(ctx, x, y, w, h, 9);
+    const cardGrad = ctx.createLinearGradient(0, y, 0, y + h);
+    cardGrad.addColorStop(0, style.cardTop);
+    cardGrad.addColorStop(1, style.cardBottom);
+    ctx.fillStyle = cardGrad;
     if (isTop1) {
-      const pulseGlow = 0.5 + Math.sin(elapsedSec * 4) * 0.2;
-      ctx.fillStyle = '#FFF8E6';
+      ctx.save();
+      ctx.shadowColor = 'rgba(247, 194, 66, 0.85)';
+      ctx.shadowBlur = 6 + Math.sin(elapsedSec * 3.2) * 3;
       ctx.fill();
-      ctx.strokeStyle = `rgba(247, 194, 66, ${pulseGlow + 0.3})`;
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-    } else if (rank === 2) {
-      ctx.fillStyle = '#F5F6F8';
-      ctx.fill();
-      ctx.strokeStyle = '#D1D7E0';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      ctx.restore();
     } else {
-      ctx.fillStyle = '#FDF6F0';
       ctx.fill();
-      ctx.strokeStyle = '#E8BEA5';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
     }
+    ctx.lineWidth = isTop1 ? 1.9 : 1.5;
+    ctx.strokeStyle = style.stroke;
+    ctx.stroke();
 
-    // Rank Medal / Crown
-    const icon = isTop1 ? '👑' : rank === 2 ? '🥈' : '🥉';
-    ctx.font = '10px sans-serif';
+    // Measure name + score so the medal/text group is centered inside the card
+    const nameFont = isTop1
+      ? '800 10px "Fredoka", "Nunito", sans-serif'
+      : '700 8.5px "Fredoka", "Nunito", sans-serif';
+    const scoreFont = `800 ${isTop1 ? 8.5 : 8}px "Fredoka", "Nunito", sans-serif`;
+    ctx.font = nameFont;
+    const displayNick = fitTextToWidth(ctx, entry.nickname || msg.vipBoardFallbackName, maxTextW);
+    const nameW = ctx.measureText(displayNick).width;
+    const scoreText = `💎 ${entry.totalCoins}`;
+    ctx.font = scoreFont;
+    const scoreW = ctx.measureText(scoreText).width;
+    const groupW = medalR * 2 + VIP_MEDAL_TEXT_GAP + Math.max(nameW, scoreW);
+    const groupX = x + (w - groupW) / 2;
+    const textX = groupX + medalR * 2 + VIP_MEDAL_TEXT_GAP;
+
+    drawVipMedal(ctx, groupX + medalR, midY, medalR, rank, false);
+
+    // Two text lines balanced around the card's centerline
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(icon, x + 4, itemY + itemH / 2);
+    ctx.font = nameFont;
+    ctx.fillStyle = style.name;
+    ctx.fillText(displayNick, textX, midY - (isTop1 ? 5.5 : 5));
+    ctx.font = scoreFont;
+    ctx.fillStyle = style.score;
+    ctx.fillText(scoreText, textX, midY + (isTop1 ? 6.5 : 6));
 
-    // Truncated Nickname (using measureText so full names fit the available card width)
-    const rawNick = entry.nickname || 'Khách VIP';
-    const targetFont = isTop1
-      ? '800 9.5px "Fredoka", "Nunito", sans-serif'
-      : '700 8.5px "Fredoka", "Nunito", sans-serif';
-    ctx.font = targetFont;
-    const maxNickW = w - 24; // text starts at x + 18, card width is w
-    let displayNick = rawNick;
-    if (ctx.measureText(displayNick).width > maxNickW) {
-      const chars = Array.from(rawNick);
-      while (chars.length > 1 && ctx.measureText(`${chars.join('')}…`).width > maxNickW) {
-        chars.pop();
-      }
-      displayNick = `${chars.join('')}…`;
+    if (isTop1) {
+      const twinkleA = 0.55 + Math.sin(elapsedSec * 2.6) * 0.4;
+      const twinkleB = 0.55 + Math.cos(elapsedSec * 2.9 + 0.8) * 0.4;
+      drawSoftArchSparkle(ctx, x + w - 4, y + 2, 4.2, twinkleA, '#FFFFFF');
+      drawSoftArchSparkle(ctx, x + 3, y + h - 2, 3.4, twinkleB, DRINK_BAR_PALETTE.VIP_GOLD);
     }
-    ctx.fillStyle = isTop1 ? '#995200' : '#4A3B42';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(displayNick, x + 18, itemY + 3.5);
-
-    // Score display: 💎 X (TikTok policy safe)
-    ctx.font = '800 8px "Fredoka", "Nunito", sans-serif';
-    ctx.fillStyle = isTop1 ? '#D97706' : '#64748B';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(`💎 ${entry.totalCoins}`, x + 18, itemY + itemH - 2);
   }
 
   ctx.restore();
@@ -627,17 +828,50 @@ function drawUpperShelfDecor(
   ctx.fill();
   ctx.stroke();
 
-  // 4. Pastel stacked ceramic cups on far right
-  const cupX = 472;
-  roundedRectPath(ctx, cupX, shelfY - 14, 18, 14, 4);
-  ctx.fillStyle = '#FCE397';
-  ctx.fill();
-  ctx.stroke();
-  roundedRectPath(ctx, cupX + 1, shelfY - 26, 16, 13, 4);
-  ctx.fillStyle = '#CBEAD2';
-  ctx.fill();
-  ctx.stroke();
+  // 4. Chocolate sauce squeeze bottle on far right (shelf decoration)
+  drawChocoSauceBottle(ctx, 481, shelfY);
 
+  ctx.restore();
+}
+
+function drawChocoSauceBottle(ctx: CanvasRenderingContext2D, cx: number, baseY: number): void {
+  ctx.save();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  // Nozzle cap
+  ctx.beginPath();
+  ctx.moveTo(cx - 4.5, baseY - 26);
+  ctx.lineTo(cx + 4.5, baseY - 26);
+  ctx.lineTo(cx + 1.2, baseY - 35);
+  ctx.lineTo(cx - 1.2, baseY - 35);
+  ctx.closePath();
+  ctx.fillStyle = CHOCO_SAUCE_INGREDIENT.capColor;
+  ctx.fill();
+  ctx.stroke();
+  // Soft squeeze body
+  roundedRectPath(ctx, cx - 8, baseY - 27, 16, 27, 6);
+  ctx.fillStyle = CHOCO_SAUCE_INGREDIENT.bodyColor;
+  ctx.fill();
+  ctx.stroke();
+  // Label: cream oval with a chocolate drip
+  ctx.beginPath();
+  ctx.ellipse(cx, baseY - 13, 5.5, 6.5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFF1DC';
+  ctx.fill();
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - 3, baseY - 16);
+  ctx.quadraticCurveTo(cx, baseY - 18, cx + 3, baseY - 16);
+  ctx.lineTo(cx + 3, baseY - 14);
+  ctx.quadraticCurveTo(cx + 1.5, baseY - 12, cx + 0.5, baseY - 14);
+  ctx.quadraticCurveTo(cx - 0.8, baseY - 10, cx - 1.8, baseY - 13.5);
+  ctx.quadraticCurveTo(cx - 3, baseY - 12.5, cx - 3, baseY - 14);
+  ctx.closePath();
+  ctx.fillStyle = CHOCO_SAUCE_INGREDIENT.bodyColor;
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.fillRect(cx - 5.5, baseY - 24, 2, 8);
   ctx.restore();
 }
 
@@ -796,43 +1030,188 @@ function drawStainlessTeaUrn(
   ctx.restore();
 }
 
-function drawSyrupPumpBottle(
+/** Left edge of each syrup bottle (index = slot - 1); bottle center = SYRUP_n_X. */
+const SYRUP_BOTTLE_W = 20;
+const SYRUP_BOTTLE_LEFT_X: readonly number[] = [
+  BAR_STATION_COORDS.SYRUP_1_X - SYRUP_BOTTLE_W / 2,
+  BAR_STATION_COORDS.SYRUP_2_X - SYRUP_BOTTLE_W / 2,
+  BAR_STATION_COORDS.SYRUP_3_X - SYRUP_BOTTLE_W / 2,
+  BAR_STATION_COORDS.SYRUP_4_X - SYRUP_BOTTLE_W / 2,
+  BAR_STATION_COORDS.SYRUP_5_X - SYRUP_BOTTLE_W / 2,
+];
+const SYRUP_ACTIVE_LIFT_PX = 3;
+
+/**
+ * Syrup pump bottle with its own silhouette and a hand-drawn fruit label (no text, so no i18n needed).
+ * `shelfY` is the shelf top; bottles stand on it.
+ */
+function drawSyrupShelfBottle(
   ctx: CanvasRenderingContext2D,
   x: number,
-  y: number,
-  bodyFill: string,
-  syrupFill: string,
-  pressOffset: number
+  shelfY: number,
+  spec: SyrupIngredientSpec,
+  pressOffset: number,
+  isActive: boolean,
+  elapsedSec: number
 ): void {
-  const w = 20;
-  const h = 50;
+  const w = SYRUP_BOTTLE_W;
   const cx = x + w * 0.5;
+  const lift = isActive ? SYRUP_ACTIVE_LIFT_PX : 0;
+  const baseY = shelfY - lift;
+  // Silhouette: body height + corner radius per shape
+  const bodyH = spec.shape === 'tall' ? 36 : spec.shape === 'square' ? 30 : 32;
+  const bodyR = spec.shape === 'square' ? 3.5 : spec.shape === 'round' ? 9 : 6;
+  const bodyTopY = baseY - bodyH;
+  const neckH = spec.shape === 'tall' ? 5 : 7;
 
   ctx.save();
   ctx.lineWidth = 2.2;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
-  const headY = y + pressOffset;
-  ctx.fillStyle = '#FFFDF9';
-  ctx.fillRect(cx - 2, headY + 4, 4, 10 - pressOffset * 0.5);
-  ctx.strokeRect(cx - 2, headY + 4, 4, 10 - pressOffset * 0.5);
+  if (isActive) {
+    ctx.save();
+    ctx.globalAlpha = 0.45 + Math.sin(elapsedSec * 6) * 0.2;
+    ctx.fillStyle = DRINK_BAR_PALETTE.SIGNATURE_GLOW;
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY - bodyH * 0.55, w * 0.95, bodyH * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
+  // Pump head + stem (pressed down while pumping)
+  const stemTopY = bodyTopY - neckH;
+  const headY = stemTopY - 12 + pressOffset;
+  ctx.fillStyle = '#FFFDF9';
+  ctx.fillRect(cx - 2, headY + 4, 4, stemTopY - headY - 4);
+  ctx.strokeRect(cx - 2, headY + 4, 4, stemTopY - headY - 4);
   roundedRectPath(ctx, cx - 5, headY, 14, 5.5, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Neck collar
+  roundedRectPath(ctx, cx - 5, stemTopY, 10, neckH + 2, 2);
+  ctx.fillStyle = spec.syrupColor;
+  ctx.fill();
+  ctx.stroke();
+
+  // Glass body + syrup level
+  roundedRectPath(ctx, x, bodyTopY, w, bodyH, bodyR);
+  ctx.fillStyle = spec.bodyColor;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = spec.syrupColor;
+  ctx.fillRect(x, bodyTopY + bodyH * 0.42, w, bodyH);
+  ctx.restore();
+  roundedRectPath(ctx, x, bodyTopY, w, bodyH, bodyR);
+  ctx.stroke();
+
+  // Cream label with fruit icon
+  const labelCy = bodyTopY + bodyH * 0.5;
+  ctx.beginPath();
+  ctx.arc(cx, labelCy, 6.2, 0, Math.PI * 2);
   ctx.fillStyle = '#FFFDF9';
   ctx.fill();
+  ctx.lineWidth = 1.4;
   ctx.stroke();
+  drawSyrupFruitIcon(ctx, cx, labelCy, spec);
 
-  roundedRectPath(ctx, x, y + 14, w, h - 14, 6);
-  ctx.fillStyle = bodyFill;
-  ctx.fill();
-  ctx.stroke();
+  // Glass highlight
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+  ctx.fillRect(x + 3.5, bodyTopY + 4, 2.2, Math.max(4, bodyH * 0.22));
+  ctx.restore();
+}
 
-  roundedRectPath(ctx, x + 2.5, y + 27, w - 5, h - 29.5, 3.5);
-  ctx.fillStyle = syrupFill;
-  ctx.fill();
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-  ctx.fillRect(x + 4, y + 17, 2.6, 16);
+function drawSyrupFruitIcon(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  spec: SyrupIngredientSpec
+): void {
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  switch (spec.fruit) {
+    case 'strawberry': {
+      ctx.beginPath();
+      ctx.moveTo(cx - 3.6, cy - 1.6);
+      ctx.quadraticCurveTo(cx, cy - 3.2, cx + 3.6, cy - 1.6);
+      ctx.quadraticCurveTo(cx + 2.6, cy + 2.8, cx, cy + 4);
+      ctx.quadraticCurveTo(cx - 2.6, cy + 2.8, cx - 3.6, cy - 1.6);
+      ctx.fillStyle = '#E04F6D';
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7FB86B';
+      ctx.fillRect(cx - 2.4, cy - 3.8, 4.8, 1.6);
+      ctx.fillStyle = '#FFF1C2';
+      ctx.fillRect(cx - 1.4, cy - 0.2, 0.9, 0.9);
+      ctx.fillRect(cx + 0.8, cy + 1.2, 0.9, 0.9);
+      break;
+    }
+    case 'peach': {
+      ctx.beginPath();
+      ctx.arc(cx, cy + 0.6, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFB38A';
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx + 2, cy - 3.2, 2.2, 1.1, -0.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#7FB86B';
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'lime': {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#9BD17E';
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#4E8A3A';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i += 1) {
+        const angle = (i / 3) * Math.PI;
+        ctx.moveTo(cx - Math.cos(angle) * 2.8, cy - Math.sin(angle) * 2.8);
+        ctx.lineTo(cx + Math.cos(angle) * 2.8, cy + Math.sin(angle) * 2.8);
+      }
+      ctx.stroke();
+      break;
+    }
+    case 'taro': {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 0.4, 3.2, 4, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#B48BCB';
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#7A4F95';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(cx - 2.6, cy - 0.8);
+      ctx.lineTo(cx + 2.6, cy - 0.8);
+      ctx.moveTo(cx - 2.8, cy + 1.6);
+      ctx.lineTo(cx + 2.8, cy + 1.6);
+      ctx.stroke();
+      break;
+    }
+    case 'blueberry': {
+      ctx.fillStyle = '#5B6FD8';
+      ctx.beginPath();
+      ctx.arc(cx - 1.8, cy + 1, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + 1.9, cy + 0.4, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy - 2.4, 2.1, 0, Math.PI * 2);
+      ctx.fillStyle = '#3F4FB0';
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+  }
   ctx.restore();
 }
 
@@ -2207,59 +2586,154 @@ function drawFrotherStandAndPlant(
   ctx.save();
   ctx.lineWidth = OUTLINE_MEDIUM;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
-  // Slim minimalist coaster strip (keeps right wing airy & showcases mini vending machine behind)
+  // Slim coaster strip
   roundedRectPath(ctx, x, baseY - 4, 58, 9, 4);
   ctx.fillStyle = '#D99B9C';
   ctx.fill();
   ctx.stroke();
 
-  // Resting brushed stainless frothing pitcher + handheld electric frother on stand (hides when in use!)
+  // Pitcher + frother are in the barista's hands while frothing; the holder cup stays on the counter
   if (!isUsingFrother) {
-    const pX = x + 6;
-    const pY = baseY - 31;
+    drawRestingMilkPitcher(ctx, x + 5, baseY - 4);
+  }
+  drawFrotherHolderCup(ctx, x + 43, baseY - 4, !isUsingFrother);
 
-    // Pitcher handle
-    ctx.beginPath();
-    ctx.arc(pX + 20, pY + 14, 5, -Math.PI * 0.5, Math.PI * 0.5, false);
-    ctx.lineWidth = 2.1;
-    ctx.stroke();
+  ctx.restore();
+}
 
-    // Brushed stainless pitcher
-    roundedRectPath(ctx, pX, pY, 20, 26, 4.5);
-    ctx.fillStyle = '#E4E9EE';
-    ctx.fill();
-    ctx.lineWidth = 2.3;
-    ctx.stroke();
+/** Brushed stainless milk pitcher with a pointed spout (base-left corner at x, standing on baseY). */
+function drawRestingMilkPitcher(ctx: CanvasRenderingContext2D, x: number, baseY: number): void {
+  const w = 20;
+  const h = 25;
+  const topY = baseY - h;
 
-    // Handheld white electric frother resting on stand beside pitcher
-    const fX = x + 39;
+  // Handle (right)
+  ctx.beginPath();
+  ctx.moveTo(x + w - 1, topY + 6);
+  ctx.quadraticCurveTo(x + w + 8, topY + 7, x + w + 6, topY + 14);
+  ctx.quadraticCurveTo(x + w + 5, topY + 19, x + w - 1, topY + 19);
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // Body: slightly tapered towards the rim, spout lip on the left
+  ctx.beginPath();
+  ctx.moveTo(x + 1, baseY);
+  ctx.lineTo(x + 2.5, topY + 3);
+  ctx.lineTo(x - 3, topY - 1);
+  ctx.lineTo(x + 4, topY);
+  ctx.lineTo(x + w - 2.5, topY);
+  ctx.lineTo(x + w - 1, baseY);
+  ctx.closePath();
+  const steel = ctx.createLinearGradient(x, 0, x + w, 0);
+  steel.addColorStop(0, '#F4F7FA');
+  steel.addColorStop(0.55, '#DCE3EA');
+  steel.addColorStop(1, '#C4CDD7');
+  ctx.fillStyle = steel;
+  ctx.fill();
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // Rim band + specular streak
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(x + 3, topY + 4);
+  ctx.lineTo(x + w - 2.3, topY + 4);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+  ctx.fillRect(x + 5, topY + 7, 2.2, 13);
+}
+
+/**
+ * Pastel ceramic holder cup; when `hasFrother`, the handheld milk frother stands inside it
+ * (whisk hidden in the cup, handle leaning out over the rim).
+ */
+function drawFrotherHolderCup(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  hasFrother: boolean
+): void {
+  const bottomHalfW = 7.5;
+  const topHalfW = 9.5;
+  const h = 20;
+  const rimY = baseY - h;
+
+  // Inner back rim (dark opening)
+  ctx.beginPath();
+  ctx.ellipse(cx, rimY, topHalfW, 2.6, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#B57378';
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  if (hasFrother) {
+    // Frother leans right; its shaft disappears into the cup, the handle sticks out above
+    ctx.save();
+    ctx.translate(cx - 1, rimY + 6);
+    ctx.rotate(0.16);
+
+    // Steel shaft (from inside the cup up to the handle)
     ctx.strokeStyle = '#9BA7B4';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(fX + 4.5, baseY - 20);
-    ctx.lineTo(fX + 4.5, baseY - 6);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(fX + 4.5, baseY - 6, 4.2, 1.6, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -14);
     ctx.stroke();
 
-    roundedRectPath(ctx, fX, baseY - 40, 9, 20, 4);
+    // Handle body
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    roundedRectPath(ctx, -5, -38, 10, 25, 4.5);
     ctx.fillStyle = '#FFFDF9';
     ctx.fill();
-    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-    ctx.lineWidth = 2.0;
+    ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = '#D68A6C';
-    roundedRectPath(ctx, fX + 1.5, baseY - 22, 6, 3.5, 1.5);
+    // Pink grip band + power button
+    roundedRectPath(ctx, -5, -21, 10, 5, 2);
+    ctx.fillStyle = '#F4A6BE';
     ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
     ctx.beginPath();
-    ctx.arc(fX + 4.5, baseY - 32, 1.7, 0, Math.PI * 2);
+    ctx.arc(0, -31, 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = '#E84A6F';
     ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fillRect(-3, -35, 1.6, 9);
+    ctx.restore();
   }
 
-  ctx.restore();
+  // Cup body (front) covers the shaft and whisk
+  ctx.beginPath();
+  ctx.moveTo(cx - topHalfW, rimY);
+  ctx.lineTo(cx - bottomHalfW, baseY - 2);
+  ctx.quadraticCurveTo(cx - bottomHalfW, baseY, cx - bottomHalfW + 2, baseY);
+  ctx.lineTo(cx + bottomHalfW - 2, baseY);
+  ctx.quadraticCurveTo(cx + bottomHalfW, baseY, cx + bottomHalfW, baseY - 2);
+  ctx.lineTo(cx + topHalfW, rimY);
+  ctx.ellipse(cx, rimY, topHalfW, 2.6, 0, 0, Math.PI, false);
+  ctx.closePath();
+  ctx.fillStyle = '#FDEBF1';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  // Heart decal + glaze highlight
+  const heartY = baseY - 10;
+  ctx.beginPath();
+  ctx.moveTo(cx, heartY + 3);
+  ctx.bezierCurveTo(cx - 4.5, heartY - 0.5, cx - 2.5, heartY - 4, cx, heartY - 1.8);
+  ctx.bezierCurveTo(cx + 2.5, heartY - 4, cx + 4.5, heartY - 0.5, cx, heartY + 3);
+  ctx.fillStyle = '#F48BA3';
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.fillRect(cx - topHalfW + 3, rimY + 4, 1.8, 9);
 }
 
 function drawCounterScallopedTrim(ctx: CanvasRenderingContext2D, bodyY: number): void {
@@ -2860,7 +3334,9 @@ function drawBackCornerFridge(
   topY: number,
   isOpening: boolean,
   activeRecipe: (typeof RECIPE_MAP)[RecipeId] | null,
-  elapsedSec: number
+  elapsedSec: number,
+  activeCream: CreamIngredientId | null,
+  awayCream: CreamIngredientId | null
 ): void {
   const w = 88;
   const h = COUNTER_TOP_Y + 4 - topY;
@@ -2936,6 +3412,22 @@ function drawBackCornerFridge(
     ctx.lineWidth = 1.4;
     ctx.stroke();
   }
+
+  // ---- Top shelf: chilled creams (salt cream tub, cheese-foam pitcher, fresh milk, whipped-cream piping bag) ----
+  const creamShelfY = winY + FRIDGE_CREAM_SHELF_OFFSET_Y;
+  roundedRectPath(ctx, winX + 3, creamShelfY, winW - 6, 4.5, 2);
+  ctx.fillStyle = '#CBE7F0';
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  for (const cream of CREAM_INGREDIENT_LIST) {
+    if (cream.id === awayCream) continue;
+    const slotX = winX + FRIDGE_CREAM_SLOT_START_X + cream.fridgeSlot * FRIDGE_CREAM_SLOT_STEP_X;
+    drawFridgeFruitHighlight(ctx, slotX, creamShelfY - 9, cream.id === activeCream, cream.accentColor);
+    drawCreamContainer(ctx, cream, slotX, creamShelfY, 0);
+  }
+  ctx.lineWidth = OUTLINE_MEDIUM;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
   // ---- Shelf 1: Oranges (left), Mangoes (center) & Passionfruits (right) ----
   drawFridgeFruitHighlight(ctx, winX + 12, shelf1Y - 10, activeFruit === 'orange', '#FF9526');
@@ -3064,7 +3556,7 @@ function drawBackCornerFridge(
   ctx.fillStyle = '#F9A8B8';
   ctx.fill();
 
-  // Chilled cream/coconut milk carton
+  // Chilled coconut milk carton (coconut coffee)
   drawFridgeFruitHighlight(ctx, winX + 41, shelf3Y - 12, isGrabbingCoconutMilk, '#FFF6E8');
   roundedRectPath(ctx, winX + 34, shelf3Y - 21, 13, 20, 3);
   ctx.fillStyle = '#FFFDF9';
@@ -3129,6 +3621,139 @@ function drawBackCornerFridge(
   ctx.lineWidth = 2.0;
   ctx.stroke();
 
+  ctx.restore();
+}
+
+const FRIDGE_WINDOW_INSET_X = 7;
+const FRIDGE_WINDOW_OFFSET_Y = 30;
+const FRIDGE_CREAM_SHELF_OFFSET_Y = 26;
+const FRIDGE_CREAM_SLOT_START_X = 10;
+const FRIDGE_CREAM_SLOT_STEP_X = 18;
+
+const FRIDGE_CREAM_SLOTS: readonly { x: number; y: number }[] = [0, 1, 2, 3].map((slot) => ({
+  x:
+    BAR_STATION_COORDS.FRIDGE_X +
+    FRIDGE_WINDOW_INSET_X +
+    FRIDGE_CREAM_SLOT_START_X +
+    slot * FRIDGE_CREAM_SLOT_STEP_X,
+  y: BAR_STATION_COORDS.FRIDGE_TOP_Y + FRIDGE_WINDOW_OFFSET_Y + FRIDGE_CREAM_SHELF_OFFSET_Y,
+}));
+
+/** Stage position (container center x, shelf top y) of a cream's slot on the fridge top shelf. */
+export function resolveFridgeCreamSlot(spec: CreamIngredientSpec): { readonly x: number; readonly y: number } {
+  return FRIDGE_CREAM_SLOTS[spec.fridgeSlot];
+}
+
+/**
+ * Cream container (also the tool it is applied with). Drawn standing with its base center at (cx, baseY),
+ * rotated by `tiltRad` around that point and scaled by `scale`. Shared by the fridge shelf and the barista's hand.
+ */
+export function drawCreamContainer(
+  ctx: CanvasRenderingContext2D,
+  spec: CreamIngredientSpec,
+  cx: number,
+  baseY: number,
+  tiltRad: number,
+  scale = 1
+): void {
+  ctx.save();
+  ctx.translate(cx, baseY);
+  if (tiltRad !== 0) ctx.rotate(tiltRad);
+  if (scale !== 1) ctx.scale(scale, scale);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineJoin = 'round';
+
+  switch (spec.shape) {
+    case 'tub': {
+      // Short round tub: colored lid, salt-crystal sprinkles on the body
+      roundedRectPath(ctx, -7, -11, 14, 11, 3);
+      ctx.fillStyle = spec.bodyColor;
+      ctx.fill();
+      ctx.stroke();
+      roundedRectPath(ctx, -7.5, -14.5, 15, 4.5, 2);
+      ctx.fillStyle = spec.accentColor;
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = spec.accentColor;
+      ctx.fillRect(-3.5, -7, 1.6, 1.6);
+      ctx.fillRect(-0.6, -5, 1.6, 1.6);
+      ctx.fillRect(2.2, -7.4, 1.6, 1.6);
+      break;
+    }
+    case 'pitcher': {
+      // Small pitcher with spout (right) and handle (left), accent band
+      ctx.beginPath();
+      ctx.moveTo(-6, 0);
+      ctx.lineTo(-6.5, -15);
+      ctx.lineTo(4.5, -15);
+      ctx.lineTo(8, -17.5);
+      ctx.lineTo(6.5, -12);
+      ctx.lineTo(6, 0);
+      ctx.closePath();
+      ctx.fillStyle = spec.bodyColor;
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = spec.accentColor;
+      ctx.fillRect(-5.6, -8.5, 11.2, 3);
+      ctx.beginPath();
+      ctx.moveTo(-6.3, -12.5);
+      ctx.quadraticCurveTo(-11, -9, -6.2, -4);
+      ctx.stroke();
+      break;
+    }
+    case 'bottle': {
+      // Glass milk bottle: wide body, short neck, colored cap, milk-drop label
+      roundedRectPath(ctx, -5.5, -14, 11, 14, 3.5);
+      ctx.fillStyle = spec.creamColor;
+      ctx.fill();
+      ctx.stroke();
+      roundedRectPath(ctx, -3, -18.5, 6, 5, 1.5);
+      ctx.fillStyle = spec.bodyColor;
+      ctx.fill();
+      ctx.stroke();
+      roundedRectPath(ctx, -3.5, -21, 7, 3, 1.2);
+      ctx.fillStyle = spec.accentColor;
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.quadraticCurveTo(2.4, -6.6, 0, -5);
+      ctx.quadraticCurveTo(-2.4, -6.6, 0, -10);
+      ctx.fillStyle = spec.accentColor;
+      ctx.fill();
+      break;
+    }
+    case 'piping_bag': {
+      // Piping bag standing nozzle-down: cone body, cream visible inside, metal tip, pink twist tie
+      ctx.beginPath();
+      ctx.moveTo(-6, -19);
+      ctx.lineTo(6, -19);
+      ctx.lineTo(1.2, -3);
+      ctx.lineTo(-1.2, -3);
+      ctx.closePath();
+      ctx.fillStyle = spec.bodyColor;
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-5.2, -16.5);
+      ctx.lineTo(5.2, -16.5);
+      ctx.lineTo(2.6, -9);
+      ctx.lineTo(-2.6, -9);
+      ctx.closePath();
+      ctx.fillStyle = spec.creamColor;
+      ctx.fill();
+      roundedRectPath(ctx, -1.8, -3.5, 3.6, 3.5, 1);
+      ctx.fillStyle = '#CBD3DC';
+      ctx.fill();
+      ctx.stroke();
+      roundedRectPath(ctx, -3.5, -22, 7, 3.2, 1.4);
+      ctx.fillStyle = spec.accentColor;
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+  }
   ctx.restore();
 }
 

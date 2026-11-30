@@ -1,4 +1,5 @@
 import { DRINK_BAR_PALETTE } from '@shared/config';
+import { getRecipeCreamSpec } from '@shared/ingredients';
 import { RECIPE_BREW_PHASES, RECIPE_MAP } from '@shared/recipes';
 import type { BrewToolType, FruitGarnishType, RecipeId } from '@shared/types';
 import { roundedRectPath } from './drawBarScene';
@@ -181,11 +182,15 @@ export function computeLiquidFillSnapshot(
     effectiveEnd = 78;
     maxFillFrac = 0.88;
   } else if (pipeline === 'coffee' || pipeline === 'cacao') {
-    effectiveEnd = recipe.hasCreamCap ? CAFE_POUR_END_PROGRESS : 82;
+    effectiveEnd = 82;
     maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.90;
   } else if (pipeline === 'juice_smoothie') {
     effectiveEnd = 78;
     maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.88;
+  }
+  // Fridge-cream drinks finish the main pour early so the barista can fetch the cream
+  if (getRecipeCreamSpec(recipeId)) {
+    effectiveEnd = CREAM_POUR_END_PROGRESS;
   }
 
   if (progress < effectiveStart) {
@@ -225,14 +230,63 @@ export const BROWN_SUGAR_BOBA_START_PROGRESS = 47.5;
 export const BROWN_SUGAR_BOBA_END_PROGRESS = 52.5;
 export const SHAKER_LIFT_END_PROGRESS = 60;
 export const THAI_TEA_POUR_END_PROGRESS = 74;
-export const THAI_TEA_CREAM_START_PROGRESS = 77;
-export const CAFE_POUR_END_PROGRESS = 75;
-export const CAFE_CREAM_START_PROGRESS = 78;
 export const LID_PICKUP_END_PROGRESS = 90;
 export const LID_SNAP_MOMENT_PROGRESS = 93.5;
 export const LID_SNAP_END_PROGRESS = 96;
 export const STRAW_INSERT_START_PROGRESS = 96;
 export const STRAW_INSERT_END_PROGRESS = 99.5;
+
+// Fridge-cream choreography (drinks with a RecipeCreamSpec), all inside pour_mix (56..84%):
+// pour main liquid → walk to fridge → open door & take container → carry back → apply cream on the cup.
+export const CREAM_POUR_END_PROGRESS = 67;
+export const CREAM_FRIDGE_ARRIVE_PROGRESS = 69.5;
+/** Container leaves its fridge slot at this moment (hand pulls it out). */
+export const CREAM_FRIDGE_TAKE_PROGRESS = 71;
+export const CREAM_FRIDGE_LEAVE_PROGRESS = 72.5;
+export const CREAM_APPLY_START_PROGRESS = 75;
+export const CREAM_APPLY_END_PROGRESS = 84;
+/** Smoothies still need 81..84% for the fruit rim garnish after the whipped cream. */
+export const SMOOTHIE_CREAM_APPLY_END_PROGRESS = 81;
+/** Number of spoonfuls for scoop-style creams (salt cream). */
+export const CREAM_SCOOP_COUNT = 2;
+
+export function resolveCreamApplyEndProgress(recipeId: RecipeId): number {
+  return RECIPE_MAP[recipeId].recipeType === 'juice_smoothie'
+    ? SMOOTHIE_CREAM_APPLY_END_PROGRESS
+    : CREAM_APPLY_END_PROGRESS;
+}
+
+/** Progress at which the main liquid pour finishes for coffee/cacao/milk-tea pour hands and fill levels. */
+export function resolveMainPourEndProgress(recipeId: RecipeId): number {
+  if (getRecipeCreamSpec(recipeId)) return CREAM_POUR_END_PROGRESS;
+  const pipeline = RECIPE_MAP[recipeId].recipeType;
+  if (pipeline === 'milktea_boba') return THAI_TEA_POUR_END_PROGRESS;
+  if (pipeline === 'coffee' || pipeline === 'cacao') return 82;
+  return 78;
+}
+
+export type CreamBeat = 'fetch' | 'apply';
+
+/** 'fetch' = walking to the fridge, taking the container, carrying it back; 'apply' = cream going onto the cup. */
+export function resolveCreamBeat(recipeId: RecipeId, progress: number): CreamBeat | null {
+  if (!getRecipeCreamSpec(recipeId) || progress < CREAM_POUR_END_PROGRESS) return null;
+  if (progress < CREAM_APPLY_START_PROGRESS) return 'fetch';
+  return progress < resolveCreamApplyEndProgress(recipeId) ? 'apply' : null;
+}
+
+/** 0..1 amount of cream already on the cup; scoop creams grow in discrete spoonfuls. */
+export function resolveCreamGrowRatio(recipeId: RecipeId, progress: number): number {
+  const spec = getRecipeCreamSpec(recipeId);
+  if (!spec || progress < CREAM_APPLY_START_PROGRESS) return 0;
+  const applyEnd = resolveCreamApplyEndProgress(recipeId);
+  const t = clamp01((progress - CREAM_APPLY_START_PROGRESS) / (applyEnd - CREAM_APPLY_START_PROGRESS));
+  if (spec.style !== 'scoop') return t;
+  // Each spoonful lands in the second half of its cycle
+  const cycle = t * CREAM_SCOOP_COUNT;
+  const landed = Math.floor(cycle);
+  const landingT = clamp01(((cycle - landed) - 0.55) / 0.3);
+  return clamp01((landed + landingT) / CREAM_SCOOP_COUNT);
+}
 
 export const MATCHA_MILK_SPLIT_RATIO = 0.36;
 export const MATCHA_SWAP_END_RATIO = 0.48;

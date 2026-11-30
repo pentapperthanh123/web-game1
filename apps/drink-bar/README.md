@@ -64,7 +64,7 @@ pnpm build:drink
 | **Shared** | `shared/types.ts` | All domain types (`RecipeId`, `DrinkOrder`, `DrinkBarLiveState`, `DrinkBarSyncMessage`) | ~330L |
 | | `shared/config.ts` | Ports (`8070`/`8071`/`4000`), `STAGE_METRICS`, `DRINK_BAR_PALETTE`, `GAMEPLAY_LIMITS`, `AUTOBOT_PACE_PRESETS` | ~252L |
 | | `shared/recipes.ts` | 8 recipes, keyword parser (`parseDrinkChat`), multi-drink & sugar/ice parsing, 5-stage brew steps | ~968L |
-| | `shared/toppings.ts` | 4 toppings (`boba_pearls`, `fruit_slice`, `cream_swirl`, `sparkle_aura`), gift tier mapping | ~140L |
+| | `shared/toppings.ts` | 6 toppings (black / white / golden pearls, pudding jelly, coffee jelly, flan), chat keywords, secret combos, gift topping packs | ~330L |
 | | `shared/inventory.ts` | `250ml`/cup deduction, auto-restock (`45s`), gift resupply (`+500ml`), sold-out safeguard | ~211L |
 | | `shared/queue.ts` | Pure state transitions (`applyChatToState`, `applyGiftToState`, `advanceDrinkBarTick`, spam/quota rules) | ~1372L |
 | | `shared/i18n.ts` | Bilingual `VI`/`EN` UI strings + TTS template formatters | ~1105L |

@@ -1,4 +1,15 @@
-import { DEFAULT_DRINK_BAR_CONFIG, GAMEPLAY_LIMITS } from './config';
+import {
+  DEFAULT_DRINK_BAR_CONFIG,
+  GAMEPLAY_LIMITS,
+  DEFAULT_MISHAP_RATE,
+  LIKE_CYCLE_MAX,
+  LIKE_MILESTONES,
+  MISHAP_KINDS,
+  MISHAP_SFX,
+  MISHAP_TEST_ORDERS,
+  type LikeMilestoneSpec,
+} from './config';
+import { pickBonusTopping, rollMishapForOrder } from './mishaps';
 import {
   formatBrewingActiveReminderSpeech,
   formatFatigueSpeechBubble,
@@ -50,8 +61,10 @@ import type {
   DrinkOrder,
   FinishedDrink,
   GiftTier,
+  DrinkMishap,
   GuestBubble,
   IceLevel,
+  MishapKind,
   PendingDanceItem,
   RecipeId,
   RushBanterKind,
@@ -105,8 +118,10 @@ export interface QueueTtsHint {
     | 'recruitment'
     | 'leaderboard_top1_changed'
     | 'follow_hint'
-    | 'brewing_active';
+    | 'brewing_active'
+    | 'mishap';
   orderId?: string;
+  mishapKind?: MishapKind;
   nickname: string;
   recipeId?: RecipeId;
   recipeIds?: RecipeId[];
@@ -189,18 +204,21 @@ export function getDanceDurationMs(tier: GiftTier): number {
   return durationMap[tier];
 }
 
-function toActiveDrink(order: DrinkOrder, now: number): ActiveDrink {
+function toActiveDrink(order: DrinkOrder, now: number, mishap: DrinkMishap | null = null): ActiveDrink {
   return {
     ...order,
     progress: 0,
     phase: 'BREWING',
     showcaseRemainingMs: 0,
     lastUpdatedAt: now,
+    ...(mishap ? { mishap } : {}),
   };
 }
 
 function toFinishedDrink(drink: ActiveDrink, now: number): FinishedDrink {
   return {
+    ...(drink.mishap?.startedAt !== undefined ? { mishapKind: drink.mishap.kind } : {}),
+    isGlowUpgraded: drink.isGlowUpgraded,
     orderId: drink.orderId,
     user: drink.user,
     recipeId: drink.recipeId,
@@ -325,12 +343,22 @@ export function promoteNextFromQueue(
   let nextActive = state.activeDrink;
   let nextVip = state.vipQueue;
   let nextNormal = state.normalQueue;
+  let nextOrdersSinceMishap = state.ordersSinceMishap;
 
   // Single primary barista station (NV1): promote only into activeDrink; keep secondaryDrink null
   if (nextActive === null && (nextVip.length > 0 || nextNormal.length > 0)) {
     const popped = popNextOrderFromQueues(nextVip, nextNormal);
     if (popped.order) {
-      nextActive = toActiveDrink(popped.order, now);
+      // Funny mishap roll: rate (doubled in an order storm), cooldown, then only variants this order allows
+      const sinceMishap = state.ordersSinceMishap ?? Number.MAX_SAFE_INTEGER;
+      const mishap = rollMishapForOrder(
+        popped.order,
+        state.config.mishapRatePercent ?? DEFAULT_MISHAP_RATE,
+        popped.vipQueue.length + popped.normalQueue.length,
+        sinceMishap
+      );
+      nextOrdersSinceMishap = mishap ? 0 : Math.min(sinceMishap + 1, Number.MAX_SAFE_INTEGER);
+      nextActive = toActiveDrink(popped.order, now, mishap);
       nextVip = popped.vipQueue;
       nextNormal = popped.normalQueue;
     }
@@ -370,6 +398,7 @@ export function promoteNextFromQueue(
     vipQueue: nextVip,
     normalQueue: nextNormal,
     bartenderMood: nextMood,
+    ordersSinceMishap: nextOrdersSinceMishap,
   };
 }
 
@@ -1547,6 +1576,68 @@ export function applyChatToState(
   return { state: nextState, effects: {} };
 }
 
+/** A gift dance (playing or queued) always wins over a like-milestone dance. */
+function isGiftDanceRunning(state: DrinkBarLiveState, now: number): boolean {
+  return now < state.danceUntil && state.danceStartedAt > 0 && state.danceSource !== 'like';
+}
+
+function isGiftDanceBusy(state: DrinkBarLiveState, now: number): boolean {
+  return isGiftDanceRunning(state, now) || (state.pendingDances?.length ?? 0) > 0;
+}
+
+/** Turbo Brew Mode: the 100-heart milestone (and the admin turbo test button). */
+function activateTurboOnState(state: DrinkBarLiveState, now: number): DrinkBarLiveState {
+  const isDancing = now < state.danceUntil;
+  let nextMood: BartenderMood = state.activeDrink ? 'BREWING' : 'CHEERING';
+  if (isDancing) {
+    nextMood = 'TIKTOK_DANCE';
+  }
+  return {
+    ...state,
+    turboUntil: now + GAMEPLAY_LIMITS.TURBO_BREW_DURATION_MS,
+    speedBoostUntil: now + GAMEPLAY_LIMITS.TURBO_BREW_DURATION_MS,
+    tiredUntil: 0,
+    bartenderMood: nextMood,
+    // A running dance keeps its own banner text
+    bartenderSpeech: isDancing
+      ? state.bartenderSpeech
+      : {
+          text: formatTurboActivatedSpeechBubble(state.config.language),
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+    lastEventAt: now,
+  };
+}
+
+/** Short thank-you dance for a like milestone: no donor name, no spotlight, brewing resumes when it ends. */
+function startLikeDanceOnState(
+  state: DrinkBarLiveState,
+  milestone: LikeMilestoneSpec,
+  now: number
+): DrinkBarLiveState {
+  const style = milestone.danceStyle ?? 'heart_sway';
+  const danceUntil = now + (milestone.durationMs ?? GAMEPLAY_LIMITS.DANCE_SMALL_DURATION_MS);
+  const msg = getMessages(state.config.language);
+  const text = milestone.kind === 'LIKE_DANCE_2' ? msg.likeMilestoneDance2Speech : msg.likeMilestoneDance1Speech;
+  return {
+    ...state,
+    bartenderMood: 'TIKTOK_DANCE',
+    bartenderSpeech: { text, expiresAt: danceUntil },
+    waveUntil: danceUntil,
+    danceUntil,
+    danceStartedAt: now,
+    danceTier: resolveTierForDanceStyle(style),
+    danceStyle: style,
+    danceSource: 'like',
+    lastEventAt: now,
+  };
+}
+
+/**
+ * Like cycle 0 → LIKE_CYCLE_MAX: each milestone in LIKE_MILESTONES fires once when the counter crosses it
+ * (100 = Turbo Brew, 500 = Nhảy 1 mini, 1000 = Nhảy 2 party). Reaching the cycle max wraps the counter
+ * and keeps the remainder (1020 → 20).
+ */
 export function applyLikesToState(
   state: DrinkBarLiveState,
   likeCount: number,
@@ -1556,44 +1647,46 @@ export function applyLikesToState(
     return { state, effects: {} };
   }
 
-  const isTurboActive = now < (state.turboUntil ?? 0);
-  const currentProgress = state.heartGoalProgress ?? 0;
-  const nextProgress = isTurboActive ? 0 : currentProgress + likeCount;
-  const isDancing = now < state.danceUntil;
+  const prevProgress = state.heartGoalProgress ?? 0;
+  const rawProgress = prevProgress + likeCount;
+  const nextProgress = rawProgress >= LIKE_CYCLE_MAX ? rawProgress % LIKE_CYCLE_MAX : rawProgress;
 
-  // Hit 100-heart milestone -> unlock Turbo Brew Mode!
-  if (!isTurboActive && nextProgress >= GAMEPLAY_LIMITS.HEART_GOAL_TARGET) {
-    let nextMood: BartenderMood = state.activeDrink ? 'BREWING' : 'CHEERING';
-    if (isDancing) {
-      nextMood = 'TIKTOK_DANCE';
+  let reachedTurbo = false;
+  let reachedDance: LikeMilestoneSpec | null = null;
+  for (const milestone of LIKE_MILESTONES) {
+    if (prevProgress < milestone.threshold && rawProgress >= milestone.threshold) {
+      if (milestone.kind === 'SPEED_BOOST') {
+        reachedTurbo = true;
+      } else {
+        // Several milestones in one batch: the biggest dance wins
+        reachedDance = milestone;
+      }
+    }
+  }
+
+  if (reachedTurbo || reachedDance) {
+    let nextState: DrinkBarLiveState = { ...state, heartGoalProgress: nextProgress };
+    if (reachedTurbo) {
+      nextState = activateTurboOnState(nextState, now);
+    }
+    // Gift dances keep absolute priority: a like dance is skipped while one plays or waits in line
+    const startsDance = reachedDance !== null && !isGiftDanceBusy(nextState, now);
+    if (startsDance && reachedDance) {
+      nextState = startLikeDanceOnState(nextState, reachedDance, now);
     }
     return {
-      state: {
-        ...state,
-        heartGoalProgress: 0,
-        turboUntil: now + GAMEPLAY_LIMITS.TURBO_BREW_DURATION_MS,
-        tiredUntil: 0,
-        bartenderMood: nextMood,
-        bartenderSpeech: {
-          text: formatTurboActivatedSpeechBubble(state.config.language),
-          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
-        },
-        speedBoostUntil: now + GAMEPLAY_LIMITS.TURBO_BREW_DURATION_MS,
-        lastEventAt: now,
-      },
+      state: nextState,
       effects: {
         burstKind: 'like',
-        sfxToPlay: 'signature',
-        ttsHint: {
-          kind: 'turbo',
-          nickname: '',
-        },
+        sfxToPlay: startsDance ? 'dance_jingle' : 'signature',
+        ...(reachedTurbo ? { ttsHint: { kind: 'turbo' as const, nickname: '' } } : {}),
       },
     };
   }
 
   const isTired = now < (state.tiredUntil ?? 0);
   if (isTired) {
+    const isDancing = now < state.danceUntil;
     let nextMood: BartenderMood = state.activeDrink ? 'BREWING' : 'HAPPY';
     if (isDancing) {
       nextMood = 'TIKTOK_DANCE';
@@ -1608,7 +1701,6 @@ export function applyLikesToState(
           text: formatHeartRechargeSpeechBubble(state.config.language),
           expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
         },
-        speedBoostUntil: state.speedBoostUntil,
         lastEventAt: now,
       },
       effects: {
@@ -1784,7 +1876,7 @@ export function applyGiftToState(
     GAMEPLAY_LIMITS.SPEECH_MAX_CHARS
   );
   const burstKind = tier === 'LARGE' || tier === 'SUPER' ? 'signature' : 'topping';
-  const wasAlreadyDancing = now < state.danceUntil && state.danceStartedAt > 0;
+  const wasAlreadyDancing = isGiftDanceRunning(state, now);
 
   if (wasAlreadyDancing) {
     const pendingItem: PendingDanceItem = {
@@ -1857,6 +1949,7 @@ export function applyGiftToState(
     danceStartedAt: now,
     danceTier: tier,
     danceStyle: nextStyle,
+    danceSource: 'gift',
     vipLeaderboard: nextLeaderboard,
     lastEventAt: now,
   };
@@ -1888,15 +1981,14 @@ export function triggerManualTurboBoost(
   state: DrinkBarLiveState,
   now: number
 ): QueueTransitionResult {
-  return applyLikesToState(
-    {
-      ...state,
-      heartGoalProgress: 0,
-      turboUntil: 0,
+  return {
+    state: activateTurboOnState(state, now),
+    effects: {
+      burstKind: 'like',
+      sfxToPlay: 'signature',
+      ttsHint: { kind: 'turbo', nickname: '' },
     },
-    GAMEPLAY_LIMITS.HEART_GOAL_TARGET,
-    now
-  );
+  };
 }
 
 export function triggerManualRushFatigue(
@@ -1946,7 +2038,7 @@ export function triggerManualTikTokDance(
     GAMEPLAY_LIMITS.SPEECH_MAX_CHARS
   );
   const burstKind = effectiveTier === 'LARGE' || effectiveTier === 'SUPER' ? 'signature' : 'topping';
-  const wasAlreadyDancing = now < state.danceUntil && state.danceStartedAt > 0;
+  const wasAlreadyDancing = isGiftDanceRunning(state, now);
 
   if (wasAlreadyDancing) {
     const pendingItem: PendingDanceItem = {
@@ -1991,6 +2083,7 @@ export function triggerManualTikTokDance(
       danceStartedAt: now,
       danceTier: effectiveTier,
       danceStyle: effectiveStyle,
+      danceSource: 'gift',
       lastEventAt: now,
     },
     effects: {
@@ -2027,6 +2120,7 @@ export function activatePendingDanceOnState(
       danceStartedAt: now,
       danceTier: plan.tier,
       danceStyle: plan.style,
+      danceSource: 'gift',
       lastEventAt: now,
     },
     effects: {
@@ -2205,6 +2299,31 @@ export function addToppingToActiveDrink(
   };
 }
 
+/** Admin "Test Pha Lỗi": queue a sample order (served next) that always gets the chosen mishap. */
+export function enqueueMishapTestOrder(
+  state: DrinkBarLiveState,
+  requested: MishapKind | 'random',
+  now: number
+): QueueTransitionResult {
+  const kind = requested === 'random' ? MISHAP_KINDS[Math.floor(Math.random() * MISHAP_KINDS.length)] : requested;
+  const sample = MISHAP_TEST_ORDERS[kind];
+  const order: DrinkOrder = {
+    orderId: createOrderId('order_mishap_test'),
+    user: { id: 'guest_mishap_test', nickname: getMessages(state.config.language).mishapTestGuestName },
+    recipeId: sample.recipeId,
+    toppings: [...sample.toppings],
+    sugarLevel: sample.sugarLevel,
+    iceLevel: sample.iceLevel,
+    isVip: true,
+    isSignature: false,
+    isGlowUpgraded: false,
+    createdAt: now,
+    forcedMishap: kind,
+  };
+  const nextState = promoteNextFromQueue({ ...state, vipQueue: [order, ...state.vipQueue], lastEventAt: now }, now);
+  return { state: nextState, effects: { sfxToPlay: 'chat_pop' } };
+}
+
 export function setBrewProgressOnState(
   state: DrinkBarLiveState,
   progress: number,
@@ -2304,7 +2423,12 @@ function tickSingleStation(
   speedMultiplier: number,
   durationSec: number,
   now: number
-): { drink: ActiveDrink | null; justHit100: boolean; finishedShowcase: boolean } {
+): {
+  drink: ActiveDrink | null;
+  justHit100: boolean;
+  finishedShowcase: boolean;
+  mishapStarted?: boolean;
+} {
   if (!drink) {
     return { drink: null, justHit100: false, finishedShowcase: false };
   }
@@ -2323,6 +2447,29 @@ function tickSingleStation(
 
   const progressDelta = (dtSec / durationSec) * 100 * speedMultiplier;
   const nextProgress = Math.min(100, drink.progress + progressDelta);
+
+  const mishap = drink.mishap;
+  if (mishap) {
+    if (mishap.startedAt !== undefined && now < mishap.startedAt + mishap.durationMs) {
+      // Mishap playing out: progress holds so the fix-up fits in its 1.2–1.8 s
+      return { drink: { ...drink, lastUpdatedAt: now }, justHit100: false, finishedShowcase: false };
+    }
+    if (mishap.startedAt === undefined && nextProgress >= mishap.atProgress) {
+      const bonusTopping = mishap.kind === 'bonus_topping' ? pickBonusTopping(drink) : null;
+      return {
+        drink: {
+          ...drink,
+          progress: mishap.atProgress,
+          mishap: { ...mishap, startedAt: now },
+          toppings: bonusTopping ? [...drink.toppings, bonusTopping] : drink.toppings,
+          lastUpdatedAt: now,
+        },
+        justHit100: false,
+        finishedShowcase: false,
+        mishapStarted: true,
+      };
+    }
+  }
 
   return {
     drink: {
@@ -2425,6 +2572,7 @@ export function advanceDrinkBarTick(
       danceStartedAt: now,
       danceTier: nextDance.tier,
       danceStyle: nextDance.style,
+      danceSource: 'gift',
       lastEventAt: now,
     };
 
@@ -2483,6 +2631,17 @@ export function advanceDrinkBarTick(
   };
 
   let effects: QueueStepSideEffects = {};
+
+  if (s1.mishapStarted && s1.drink?.mishap) {
+    effects = {
+      sfxToPlay: MISHAP_SFX[s1.drink.mishap.kind],
+      ttsHint: {
+        kind: 'mishap',
+        nickname: s1.drink.user.nickname,
+        mishapKind: s1.drink.mishap.kind,
+      },
+    };
+  }
 
   if (s1.justHit100) {
     const res1 = completeDrinkInSlot(workingState, 1, now);

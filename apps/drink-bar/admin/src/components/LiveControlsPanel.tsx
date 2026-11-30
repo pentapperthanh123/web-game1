@@ -3,8 +3,11 @@ import {
   BatteryLow,
   CheckCircle2,
   Crown,
+  CloudLightning,
+  FlaskConical,
   Droplets,
   Globe,
+  Heart,
   Layers,
   Mic,
   MicOff,
@@ -15,26 +18,43 @@ import {
   RotateCcw,
   SkipForward,
   SlidersHorizontal,
+  Smile,
   Sparkles,
   Trash2,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { GAMEPLAY_LIMITS, MAX_ORDERS_PER_USER_OPTIONS } from '@shared/config';
+import {
+  BARISTA_EXPRESSIONS,
+  DEFAULT_MISHAP_RATE,
+  GAMEPLAY_LIMITS,
+  LIKE_TEST_BATCHES,
+  MAX_ORDERS_PER_USER_OPTIONS,
+  MISHAP_KINDS,
+  MISHAP_RULES,
+} from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { MENU_RECIPE_LIST } from '@shared/recipes';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import type {
+  BaristaExpression,
   DrinkBarConfig,
+  MishapKind,
   DrinkInventoryMap,
   Language,
   TikTokStatusPayload,
 } from '@shared/types';
 import {
   drinkBarAdminBridge,
+  loadStoredMishapRate,
+  setMishapRate,
+  triggerBaristaExpressionTest,
   triggerJumpBrewStep,
+  triggerLikeSimulation,
+  triggerMishapTest,
+  triggerOrderStormTest,
 } from '../services/adminBridge';
 import { TikTokConnectCard } from './TikTokConnectCard';
 
@@ -90,6 +110,26 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
   const [isAudioUnlocked, setIsAudioUnlocked] = useState<boolean>(() =>
     sharedSoundEngine.isUnlocked()
   );
+  const [testExpression, setTestExpression] = useState<BaristaExpression>('dizzy');
+  const [testMishapKind, setTestMishapKind] = useState<MishapKind | 'random'>('random');
+  // Slider follows the overlay's config; before the first snapshot arrives use this admin's saved value
+  const [mishapRate, setMishapRateLocal] = useState<number>(
+    () => config.mishapRatePercent ?? loadStoredMishapRate() ?? DEFAULT_MISHAP_RATE
+  );
+  useEffect(() => {
+    if (typeof config.mishapRatePercent === 'number') {
+      setMishapRateLocal(config.mishapRatePercent);
+    }
+  }, [config.mishapRatePercent]);
+  const applyMishapRate = (raw: number): void => {
+    if (!Number.isFinite(raw)) return;
+    const clamped = Math.max(
+      MISHAP_RULES.MIN_RATE_PERCENT,
+      Math.min(MISHAP_RULES.MAX_RATE_PERCENT, Math.round(raw / MISHAP_RULES.RATE_STEP_PERCENT) * MISHAP_RULES.RATE_STEP_PERCENT)
+    );
+    setMishapRateLocal(clamped);
+    setMishapRate(clamped);
+  };
 
   useEffect(() => {
     return sharedSoundEngine.subscribeUnlocked(setIsAudioUnlocked);
@@ -286,6 +326,112 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
             <Zap className="w-3.5 h-3.5 shrink-0 text-[#D97706] fill-[#F59E0B]" />
             <span>{msg.btnTestTurbo}</span>
           </button>
+
+          {/* Like-cycle milestone tests (100 → Turbo, 500 → Nhảy 1 mini, 1000 → Nhảy 2 party) */}
+          <button
+            type="button"
+            onClick={() => triggerLikeSimulation(LIKE_TEST_BATCHES.SMALL, 'SIMULATOR')}
+            className="bar-btn bg-[#FFE4EC] hover:bg-[#FFD0DE] px-2.5 py-2 text-[12px] font-black text-[#9E3A5A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Heart className="w-3.5 h-3.5 shrink-0 text-[#E84A6F] fill-[#F4A6BE]" />
+            <span>{msg.btnTestLikes100}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => triggerLikeSimulation(LIKE_TEST_BATCHES.LARGE, 'SIMULATOR')}
+            className="bar-btn bg-[#FFD0DE] hover:bg-[#FFBACF] px-2.5 py-2 text-[12px] font-black text-[#9E3A5A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Heart className="w-3.5 h-3.5 shrink-0 text-[#E84A6F] fill-[#E84A6F]" />
+            <span>{msg.btnTestLikes500}</span>
+          </button>
+
+          {/* Order storm: random orders → level 1 sweat → level 2 dizzy → exhausted flop once cleared */}
+          <button
+            type="button"
+            onClick={triggerOrderStormTest}
+            className="bar-btn col-span-2 bg-[#D9E4FF] hover:bg-[#C6D5FF] px-2.5 py-2 text-[12px] font-black text-[#2E3F8F] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <CloudLightning className="w-3.5 h-3.5 shrink-0 text-[#2E3F8F]" />
+            <span>{msg.btnTestOrderStorm}</span>
+          </button>
+
+          {/* Barista face preview: holds the picked expression for a few seconds on the overlay */}
+          <div className="col-span-2 flex items-center gap-1.5">
+            <select
+              value={testExpression}
+              onChange={(e) => setTestExpression(e.target.value as BaristaExpression)}
+              className="flex-1 min-w-0 rounded-[10px] border-2 border-[#3B2820]/30 bg-[#FFFDF9] px-2 py-2 text-[12px] font-black text-[#3B2820] cursor-pointer"
+            >
+              {BARISTA_EXPRESSIONS.map((expression) => (
+                <option key={expression} value={expression}>
+                  {msg.expressionNames[expression]}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => triggerBaristaExpressionTest(testExpression)}
+              className="bar-btn bg-[#FDE4EC] hover:bg-[#FBD0DE] px-2.5 py-2 text-[12px] font-black text-[#9E3A5A] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Smile className="w-3.5 h-3.5 shrink-0 text-[#9E3A5A]" />
+              <span>{msg.btnTestExpression}</span>
+            </button>
+          </div>
+
+          {/* Funny brewing mishaps: rate (doubled during an order storm) + per-variant test */}
+          <div className="col-span-2 space-y-1.5 rounded-[12px] border-2 border-[#3B2820]/15 bg-[#F4FBF7] p-2">
+            <p className="text-[10.5px] font-black uppercase tracking-wide text-[#1E6A54]">
+              {msg.mishapSectionTitle}
+            </p>
+            <div className="flex items-center gap-2">
+              <span className="text-[11.5px] font-black text-[#3B2820] shrink-0">{msg.mishapRateLabel}</span>
+              <input
+                type="range"
+                min={MISHAP_RULES.MIN_RATE_PERCENT}
+                max={MISHAP_RULES.MAX_RATE_PERCENT}
+                step={MISHAP_RULES.RATE_STEP_PERCENT}
+                value={mishapRate}
+                onChange={(e) => applyMishapRate(Number(e.target.value))}
+                className="flex-1 min-w-0 accent-[#2E9E74] cursor-pointer"
+              />
+              <input
+                type="number"
+                min={MISHAP_RULES.MIN_RATE_PERCENT}
+                max={MISHAP_RULES.MAX_RATE_PERCENT}
+                step={MISHAP_RULES.RATE_STEP_PERCENT}
+                value={mishapRate}
+                onChange={(e) => applyMishapRate(Number(e.target.value))}
+                className="w-[52px] rounded-[8px] border-2 border-[#3B2820]/30 bg-[#FFFDF9] px-1.5 py-1 text-[12px] font-black text-[#3B2820] text-center"
+              />
+              <span className="text-[11px] font-black text-[#3B2820]">%</span>
+            </div>
+            <p className="text-[10.5px] font-bold text-[#5C7A6C]">
+              {msg.mishapStormLabel}: {Math.min(100, mishapRate * MISHAP_RULES.STORM_RATE_MULTIPLIER)}%
+            </p>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={testMishapKind}
+                onChange={(e) => setTestMishapKind(e.target.value as MishapKind | 'random')}
+                className="flex-1 min-w-0 rounded-[10px] border-2 border-[#3B2820]/30 bg-[#FFFDF9] px-2 py-2 text-[12px] font-black text-[#3B2820] cursor-pointer"
+              >
+                <option value="random">{msg.mishapRandomOption}</option>
+                {MISHAP_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {msg.mishapNames[kind]}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => triggerMishapTest(testMishapKind)}
+                className="bar-btn bg-[#CBEAD2] hover:bg-[#B6E0BF] px-2.5 py-2 text-[12px] font-black text-[#1E6A54] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <FlaskConical className="w-3.5 h-3.5 shrink-0 text-[#1E6A54]" />
+                <span>{msg.btnTestMishap}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

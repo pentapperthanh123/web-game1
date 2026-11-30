@@ -67,13 +67,11 @@ export type BrewStageNumber = 1 | 2 | 3 | 4 | 5;
 
 export type ToppingId =
   | 'boba_pearls'
-  | 'jelly_cubes'
-  | 'egg_pudding'
-  | 'aloe_chia'
-  | 'choco_drizzle'
-  | 'cream_swirl'
-  | 'fruit_slice'
-  | 'sparkle_aura';
+  | 'white_pearls'
+  | 'golden_pearls'
+  | 'pudding_jelly'
+  | 'coffee_jelly'
+  | 'egg_pudding';
 
 export type SugarLevel = 'LESS' | 'NORMAL' | 'SWEET';
 
@@ -96,6 +94,65 @@ export type AutoBotPace = 'SLOW' | 'NORMAL' | 'FAST';
 export type GiftTier = 'SMALL' | 'MEDIUM' | 'LARGE' | 'SUPER';
 
 export type DanceStyle = 'heart_sway' | 'groove_wave' | 'party_hype' | 'super_spin';
+
+/** Who started the current dance: a gift (donor name + spotlight, top priority) or a like milestone. */
+export type DanceSource = 'gift' | 'like';
+
+/** Barista face (eyes + mouth + blush) — resolved every frame from the brew step, dances and the order storm. */
+export type BaristaExpression =
+  | 'normal'
+  | 'focused'
+  | 'shaking'
+  | 'happy'
+  | 'panicked'
+  | 'dizzy'
+  | 'exhausted';
+
+/** Barista idle animation phases (each one has its own arm / face / motion drawing). */
+export type IdleBaristaPhase =
+  | 'WIPE'
+  | 'WAVE_CALL'
+  | 'STAND_READY'
+  | 'SIP_DRINK'
+  | 'PET_NEKO'
+  | 'IDLE_GROOVE'
+  | 'CHECK_PHONE'
+  | 'CHIN_REST'
+  | 'STRETCH_YAWN'
+  | 'DOZE'
+  | 'WAKE_LOOK';
+
+/** Randomly picked idle actions while the shop has no customers. */
+export type IdleActionId =
+  | 'wipe_counter'
+  | 'wave_invite'
+  | 'sip_drink'
+  | 'pet_cat'
+  | 'light_dance'
+  | 'scroll_phone'
+  | 'daydream'
+  | 'sleep_sequence';
+
+/** Funny brewing mishaps ("pha lỗi hài hước"); every one is fixed on the spot and the cup is still served. */
+export type MishapKind =
+  | 'forgot_topping'
+  | 'wrong_ice'
+  | 'too_much_sugar'
+  | 'shaker_overflow'
+  | 'dropped_ice'
+  | 'bonus_topping';
+
+/** Mishap attached to a brewing drink: progress freezes at `atProgress` for `durationMs` while it plays out. */
+export interface DrinkMishap {
+  kind: MishapKind;
+  atProgress: number;
+  durationMs: number;
+  /** Epoch ms when the hold started; undefined until progress reaches `atProgress`. */
+  startedAt?: number;
+}
+
+/** Like-cycle milestones, in firing order within one cycle. */
+export type LikeMilestoneKind = 'SPEED_BOOST' | 'LIKE_DANCE_1' | 'LIKE_DANCE_2';
 
 export type SfxKind =
   | 'cup_place'
@@ -218,10 +275,13 @@ export interface DrinkOrder {
   secretComboName?: string;
   createdAt: number;
   lastActiveAt?: number;
+  /** Admin mishap test: this order always gets this mishap (bypasses rate & cooldown). */
+  forcedMishap?: MishapKind;
 }
 
 export interface ActiveDrink extends DrinkOrder {
   progress: number; // 0 to 100
+  mishap?: DrinkMishap;
   phase: DrinkPhase;
   showcaseRemainingMs: number;
   lastUpdatedAt: number;
@@ -236,6 +296,9 @@ export interface FinishedDrink {
   isSignature: boolean;
   secretComboName?: string;
   completedAt: number;
+  mishapKind?: MishapKind;
+  /** Gift glow upgrade (medium+ gift): golden aura behind the cup. */
+  isGlowUpgraded?: boolean;
 }
 
 export interface GuestBubble {
@@ -279,6 +342,8 @@ export interface DrinkBarConfig {
   maxOrdersPerUser: number; // 0 = unlimited orders per viewer
   ordersPaused?: boolean;
   ordersPausedUpdatedAt?: number;
+  /** Mishap chance per order in percent (0 = off); doubled during an order storm. */
+  mishapRatePercent?: number;
 }
 
 export interface PendingDanceItem {
@@ -317,9 +382,13 @@ export interface DrinkBarLiveState {
   waveUntil: number;
   tiredUntil?: number;
   rushAction?: RushBanterKind;
+  /** Hearts collected in the current like cycle (0 .. LIKE_CYCLE_MAX - 1). */
   heartGoalProgress?: number;
   turboUntil?: number;
   danceUntil: number;
+  danceSource?: DanceSource;
+  /** Orders served without a mishap since the last one (mishap cooldown). */
+  ordersSinceMishap?: number;
   danceStartedAt: number;
   danceTier: GiftTier;
   danceStyle: DanceStyle;
@@ -360,7 +429,10 @@ export type DrinkBarAdminActionName =
   | 'SET_MAX_ORDERS_PER_USER'
   | 'SET_ORDERS_PAUSED'
   | 'SPEAK_CUSTOM_TEXT'
-  | 'UNLOCK_USER_TOPPINGS';
+  | 'UNLOCK_USER_TOPPINGS'
+  | 'TEST_BARISTA_EXPRESSION'
+  | 'SET_MISHAP_RATE'
+  | 'TEST_MISHAP';
 
 export interface DrinkBarAdminActionPayload {
   language?: Language;
@@ -376,6 +448,9 @@ export interface DrinkBarAdminActionPayload {
   toppingId?: ToppingId;
   danceTier?: GiftTier;
   danceStyle?: DanceStyle;
+  baristaExpression?: BaristaExpression;
+  mishapRatePercent?: number;
+  mishapKind?: MishapKind | 'random';
   progress?: number;
   recipeId?: RecipeId;
   addMl?: number;

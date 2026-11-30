@@ -1,4 +1,18 @@
-import type { AutoBotPace, DrinkBarConfig } from './types';
+import type {
+  AutoBotPace,
+  BaristaExpression,
+  DanceStyle,
+  DrinkBarConfig,
+  IdleActionId,
+  IdleBaristaPhase,
+  LikeMilestoneKind,
+  MishapKind,
+  RecipeId,
+  SfxKind,
+  IceLevel,
+  SugarLevel,
+  ToppingId,
+} from './types';
 
 export const DRINK_BAR_PORTS = {
   CLIENT: 8070,
@@ -19,6 +33,7 @@ export const DRINK_BAR_STORAGE_KEYS = {
   SHOW_LIVE_PREVIEW: 'drink_bar_show_live_preview',
   MANUAL_TTS_HISTORY: 'drink_bar_manual_tts_history_v1',
   UNLOCKED_TOPPING_USERS: 'drink_bar_unlocked_topping_users_v1',
+  MISHAP_RATE: 'drink_bar_mishap_rate',
 } as const;
 
 export const DEFAULT_TIKTOK_USERNAME = 'bap.daily.lifestyle99' as const;
@@ -101,6 +116,198 @@ export const DRINK_BAR_PALETTE = {
   SAFE_ZONE_LINE: '#8C6E5D',
 } as const;
 
+export interface LikeMilestoneSpec {
+  kind: LikeMilestoneKind;
+  /** Hearts within the current cycle at which this milestone fires. */
+  threshold: number;
+  /** Like dances only: which gift dance animation to borrow and for how long. */
+  danceStyle?: DanceStyle;
+  durationMs?: number;
+}
+
+/** One like cycle runs 0 → LIKE_CYCLE_MAX hearts; reaching it wraps the counter (remainder kept). */
+export const LIKE_CYCLE_MAX = 1000;
+
+/** Ordered milestone ladder within one like cycle. Nhảy 3/4 stay gift-only on purpose. */
+export const LIKE_MILESTONES: readonly LikeMilestoneSpec[] = [
+  { kind: 'SPEED_BOOST', threshold: 100 },
+  { kind: 'LIKE_DANCE_1', threshold: 500, danceStyle: 'heart_sway', durationMs: 5000 },
+  { kind: 'LIKE_DANCE_2', threshold: LIKE_CYCLE_MAX, danceStyle: 'groove_wave', durationMs: 8000 },
+];
+
+/** Admin test buttons (+100 Tim / +500 Tim) for stepping through the like milestones. */
+export const LIKE_TEST_BATCHES = { SMALL: 100, LARGE: 500 } as const;
+
+/** Next milestone target shown in the header pill for the given cycle progress. */
+export function resolveNextLikeMilestoneTarget(progress: number): number {
+  for (const milestone of LIKE_MILESTONES) {
+    if (progress < milestone.threshold) return milestone.threshold;
+  }
+  return LIKE_CYCLE_MAX;
+}
+
+/**
+ * "Bão đơn" (order storm): counted as waiting orders + the drink being made.
+ * Level 1 = sweat + focused/panicked faces + faster hands; level 2 = dizzy overload.
+ * After a storm that peaked at EXHAUST_PEAK_ORDERS, clearing every order makes the barista flop for EXHAUSTED_MS.
+ */
+export const ORDER_STORM = {
+  LEVEL_1_ORDERS: 3,
+  LEVEL_2_ORDERS: 6,
+  EXHAUST_PEAK_ORDERS: 4,
+  EXHAUSTED_MS: 3500,
+  /** Happy grin after standing back up from the exhausted flop. */
+  RECOVER_HAPPY_MS: 1200,
+  /** Short panicked face when a storm starts or a new order interrupts the exhausted flop. */
+  PANIC_BURST_MS: 700,
+  /** Level 1 alternates focused / panicked: panicked for PANIC_SLICE_MS of every PANIC_CYCLE_MS. */
+  LEVEL_1_PANIC_CYCLE_MS: 3000,
+  LEVEL_1_PANIC_SLICE_MS: 800,
+  /** Arm animation speed multiplier during level 1 (visual only; brew time is unchanged). */
+  LEVEL_1_HAND_SPEED: 1.2,
+  /** Admin "Test Bão Đơn" button pushes this many random orders. */
+  TEST_ORDER_COUNT: 6,
+  TEST_ORDER_STAGGER_MS: 150,
+} as const;
+
+/** Natural blink timing for the normal face, plus how long an admin expression test holds. */
+export const BARISTA_FACE_TIMING = {
+  BLINK_MIN_INTERVAL_SEC: 3,
+  BLINK_MAX_INTERVAL_SEC: 5,
+  BLINK_DURATION_SEC: 0.14,
+  EXPRESSION_TEST_MS: 6000,
+} as const;
+
+export interface IdleActionStep {
+  phase: IdleBaristaPhase;
+  durationSec: number;
+}
+
+export interface IdleActionSpec {
+  id: IdleActionId;
+  /** Relative pick chance among the currently eligible actions. */
+  weight: number;
+  /** Steps played back to back (only the sleep sequence has more than one). */
+  steps: readonly IdleActionStep[];
+  /** Other actions that must play before this one can be picked again (and before its first pick). */
+  cooldownActions?: number;
+  /** Skip the "standing ready" pause afterwards (e.g. right after waking up startled). */
+  skipStandAfter?: boolean;
+}
+
+/** Idle action pool for the empty shop; the director picks by weight, never the same action twice in a row. */
+export const IDLE_ACTIONS: readonly IdleActionSpec[] = [
+  { id: 'wipe_counter', weight: 1, steps: [{ phase: 'WIPE', durationSec: 4.5 }] },
+  { id: 'wave_invite', weight: 1.2, steps: [{ phase: 'WAVE_CALL', durationSec: 5 }] },
+  { id: 'sip_drink', weight: 1, steps: [{ phase: 'SIP_DRINK', durationSec: 6 }] },
+  { id: 'pet_cat', weight: 1, steps: [{ phase: 'PET_NEKO', durationSec: 5 }] },
+  { id: 'light_dance', weight: 1, steps: [{ phase: 'IDLE_GROOVE', durationSec: 5.5 }] },
+  { id: 'scroll_phone', weight: 1, steps: [{ phase: 'CHECK_PHONE', durationSec: 6 }] },
+  { id: 'daydream', weight: 1, steps: [{ phase: 'CHIN_REST', durationSec: 5 }] },
+  {
+    id: 'sleep_sequence',
+    weight: 0.7,
+    cooldownActions: 3,
+    skipStandAfter: true,
+    steps: [
+      { phase: 'STRETCH_YAWN', durationSec: 2.5 },
+      { phase: 'DOZE', durationSec: 9 },
+      { phase: 'WAKE_LOOK', durationSec: 2.5 },
+    ],
+  },
+];
+
+export const IDLE_DIRECTOR_RULES = {
+  /** First action after the last customer leaves (wiping the counter after serving). */
+  OPENING_ACTION_ID: 'wipe_counter' as IdleActionId,
+  /** Short "standing ready" pause between actions. */
+  STAND_PHASE: 'STAND_READY' as IdleBaristaPhase,
+  STAND_MIN_SEC: 1.5,
+  STAND_MAX_SEC: 3,
+  /** Admin "sleep" test jumps into the sleep sequence at the doze step, this far in. */
+  FORCE_SLEEP_STEP_INDEX: 1,
+  FORCE_SLEEP_OFFSET_SEC: 0.5,
+  /** Sparkle burst cadence behind the cloth while wiping the counter. */
+  WIPE_SPARKLE_INTERVAL_SEC: 1.35,
+} as const;
+
+/** Dream bubble (doze / daydream): appears after DELAY, shows one random picture per CYCLE for VISIBLE seconds. */
+export const DREAM_BUBBLE_TIMING = {
+  DOZE_DELAY_SEC: 2,
+  CYCLE_SEC: 5,
+  VISIBLE_SEC: 3.6,
+  /** Milk tea, rose, crown. */
+  PICTURE_COUNT: 3,
+} as const;
+
+/** Default mishap chance per order, in percent (admin slider can change it, 0 = off). */
+export const DEFAULT_MISHAP_RATE = 3;
+
+export const MISHAP_RULES = {
+  MIN_RATE_PERCENT: 0,
+  MAX_RATE_PERCENT: 25,
+  RATE_STEP_PERCENT: 1,
+  /** Waiting orders at which the chance is multiplied (order storm). */
+  STORM_WAITING_ORDERS: 3,
+  STORM_RATE_MULTIPLIER: 2,
+  /** Orders that must be served normally before another mishap can happen. */
+  COOLDOWN_ORDERS: 5,
+  /** Extra time each mishap adds to the brew (progress is held this long). */
+  MIN_DURATION_MS: 1200,
+  MAX_DURATION_MS: 1800,
+} as const;
+
+export const MISHAP_KINDS: readonly MishapKind[] = [
+  'forgot_topping',
+  'wrong_ice',
+  'too_much_sugar',
+  'shaker_overflow',
+  'dropped_ice',
+  'bonus_topping',
+];
+
+/** Brew progress (%) where each mishap happens, matching the step it belongs to. */
+export const MISHAP_TRIGGER_PROGRESS: Readonly<Record<MishapKind, number>> = {
+  too_much_sugar: 16, // sugar button (15–20%)
+  shaker_overflow: 32, // shaker tool_prep (20–42%)
+  wrong_ice: 53, // ice scoop (after boba, before 56%)
+  dropped_ice: 53,
+  forgot_topping: 84, // cup about to be lidded
+  bonus_topping: 84,
+};
+
+/** Sound played the moment each mishap happens. */
+export const MISHAP_SFX: Readonly<Record<MishapKind, SfxKind>> = {
+  forgot_topping: 'topping',
+  wrong_ice: 'ice_clink',
+  too_much_sugar: 'sugar_click',
+  shaker_overflow: 'shaker',
+  dropped_ice: 'ice_clink',
+  bonus_topping: 'topping',
+};
+
+/** Sample orders for the admin "Test Pha Lỗi" button; each one satisfies its mishap's conditions. */
+export const MISHAP_TEST_ORDERS: Readonly<
+  Record<MishapKind, { recipeId: RecipeId; iceLevel: IceLevel; sugarLevel: SugarLevel; toppings: readonly ToppingId[] }>
+> = {
+  forgot_topping: { recipeId: 'peach_tea', iceLevel: 'NORMAL', sugarLevel: 'NORMAL', toppings: ['pudding_jelly'] },
+  wrong_ice: { recipeId: 'lime_tea', iceLevel: 'NONE', sugarLevel: 'NORMAL', toppings: [] },
+  too_much_sugar: { recipeId: 'coffee_milk', iceLevel: 'NORMAL', sugarLevel: 'LESS', toppings: [] },
+  shaker_overflow: { recipeId: 'thai_tea', iceLevel: 'NORMAL', sugarLevel: 'NORMAL', toppings: [] },
+  dropped_ice: { recipeId: 'strawberry_tea', iceLevel: 'NORMAL', sugarLevel: 'NORMAL', toppings: [] },
+  bonus_topping: { recipeId: 'matcha', iceLevel: 'NORMAL', sugarLevel: 'NORMAL', toppings: [] },
+};
+
+export const BARISTA_EXPRESSIONS: readonly BaristaExpression[] = [
+  'normal',
+  'focused',
+  'shaking',
+  'happy',
+  'panicked',
+  'dizzy',
+  'exhausted',
+];
+
 export const GAMEPLAY_LIMITS = {
   DEFAULT_BREW_DURATION_SEC: 18,
   MIN_BREW_DURATION_SEC: 10,
@@ -130,7 +337,6 @@ export const GAMEPLAY_LIMITS = {
   RUSH_FATIGUE_TRIGGER_MS: 90000,
   RUSH_FATIGUE_DURATION_MS: 5200,
   RUSH_FATIGUE_COOLDOWN_MS: 210000,
-  HEART_GOAL_TARGET: 100,
   TURBO_BREW_DURATION_MS: 16000,
   TURBO_BREW_MULTIPLIER: 1.85,
   TURBO_SHOWCASE_DURATION_MS: 1850,
@@ -172,8 +378,9 @@ export const GAMEPLAY_LIMITS = {
   TTS_PITCH: 1.08,
   TTS_IDLE_INITIAL_MIN_MS: 350,
   TTS_IDLE_INITIAL_MAX_MS: 650,
-  TTS_IDLE_REPEAT_MIN_MS: 5500,
-  TTS_IDLE_REPEAT_MAX_MS: 7500,
+  /** Random gap between empty-shop idle lines (measured from the end of the previous line). */
+  IDLE_TTS_MIN_MS: 15000,
+  IDLE_TTS_MAX_MS: 22000,
   TTS_LIKE_COOLDOWN_MS: 12000,
   TTS_DUCK_FACTOR: 0.28,
   TTS_SFX_DUCK_FACTOR: 0.85,
@@ -236,6 +443,7 @@ export const DEFAULT_DRINK_BAR_CONFIG: DrinkBarConfig = {
   maxOrdersPerUser: 1,
   ordersPaused: false,
   ordersPausedUpdatedAt: 0,
+  mishapRatePercent: DEFAULT_MISHAP_RATE,
 };
 
 export interface AutoBotPaceConfig {

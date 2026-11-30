@@ -12,14 +12,21 @@ import type {
 import { drinkBarAudio } from '../services/audioManager';
 import { drinkBarTts } from '../services/ttsEngine';
 import { useDrinkBarStore } from '../store/drinkBarStore';
+import { IDLE_DIRECTOR_RULES, LIKE_MILESTONES } from '@shared/config';
+import { getRecipeCreamSpec } from '@shared/ingredients';
 import {
-  CAFE_POUR_END_PROGRESS,
   clamp01,
   computeLiquidFillSnapshot,
+  CREAM_FRIDGE_LEAVE_PROGRESS,
+  CREAM_FRIDGE_TAKE_PROGRESS,
+  CREAM_POUR_END_PROGRESS,
   CUP_BOTTOM_Y,
   CUP_HEIGHT,
   LID_PICKUP_END_PROGRESS,
   LID_SNAP_MOMENT_PROGRESS,
+  resolveCreamApplyEndProgress,
+  resolveCreamBeat,
+  resolveMainPourEndProgress,
   STRAW_INSERT_START_PROGRESS,
 } from './brewEffects';
 import {
@@ -32,8 +39,6 @@ import {
   BARISTA_DOZE_NOSE_Y,
   drawBartenderBody,
   drawBartenderForegroundArmsAndSpeech,
-  IDLE_PHASE_TIMINGS,
-  resolveIdleBaristaPhase,
   isBobaScoopSubstep,
   isBrownSugarCoatSubstep,
   isCacaoGrabSubstep,
@@ -59,8 +64,13 @@ import {
   WAKE_UP_DURATION_MS,
   type DanceMotion,
 } from './drawBartender';
+import { BaristaExpressionDirector, createBaristaFxFrame } from './baristaExpression';
 import { drawBarDrinkCups } from './drawDrinkCup';
+import { IdleDirector } from './idleDirector';
 import { drinkParticles, type CupStationId } from './particlePool';
+
+/** The 1000-heart like dance gets pastel party lights on the wall. */
+const LIKE_PARTY_DANCE_STYLE = LIKE_MILESTONES.find((m) => m.kind === 'LIKE_DANCE_2')?.danceStyle ?? null;
 
 const PIPELINE_STEP2_PREP_SFX_MAP: Record<RecipePipelineType, SfxKind> = {
   matcha: 'chasen',
@@ -97,6 +107,13 @@ function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind |
   if (isBrownSugarCoatSubstep(drink)) {
     return 'pour';
   }
+  const creamBeat = resolveCreamBeat(drink.recipeId, drink.progress);
+  if (creamBeat === 'fetch') return null;
+  if (creamBeat === 'apply') {
+    const creamStyle = getRecipeCreamSpec(drink.recipeId)?.style;
+    if (creamStyle === 'scoop') return 'matcha_scoop';
+    return creamStyle === 'swirl' ? 'topping' : 'pour';
+  }
   const recipe = RECIPE_MAP[drink.recipeId];
   const pipeline = recipe.recipeType;
   switch (action) {
@@ -128,6 +145,13 @@ function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind |
   }
 }
 
+/** No looping pour sound while fetching cream, scooping it or piping it (only pitcher/bottle pours sound like pouring). */
+function isSilentCreamBeat(drink: ActiveDrink): boolean {
+  const beat = resolveCreamBeat(drink.recipeId, drink.progress);
+  if (beat === 'fetch') return true;
+  return beat === 'apply' && getRecipeCreamSpec(drink.recipeId)?.style !== 'pour';
+}
+
 function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   if (isCupPickupSubstep(drink)) return `${drink.orderId}:cup_pickup`;
   if (isMatchaGrabSubstep(drink)) return `${drink.orderId}:matcha_grab`;
@@ -141,6 +165,8 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   if (isBobaScoopSubstep(drink)) return `${drink.orderId}:boba_scoop`;
   if (isBrownSugarCoatSubstep(drink)) return `${drink.orderId}:brown_sugar_coat`;
   if (isShakerLiftSubstep(drink)) return `${drink.orderId}:shaker_lift`;
+  const creamBeat = resolveCreamBeat(drink.recipeId, drink.progress);
+  if (creamBeat) return `${drink.orderId}:cream_${creamBeat}`;
   const recipe = RECIPE_MAP[drink.recipeId];
   if (
     getBrewStep(drink.progress, drink.recipeId).action === 'pour_mix' &&
@@ -196,8 +222,14 @@ export class DrinkBarCanvasLoop {
   // Smooth horizontal barista walk position & velocity (zero per-frame allocations)
   private baristaPosX = BARISTA_CENTER_X;
   private baristaWalkVelocity = 0;
-  private idleElapsedSec = 0;
+  /** Random idle actions while the shop is empty (reset each time idle starts). */
+  private readonly idleDirector = new IdleDirector();
+  private wasIdle = false;
   private wakeUpUntil = 0;
+  /** Face / order-storm state for the barista, mutated in place every frame. */
+  private readonly baristaFx = createBaristaFxFrame();
+  private readonly expressionDirector = new BaristaExpressionDirector();
+  private lastExpressionTestAt = 0;
   private wasDozing = false;
   private lastWipeSparkleSec = 0;
   private prevHasOrder = false;
@@ -231,6 +263,10 @@ export class DrinkBarCanvasLoop {
     manekiExcitedProgress: 0,
     hasQueuedGuests: false,
     showVipLeaderboard: true,
+    language: 'VI',
+    activeCreamIngredient: null,
+    isCreamContainerAway: false,
+    isLikePartyLights: false,
   };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -364,7 +400,8 @@ export class DrinkBarCanvasLoop {
 
     if (pendingForceSleepRequest) {
       pendingForceSleepRequest = false;
-      this.idleElapsedSec = IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC + 0.5;
+      this.idleDirector.forceSleep();
+      this.wasIdle = true;
       this.wasDozing = true;
       this.wakeUpUntil = 0;
       this.prevHasOrder = false;
@@ -393,25 +430,44 @@ export class DrinkBarCanvasLoop {
     this.prevSpeedBoostUntil = state.speedBoostUntil;
     this.prevWaveUntil = state.waveUntil;
 
+    const expressionTest = useDrinkBarStore.getState().baristaExpressionTest;
+    if (expressionTest && expressionTest.requestedAt !== this.lastExpressionTestAt) {
+      this.lastExpressionTestAt = expressionTest.requestedAt;
+      this.expressionDirector.startExpressionTest(expressionTest.expression, nowEpoch);
+    }
+    this.expressionDirector.update(this.baristaFx, nowEpoch, {
+      waitingOrders: state.vipQueue.length + state.normalQueue.length,
+      activeDrink: primary,
+      mood: state.bartenderMood,
+      isDancing,
+      isWaving,
+      isWakingUp: this.wakeUpUntil > nowEpoch,
+    });
+
     let currentIdlePhase = null;
     if (!isDancing && !isWaving && !primary) {
-      this.idleElapsedSec += dtSec;
-      const idleInfo = resolveIdleBaristaPhase(this.idleElapsedSec);
+      if (this.wasIdle) {
+        this.idleDirector.advance(dtSec);
+      } else {
+        this.idleDirector.reset();
+        this.wasIdle = true;
+      }
+      const idleInfo = this.idleDirector.frame;
       currentIdlePhase = idleInfo.phase;
 
       // WIPE phase: emit clean sparkles periodically
       if (
         idleInfo.phase === 'WIPE' &&
-        this.elapsedSec - this.lastWipeSparkleSec > IDLE_PHASE_TIMINGS.WIPE_SPARKLE_INTERVAL_SEC
+        this.elapsedSec - this.lastWipeSparkleSec > IDLE_DIRECTOR_RULES.WIPE_SPARKLE_INTERVAL_SEC
       ) {
         this.lastWipeSparkleSec = this.elapsedSec;
-        const sweep = Math.sin(this.idleElapsedSec * 4.2);
+        const sweep = Math.sin(idleInfo.phaseElapsed * 4.2);
         const clothX = this.baristaPosX + 8 + sweep * 42;
         const clothY = STAGE_METRICS.COUNTER_TOP_Y + 6;
         drinkParticles.emitCounterCleanSparkles(clothX, clothY);
       }
     } else {
-      this.idleElapsedSec = 0;
+      this.wasIdle = false;
     }
 
     const nextIsDozing = currentIdlePhase === 'DOZE';
@@ -426,7 +482,7 @@ export class DrinkBarCanvasLoop {
     drinkParticles.update(dtSec);
 
     // Smoothly lerp barista X position toward active station equipment (gentle stroll when idle)
-    const targetBaristaX = resolveTargetBaristaX(primary, isDancing, isWaving, this.idleElapsedSec);
+    const targetBaristaX = resolveTargetBaristaX(primary, isDancing, isWaving, this.idleDirector.frame);
     const prevBaristaX = this.baristaPosX;
     const isIdleStroll = !isDancing && !isWaving && !primary;
     const lerpRate = isIdleStroll ? 2.8 : 7.5;
@@ -443,12 +499,15 @@ export class DrinkBarCanvasLoop {
       state.vipQueue.length + state.normalQueue.length + state.departingGuests.length > 0;
     this.equipmentState.vipLeaderboard = state.vipLeaderboard;
     this.equipmentState.showVipLeaderboard = state.config.showVipLeaderboard ?? true;
+    this.equipmentState.isLikePartyLights =
+      isDancing && state.danceSource === 'like' && state.danceStyle === LIKE_PARTY_DANCE_STYLE;
+    this.equipmentState.language = state.config.language;
     this.equipmentState.danceStyle = isDancing ? state.danceStyle : null;
     this.equipmentState.danceBeatPulse = isDancing ? danceMotion.beatPulse : 0;
     const excitedRemainingMs = Math.max(0, state.manekiExcitedUntil - nowEpoch);
     const isPettingNeko = currentIdlePhase === 'PET_NEKO';
     const nekoProgress = isPettingNeko
-      ? 0.75 + Math.sin(this.idleElapsedSec * 6.0) * 0.25
+      ? 0.75 + Math.sin(this.idleDirector.frame.phaseElapsed * 6.0) * 0.25
       : clamp01(excitedRemainingMs / GAMEPLAY_LIMITS.MANEKI_NEKO_EXCITED_MS);
     this.equipmentState.manekiExcitedProgress = nekoProgress;
 
@@ -525,7 +584,7 @@ export class DrinkBarCanvasLoop {
       const isCoffeeOrCacao =
         (primaryPipeline === 'coffee' && primary.recipeId !== 'coconut_coffee') ||
         primaryPipeline === 'cacao';
-      const coffeeCacaoPourEnd = primaryRecipe.hasCreamCap ? CAFE_POUR_END_PROGRESS : 84;
+      const coffeeCacaoPourEnd = getRecipeCreamSpec(primary.recipeId) ? CREAM_POUR_END_PROGRESS : 84;
       const isFrotherToolPrep =
         step.action === 'tool_prep' &&
         (isCoffeeOrCacao || primaryPipeline === 'soda' || (primaryPipeline === 'fruit_tea' && !primaryRecipe.usesShaker));
@@ -551,6 +610,21 @@ export class DrinkBarCanvasLoop {
             !isBobaScoopSubstep(primary) &&
             !isBrownSugarCoatSubstep(primary)));
       this.equipmentState.isOpeningFridge = !isPausedForDance && isFridgeGrabSubstep(primary);
+
+      // Fridge cream: highlighted while being fetched; its fridge slot stays empty until the cream is on the cup
+      const creamSpec = getRecipeCreamSpec(primary.recipeId);
+      const creamProgress = primary.progress;
+      const isBrewingCream = creamSpec !== null && primary.phase === 'BREWING';
+      this.equipmentState.activeCreamIngredient =
+        isBrewingCream &&
+        creamProgress >= CREAM_POUR_END_PROGRESS &&
+        creamProgress < CREAM_FRIDGE_LEAVE_PROGRESS
+          ? creamSpec.ingredient
+          : null;
+      this.equipmentState.isCreamContainerAway =
+        isBrewingCream &&
+        creamProgress >= CREAM_FRIDGE_TAKE_PROGRESS &&
+        creamProgress < resolveCreamApplyEndProgress(primary.recipeId);
     } else {
       this.equipmentState.activeRecipeId = null;
       this.equipmentState.activeAction = null;
@@ -572,6 +646,8 @@ export class DrinkBarCanvasLoop {
       this.equipmentState.isScoopingBoba = false;
       this.equipmentState.isScoopingIce = false;
       this.equipmentState.isOpeningFridge = false;
+      this.equipmentState.activeCreamIngredient = null;
+      this.equipmentState.isCreamContainerAway = false;
       if (!primary) {
         this.prewarmedReadyKey = '';
       }
@@ -619,9 +695,10 @@ export class DrinkBarCanvasLoop {
       this.elapsedSec,
       this.baristaPosX,
       this.baristaWalkVelocity,
-      this.idleElapsedSec,
+      this.idleDirector.frame,
       wakeUpProgress,
-      state.rushAction ?? 'RECRUIT'
+      state.rushAction ?? 'RECRUIT',
+      this.baristaFx
     );
 
     // Layer 3: Full-width wooden counter + shaker, sugar jar + button, ice bin, menu stand, cups/lids, espresso & plant
@@ -656,10 +733,11 @@ export class DrinkBarCanvasLoop {
       this.elapsedSec,
       this.baristaPosX,
       this.baristaWalkVelocity,
-      this.idleElapsedSec,
+      this.idleDirector.frame,
       wakeUpProgress,
       state.bartenderMood,
-      state.rushAction ?? 'RECRUIT'
+      state.rushAction ?? 'RECRUIT',
+      this.baristaFx
     );
 
     // Layer 6: Fixed-pool particles (<= 60)
@@ -697,13 +775,10 @@ export class DrinkBarCanvasLoop {
 
     if (step.action !== 'pour_mix') return;
     const drinkRecipe = RECIPE_MAP[drink.recipeId];
-    const isCoffeeOrCacao = drinkRecipe.recipeType === 'coffee' || drinkRecipe.recipeType === 'cacao';
-    if (
-      isCoffeeOrCacao &&
-      drinkRecipe.hasCreamCap &&
-      drink.progress >= CAFE_POUR_END_PROGRESS
-    )
+    // No pour particles once the main liquid is in (cream fetch / garnish beats)
+    if (getRecipeCreamSpec(drink.recipeId) && drink.progress >= resolveMainPourEndProgress(drink.recipeId)) {
       return;
+    }
     if (
       (drinkRecipe.hasFruitGarnish || drinkRecipe.recipeType === 'juice_smoothie') &&
       drink.progress >= 78
@@ -964,6 +1039,7 @@ export class DrinkBarCanvasLoop {
     } else if (
       step.action === 'pour_mix' &&
       !isShakerLiftSubstep(drink) &&
+      !isSilentCreamBeat(drink) &&
       !((stepRecipe.hasFruitGarnish || stepRecipe.recipeType === 'juice_smoothie') && drink.progress >= 78) &&
       this.elapsedSec - this.lastAmbientSfxSec >= 0.52
     ) {

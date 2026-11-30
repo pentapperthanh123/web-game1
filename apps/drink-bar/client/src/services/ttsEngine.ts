@@ -8,6 +8,7 @@ import {
   formatTtsGenericOrderFallback,
   formatTtsGroupedOrderMessage,
   formatTtsLikeCheerMessage,
+  formatTtsMishapMessage,
   formatTtsMultiDrinkOrderMessage,
   formatTtsOrdersPausedMessage,
   formatTtsOverLimitMessage,
@@ -34,6 +35,7 @@ import type {
   DrinkBarSyncMessage,
   IceLevel,
   Language,
+  MishapKind,
   RecipeId,
   RushBanterKind,
   SugarLevel,
@@ -113,6 +115,8 @@ class DrinkBarTtsEngine {
   private activeRelayUtteranceId: number | null = null;
   private activeRelayFinish: (() => void) | null = null;
   private isBaristaDozing = false;
+  /** Idle invitations stay quiet until this time (e.g. right after a mishap apology). */
+  private idleQuietUntil = 0;
   private lastWakeUpTtsAt = 0;
   private coalescedPrewarmTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly lastOrderTtsAtByUser = new Map<string, number>();
@@ -792,6 +796,22 @@ class DrinkBarTtsEngine {
     });
   }
 
+  /** Apology / cover-up line for a brewing mishap; also restarts the idle-invitation timer. */
+  public enqueueMishap(nickname: string, kind: MishapKind, language: Language = this.language): void {
+    const now = Date.now();
+    this.idleQuietUntil = now + GAMEPLAY_LIMITS.IDLE_TTS_MIN_MS;
+    this.nextIdleSpeakAt = Math.max(this.nextIdleSpeakAt, this.idleQuietUntil);
+    if (!this.enabled) return;
+    this.isBaristaDozing = false;
+    this.enqueue({
+      priority: PRIORITY_START_BREW,
+      slotKind: 'banter',
+      text: formatTtsMishapMessage(kind, nickname, language),
+      language,
+      donors: [nickname],
+    });
+  }
+
   public enqueueWakeUp(language: Language = this.language): void {
     if (!this.enabled) return;
     const now = Date.now();
@@ -848,12 +868,20 @@ class DrinkBarTtsEngine {
 
     if (!this.isIdleState) {
       this.isIdleState = true;
-      this.nextIdleSpeakAt =
+      this.nextIdleSpeakAt = Math.max(
+        this.idleQuietUntil,
         now +
-        randomBetween(
-          GAMEPLAY_LIMITS.TTS_IDLE_INITIAL_MIN_MS,
-          GAMEPLAY_LIMITS.TTS_IDLE_INITIAL_MAX_MS
-        );
+          randomBetween(
+            GAMEPLAY_LIMITS.TTS_IDLE_INITIAL_MIN_MS,
+            GAMEPLAY_LIMITS.TTS_IDLE_INITIAL_MAX_MS
+          )
+      );
+      return;
+    }
+
+    // Stay quiet while the barista dozes; the next idle line waits a full gap after waking up
+    if (this.isBaristaDozing) {
+      this.nextIdleSpeakAt = Math.max(this.nextIdleSpeakAt, now + GAMEPLAY_LIMITS.IDLE_TTS_MIN_MS);
       return;
     }
 
@@ -874,8 +902,8 @@ class DrinkBarTtsEngine {
       this.nextIdleSpeakAt =
         now +
         randomBetween(
-          GAMEPLAY_LIMITS.TTS_IDLE_REPEAT_MIN_MS,
-          GAMEPLAY_LIMITS.TTS_IDLE_REPEAT_MAX_MS
+          GAMEPLAY_LIMITS.IDLE_TTS_MIN_MS,
+          GAMEPLAY_LIMITS.IDLE_TTS_MAX_MS
         );
       this.enqueue({
         priority: PRIORITY_IDLE,
@@ -894,6 +922,7 @@ class DrinkBarTtsEngine {
     language: Language;
     donors?: string[];
     orderEntries?: GroupedOrderTtsEntry[];
+    readyEntries?: { nickname: string; drinkLabel: string }[];
     danceStyle?: DanceStyle;
     isManual?: boolean;
     onDone?: () => void;
@@ -925,6 +954,7 @@ class DrinkBarTtsEngine {
       createdAt: now,
       donors: opts.donors,
       orderEntries: opts.orderEntries,
+      readyEntries: opts.readyEntries,
       danceStyle: opts.danceStyle,
       isManual: opts.isManual,
       onDone: opts.onDone,
@@ -1014,8 +1044,8 @@ class DrinkBarTtsEngine {
           this.nextIdleSpeakAt,
           Date.now() +
             randomBetween(
-              GAMEPLAY_LIMITS.TTS_IDLE_REPEAT_MIN_MS,
-              GAMEPLAY_LIMITS.TTS_IDLE_REPEAT_MAX_MS
+              GAMEPLAY_LIMITS.IDLE_TTS_MIN_MS,
+              GAMEPLAY_LIMITS.IDLE_TTS_MAX_MS
             )
         );
       }

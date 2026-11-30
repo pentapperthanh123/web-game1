@@ -1,7 +1,17 @@
 import React from 'react';
 import { DRINK_BAR_PALETTE } from '@shared/config';
 import { RECIPE_MAP } from '@shared/recipes';
-import type { FinishedDrink } from '@shared/types';
+import { resolveCupPearls, TOPPING_SWATCH } from '@shared/toppings';
+import type { FinishedDrink, ToppingId } from '@shared/types';
+
+const MINI_JELLY_TOPPINGS: readonly ToppingId[] = ['pudding_jelly', 'coffee_jelly'];
+/** [x, y] of jelly cubes on the mini cup surface. */
+const MINI_JELLY_SLOTS: readonly (readonly [number, number])[] = [
+  [32, 24], [41, 23], [50, 24], [36, 18], [46, 18],
+];
+const MINI_JELLY_SLOTS_WITH_FLAN: readonly (readonly [number, number])[] = [
+  [25, 24], [57, 24], [28, 18], [54, 18],
+];
 
 interface MiniDrinkSvgProps {
   drink: FinishedDrink;
@@ -16,12 +26,16 @@ export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
   const liquidBottomY = 89;
   const splitY = liquidBottomY - (liquidBottomY - liquidTopY) * bottomFrac;
 
-  const hasBoba = drink.toppings.includes('boba_pearls') || Boolean(recipe.hasBoba);
-  const hasCream = drink.toppings.includes('cream_swirl');
-  const hasInnerFoam = !hasCream && Boolean(recipe.hasCreamCap);
-  const hasFruit =
-    drink.toppings.includes('fruit_slice') || Boolean(recipe.hasFruitGarnish);
-  const hasSparkle = drink.toppings.includes('sparkle_aura') || drink.isSignature;
+  const pearls = resolveCupPearls(Boolean(recipe.hasBoba), drink.toppings);
+  const hasBoba = pearls.length > 0;
+  const pearlFill = hasBoba ? TOPPING_SWATCH[pearls[0]].fill : TOPPING_SWATCH.boba_pearls.fill;
+  const hasInnerFoam = Boolean(recipe.hasCreamCap);
+  const hasFruit = Boolean(recipe.hasFruitGarnish);
+  // Jelly cubes & flan sit on top of the drink (same as the big cup)
+  const topJellies = MINI_JELLY_TOPPINGS.filter((id) => drink.toppings.includes(id));
+  const hasFlan = drink.toppings.includes('egg_pudding');
+  const jellySlots = hasFlan ? MINI_JELLY_SLOTS_WITH_FLAN : MINI_JELLY_SLOTS;
+  const hasSparkle = drink.isSignature || Boolean(drink.isGlowUpgraded);
   const clipId = `mini-cup-clip-${drink.orderId}`;
 
   return (
@@ -102,7 +116,7 @@ export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
         )}
 
         {hasBoba && (
-          <g fill="#4A2E23" stroke={DRINK_BAR_PALETTE.OUTLINE} strokeWidth="1.2">
+          <g fill={pearlFill} stroke={DRINK_BAR_PALETTE.OUTLINE} strokeWidth="1.2">
             <circle cx="33" cy="79" r="3.6" />
             <circle cx="44" cy="80" r="3.6" />
             <circle cx="55" cy="79" r="3.6" />
@@ -112,11 +126,26 @@ export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
         )}
       </g>
 
-      {/* Cream swirl */}
-      {hasCream && (
-        <g stroke={DRINK_BAR_PALETTE.OUTLINE} strokeWidth="2.2">
-          <ellipse cx="44" cy="24" rx="20" ry="8" fill="#FFFDF7" />
-          <ellipse cx="44" cy="17" rx="13" ry="6" fill="#FFF9EC" />
+      {/* Top toppings: jelly cubes & flan on the drink surface */}
+      {topJellies.length > 0 && (
+        <g stroke={DRINK_BAR_PALETTE.OUTLINE} strokeWidth="1.2">
+          {jellySlots.map(([x, y], i) => (
+            <rect
+              key={`${x}-${y}`}
+              x={x}
+              y={y}
+              width="7"
+              height="7"
+              rx="1.8"
+              fill={TOPPING_SWATCH[topJellies[i % topJellies.length]].fill}
+            />
+          ))}
+        </g>
+      )}
+      {hasFlan && (
+        <g stroke={DRINK_BAR_PALETTE.OUTLINE} strokeWidth="1.4" strokeLinejoin="round">
+          <path d="M34 30 L36.5 19 Q44 16.5 51.5 19 L54 30 Z" fill={TOPPING_SWATCH.egg_pudding.fill} />
+          <path d="M36.5 19 Q44 16.5 51.5 19 L52 22.5 Q48 24 44 22.8 Q40 24 36 22.5 Z" fill={TOPPING_SWATCH.egg_pudding.shade} />
         </g>
       )}
 

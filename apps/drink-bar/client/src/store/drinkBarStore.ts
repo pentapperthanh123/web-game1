@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import { DRINK_BAR_STORAGE_KEYS, GAMEPLAY_LIMITS } from '@shared/config';
+import {
+  DEFAULT_MISHAP_RATE,
+  DRINK_BAR_STORAGE_KEYS,
+  GAMEPLAY_LIMITS,
+  MISHAP_RULES,
+} from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import {
   activatePendingDanceOnState,
@@ -11,6 +16,7 @@ import {
   completeActiveDrink,
   createEmptyResetDrinkBarState,
   createInitialDrinkBarState,
+  enqueueMishapTestOrder,
   markUsersActiveInState,
   normalizeUserId,
   promoteNextFromQueue,
@@ -29,6 +35,8 @@ import {
 import { RECIPE_MAP } from '@shared/recipes';
 import type {
   ActiveDrink,
+  BaristaExpression,
+  MishapKind,
   DanceStyle,
   DrinkBarLiveState,
   DrinkOrder,
@@ -173,6 +181,10 @@ function runTtsSideEffect(
   }
   if (hint.kind === 'brewing_active' && hint.recipeId) {
     drinkBarTts.enqueueBrewingActiveReminder(hint.nickname, hint.recipeId, lang);
+    return;
+  }
+  if (hint.kind === 'mishap' && hint.mishapKind) {
+    drinkBarTts.enqueueMishap(hint.nickname, hint.mishapKind, lang);
     return;
   }
   if (hint.kind === 'recruitment') {
@@ -442,6 +454,9 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   guestLaneByOrderId: Record<string, GuestLaneIndex>;
   celebratingByOrderId: Record<string, CelebratingGuestState>;
   departingGuests: DepartingGuest[];
+  /** Admin "Test Biểu Cảm" request (overlay-only, never relayed in live snapshots). */
+  baristaExpressionTest: { expression: BaristaExpression; requestedAt: number } | null;
+  testBaristaExpression: (expression: BaristaExpression) => void;
   tick: (dtSec: number) => void;
   processChat: (user: ViewerProfile, text: string) => void;
   processLikes: (count: number) => void;
@@ -457,6 +472,8 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   setMicMode: (enabled: boolean) => void;
   setShowSafeZone: (show: boolean) => void;
   setShowVipLeaderboard: (show: boolean) => void;
+  setMishapRate: (ratePercent: number) => void;
+  testMishap: (kind: MishapKind | 'random') => void;
   completeNow: () => void;
   addTopping: (toppingId?: ToppingId) => void;
   setBrewProgress: (progress: number) => void;
@@ -507,8 +524,34 @@ function saveStoredUnlockedUsers(userIds: readonly string[]): void {
   }
 }
 
+function clampMishapRate(ratePercent: number): number {
+  const rounded = Math.round(ratePercent / MISHAP_RULES.RATE_STEP_PERCENT) * MISHAP_RULES.RATE_STEP_PERCENT;
+  return Math.max(MISHAP_RULES.MIN_RATE_PERCENT, Math.min(MISHAP_RULES.MAX_RATE_PERCENT, rounded));
+}
+
+function loadStoredMishapRate(): number {
+  if (typeof window === 'undefined' || !window.localStorage) return DEFAULT_MISHAP_RATE;
+  try {
+    const raw = window.localStorage.getItem(DRINK_BAR_STORAGE_KEYS.MISHAP_RATE);
+    const parsed = raw === null ? Number.NaN : Number(raw);
+    return Number.isFinite(parsed) ? clampMishapRate(parsed) : DEFAULT_MISHAP_RATE;
+  } catch {
+    return DEFAULT_MISHAP_RATE;
+  }
+}
+
+function saveStoredMishapRate(ratePercent: number): void {
+  try {
+    window.localStorage.setItem(DRINK_BAR_STORAGE_KEYS.MISHAP_RATE, String(ratePercent));
+  } catch {
+    // Ignore localStorage errors (private mode / blocked storage)
+  }
+}
+
+const initialCreated = createInitialDrinkBarState();
 const initialBase: DrinkBarLiveState = {
-  ...createInitialDrinkBarState(),
+  ...initialCreated,
+  config: { ...initialCreated.config, mishapRatePercent: loadStoredMishapRate() },
   unlockedToppingUserIds: loadStoredUnlockedUsers(),
 };
 const initialIsMirror = detectIsMirrorPreview();
@@ -801,6 +844,11 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     guestLaneByOrderId: initialLanes.orderLanes,
     celebratingByOrderId: {},
     departingGuests: [],
+    baristaExpressionTest: null,
+
+    testBaristaExpression: (expression) => {
+      set({ baristaExpressionTest: { expression, requestedAt: Date.now() } });
+    },
 
     tick: (dtSec: number) => {
       const now = Date.now();
@@ -832,6 +880,12 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     processLikes: (count) => {
       const now = Date.now();
       const { state, effects } = applyLikesToState(get().getSnapshot(), count, now);
+      commitLiveState(state, effects);
+      runSideEffects(state, effects);
+    },
+
+    testMishap: (kind) => {
+      const { state, effects } = enqueueMishapTestOrder(get().getSnapshot(), kind, Date.now());
       commitLiveState(state, effects);
       runSideEffects(state, effects);
     },
@@ -925,6 +979,14 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
   setShowVipLeaderboard: (showVipLeaderboard) => {
     set((prev) => ({
       config: { ...prev.config, showVipLeaderboard },
+    }));
+  },
+
+  setMishapRate: (ratePercent) => {
+    const mishapRatePercent = clampMishapRate(ratePercent);
+    saveStoredMishapRate(mishapRatePercent);
+    set((prev) => ({
+      config: { ...prev.config, mishapRatePercent },
     }));
   },
 
@@ -1298,6 +1360,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         danceStartedAt: s.danceStartedAt,
         danceTier: s.danceTier,
         danceStyle: s.danceStyle,
+        danceSource: s.danceSource,
+        ordersSinceMishap: s.ordersSinceMishap,
         pendingDances: s.pendingDances ?? [],
         vipLeaderboard: s.vipLeaderboard ?? [],
         guestBubbles: s.guestBubbles,

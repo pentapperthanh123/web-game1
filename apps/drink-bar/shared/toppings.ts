@@ -6,95 +6,89 @@ export interface ToppingSpec {
   nameEn: string;
   nameVi: string;
   badgeColor: string;
-  layer: 'bottom' | 'mid' | 'wall' | 'top' | 'rim' | 'aura';
+  layer: 'bottom';
   keywords: readonly string[];
 }
 
 export const TOPPING_LIST: readonly ToppingSpec[] = [
   {
     id: 'boba_pearls',
-    nameEn: 'Boba Pearls',
+    nameEn: 'Black Pearls',
     nameVi: 'Trân Châu Đen',
     badgeColor: '#EBD6C0',
     layer: 'bottom',
-    keywords: ['tran chau den', 'tran chau', 'trân châu đen', 'trân châu', 'boba', 'tc'],
+    keywords: ['tran chau den', 'trân châu đen', 'tc den', 'black pearl', 'tran chau', 'trân châu', 'boba', 'tc'],
   },
   {
-    id: 'jelly_cubes',
-    nameEn: 'Fruit Jelly',
-    nameVi: 'Thạch Trái Cây',
-    badgeColor: '#FFE5C7',
+    id: 'white_pearls',
+    nameEn: 'White Pearls',
+    nameVi: 'Trân Châu Trắng',
+    badgeColor: '#F1F5F9',
     layer: 'bottom',
-    keywords: ['thach trai cay', 'thach dua', 'thach gion', 'thach', 'thạch trái cây', 'thạch dừa', 'thạch giòn', 'thạch', 'jelly'],
+    keywords: ['tran chau trang', 'trân châu trắng', 'tc trang', 'tran chau 3q', 'trân châu 3q', 'white pearl'],
+  },
+  {
+    id: 'golden_pearls',
+    nameEn: 'Golden Pearls',
+    nameVi: 'Trân Châu Hoàng Kim',
+    badgeColor: '#FCE397',
+    layer: 'bottom',
+    keywords: ['tran chau hoang kim', 'trân châu hoàng kim', 'tc hoang kim', 'hoang kim', 'hoàng kim', 'golden pearl'],
+  },
+  {
+    id: 'pudding_jelly',
+    nameEn: 'Pudding Jelly',
+    nameVi: 'Thạch Pudding',
+    badgeColor: '#FFF1C2',
+    layer: 'bottom',
+    keywords: ['thach pudding', 'thạch pudding', 'pudding', 'thach', 'thạch'],
+  },
+  {
+    id: 'coffee_jelly',
+    nameEn: 'Coffee Jelly',
+    nameVi: 'Thạch Cà Phê',
+    badgeColor: '#E8D2C0',
+    layer: 'bottom',
+    // 'thachcafe' is the alias token below: one word, so no drink keyword ("ca phe", "coffee") can grab it
+    keywords: ['thachcafe', 'thach ca phe', 'thạch cà phê', 'thach cafe', 'thach cf'],
   },
   {
     id: 'egg_pudding',
-    nameEn: 'Egg Pudding',
-    nameVi: 'Pudding Trứng',
-    badgeColor: '#FFF1C2',
+    nameEn: 'Flan',
+    nameVi: 'Bánh Plan',
+    badgeColor: '#FCE8B8',
     layer: 'bottom',
-    keywords: ['pudding trung', 'pudding', 'banh flan', 'flan', 'pudding trứng', 'bánh flan'],
-  },
-  {
-    id: 'aloe_chia',
-    nameEn: 'Aloe & Chia',
-    nameVi: 'Nha Đam & Hạt Chia',
-    badgeColor: '#D9F0F6',
-    layer: 'mid',
-    keywords: ['nha dam hat chia', 'nha dam', 'hat chia', 'nha đam hạt chia', 'nha đam', 'hạt chia', 'aloe', 'chia'],
-  },
-  {
-    id: 'choco_drizzle',
-    nameEn: 'Choco Drizzle',
-    nameVi: 'Sốt Socola',
-    badgeColor: '#E2C7B8',
-    layer: 'wall',
-    keywords: [
-      'sot socola',
-      'sot chocolate',
-      'sot choco',
-      'sot cacao',
-      'sốt socola',
-      'sốt chocolate',
-      'sốt cacao',
-      'drizzle',
-    ],
-  },
-  {
-    id: 'cream_swirl',
-    nameEn: 'Cream Cheese',
-    nameVi: 'Kem Cheese',
-    badgeColor: '#FFF4D6',
-    layer: 'top',
-    keywords: ['kem cheese', 'kem muoi', 'kem beo', 'kem bot', 'kem xoay', 'macchiato', 'kem muối', 'kem béo', 'kem bọt', 'kem xoáy', 'kem'],
-  },
-  {
-    id: 'fruit_slice',
-    nameEn: 'Fresh Fruit',
-    nameVi: 'Lát Trái Cây',
-    badgeColor: '#FFE1C6',
-    layer: 'rim',
-    keywords: ['lat trai cay', 'trai cay', 'lat cam', 'dao mieng', 'mieng dao', 'lát trái cây', 'trái cây', 'lát cam', 'đào miếng', 'miếng đào'],
-  },
-  {
-    id: 'sparkle_aura',
-    nameEn: 'Sparkle Aura',
-    nameVi: 'Ánh Kim Tuyến VIP',
-    badgeColor: '#FFE8A3',
-    layer: 'aura',
-    keywords: ['kim tuyen', 'kim tuyến', 'lap lanh', 'lấp lánh', 'sparkle'],
+    keywords: ['banh plan', 'bánh plan', 'banh flan', 'bánh flan', 'flan', 'caramen', 'caramel'],
   },
 ] as const;
 
 export const TOPPING_MAP: Record<ToppingId, ToppingSpec> = {
   boba_pearls: TOPPING_LIST[0],
-  jelly_cubes: TOPPING_LIST[1],
-  egg_pudding: TOPPING_LIST[2],
-  aloe_chia: TOPPING_LIST[3],
-  choco_drizzle: TOPPING_LIST[4],
-  cream_swirl: TOPPING_LIST[5],
-  fruit_slice: TOPPING_LIST[6],
-  sparkle_aura: TOPPING_LIST[7],
+  white_pearls: TOPPING_LIST[1],
+  golden_pearls: TOPPING_LIST[2],
+  pudding_jelly: TOPPING_LIST[3],
+  coffee_jelly: TOPPING_LIST[4],
+  egg_pudding: TOPPING_LIST[5],
+};
+
+/** Pearl toppings: a boba milk tea uses the chosen pearls instead of its built-in black ones. */
+export const PEARL_TOPPINGS: readonly ToppingId[] = ['boba_pearls', 'white_pearls', 'golden_pearls'];
+
+/** Pearls shown in a cup: the ordered pearl toppings, else black pearls for boba recipes. */
+export function resolveCupPearls(hasBuiltInBoba: boolean, toppings: readonly ToppingId[]): ToppingId[] {
+  const chosen = PEARL_TOPPINGS.filter((id) => toppings.includes(id));
+  if (chosen.length > 0) return chosen;
+  return hasBuiltInBoba ? ['boba_pearls'] : [];
+}
+
+/** Shared topping colors for every renderer (cup canvas, mini cup, icons, mishap scoop). */
+export const TOPPING_SWATCH: Readonly<Record<ToppingId, { fill: string; shade: string }>> = {
+  boba_pearls: { fill: '#3A2216', shade: '#24140E' },
+  white_pearls: { fill: '#EEF3F7', shade: '#BFCBD6' },
+  golden_pearls: { fill: '#E8A93A', shade: '#B7791F' },
+  pudding_jelly: { fill: '#FFE08A', shade: '#F2C14E' },
+  coffee_jelly: { fill: '#7A4A2E', shade: '#4A2A18' },
+  egg_pudding: { fill: '#FFE08A', shade: '#A8561E' },
 };
 
 export interface SecretComboDefinition {
@@ -109,49 +103,49 @@ export interface SecretComboDefinition {
 
 export const SECRET_COMBOS: readonly SecretComboDefinition[] = [
   {
-    id: 'coffee_salt_cream',
-    recipeId: 'coffee_milk',
-    requiredToppings: ['cream_swirl'],
-    nameVi: 'Cà Phê Kem Muối',
-    nameEn: 'Salted Cream Coffee',
-    descVi: 'Cà phê thơm đậm đà hòa quyện lớp kem muối béo ngậy',
-    descEn: 'Rich Vietnamese coffee topped with savory salted cream foam',
-  },
-  {
-    id: 'matcha_macchiato',
-    recipeId: 'matcha',
-    requiredToppings: ['cream_swirl'],
-    nameVi: 'Matcha Macchiato',
-    nameEn: 'Matcha Macchiato',
-    descVi: 'Matcha thơm bùi kết hợp lớp kem cheese mềm mịn',
-    descEn: 'Aromatic green tea latte with thick cream cheese foam',
-  },
-  {
     id: 'thai_tea_full_topping',
     recipeId: 'thai_tea',
     requiredToppings: ['boba_pearls', 'egg_pudding'],
     nameVi: 'Trà Sữa Full Topping',
     nameEn: 'Deluxe Milk Tea',
-    descVi: 'Trà sữa truyền thống kèm trân châu đen và pudding trứng',
-    descEn: 'Classic milk tea with chewy boba pearls & silky egg pudding',
+    descVi: 'Trà sữa truyền thống kèm trân châu đen và bánh plan',
+    descEn: 'Classic milk tea with chewy black pearls & silky flan',
   },
   {
-    id: 'peach_tea_crispy_jelly',
-    recipeId: 'peach_tea',
-    requiredToppings: ['jelly_cubes', 'fruit_slice'],
-    nameVi: 'Trà Đào Thạch Giòn',
-    nameEn: 'Crispy Jelly Peach Tea',
-    descVi: 'Trà đào thơm ngát với thạch giòn sần sật và lát đào tươi',
-    descEn: 'Refreshing peach tea with chewy fruit jelly & fresh peach slice',
+    id: 'thai_tea_golden_pudding',
+    recipeId: 'thai_tea',
+    requiredToppings: ['golden_pearls', 'pudding_jelly'],
+    nameVi: 'Trà Sữa Hoàng Kim',
+    nameEn: 'Golden Pudding Milk Tea',
+    descVi: 'Trà sữa với trân châu hoàng kim và thạch pudding mềm mịn',
+    descEn: 'Milk tea with golden pearls & soft pudding jelly',
   },
   {
-    id: 'cacao_choco_cream',
-    recipeId: 'cacao',
-    requiredToppings: ['choco_drizzle', 'cream_swirl'],
-    nameVi: 'Cacao Kem Socola',
-    nameEn: 'Choco Cream Cacao',
-    descVi: 'Cacao nguyên chất béo ngậy sốt socola và kem bọt',
-    descEn: 'Pure iced cocoa with rich chocolate drizzle & cream swirl',
+    id: 'matcha_white_pearl',
+    recipeId: 'matcha',
+    requiredToppings: ['white_pearls'],
+    nameVi: 'Matcha Trân Châu Trắng',
+    nameEn: 'Matcha White Pearl Latte',
+    descVi: 'Matcha latte thơm bùi với trân châu trắng giòn dai',
+    descEn: 'Matcha latte with chewy white pearls',
+  },
+  {
+    id: 'coffee_jelly_milk_tea',
+    recipeId: 'thai_tea',
+    requiredToppings: ['coffee_jelly'],
+    nameVi: 'Trà Sữa Thạch Cà Phê',
+    nameEn: 'Coffee Jelly Milk Tea',
+    descVi: 'Trà sữa béo thơm kèm thạch cà phê đậm vị',
+    descEn: 'Creamy milk tea with bold coffee jelly',
+  },
+  {
+    id: 'taro_pudding',
+    recipeId: 'taro_milk_tea',
+    requiredToppings: ['pudding_jelly'],
+    nameVi: 'Khoai Môn Pudding',
+    nameEn: 'Taro Pudding Milk Tea',
+    descVi: 'Trà sữa khoai môn béo bùi kèm thạch pudding',
+    descEn: 'Creamy taro milk tea with pudding jelly',
   },
 ];
 
@@ -203,7 +197,6 @@ const COMPILED_TOPPING_KEYWORDS: readonly CompiledToppingKeyword[] = (() => {
   const list: CompiledToppingKeyword[] = [];
   const seen = new Set<string>();
   for (const spec of TOPPING_LIST) {
-    if (spec.id === 'sparkle_aura') continue; // Sparkle aura is reserved for VIP/Gift
     for (const kw of spec.keywords) {
       const normKw = stripAccents(kw.toLowerCase().trim()).replace(/\s+/g, ' ');
       if (!normKw || seen.has(normKw)) continue;
@@ -252,39 +245,52 @@ export function parseToppingsFromSegment(normalizedText: string): {
   };
 }
 
+/**
+ * Drink names like "tra sua tran chau" would swallow "tran chau" before toppings are read, leaving the variant
+ * word ("trang", "hoang kim", "den") orphaned. Rewrite pearl variants to unambiguous topping keywords first.
+ * Input is accent-stripped, lower-cased chat text.
+ */
+const TOPPING_CHAT_ALIASES: readonly (readonly [RegExp, string])[] = [
+  [/\b(?:tran chau|tc) trang\b/g, 'white pearl'],
+  [/\b(?:tran chau|tc) hoang kim\b/g, 'golden pearl'],
+  [/\b(?:tran chau|tc) den\b/g, 'black pearl'],
+  // "thach ca phe" / "coffee jelly" must stay a topping, not start a coffee order
+  [/\b(?:thach (?:ca phe|cafe|cf)|coffee jelly)\b/g, 'thachcafe'],
+];
+
+export function applyToppingChatAliases(normalizedText: string): string {
+  let text = normalizedText;
+  for (const [pattern, replacement] of TOPPING_CHAT_ALIASES) {
+    text = text.replace(pattern, replacement);
+  }
+  return text;
+}
+
 export const BASIC_TOPPING_ROTATION: readonly ToppingId[] = [
   'boba_pearls',
+  'golden_pearls',
+  'pudding_jelly',
+  'coffee_jelly',
   'egg_pudding',
-  'jelly_cubes',
-  'cream_swirl',
 ];
 
 export const MATCHA_TOPPING_ROTATION: readonly ToppingId[] = [
-  'cream_swirl',
+  'white_pearls',
+  'coffee_jelly',
+  'pudding_jelly',
   'egg_pudding',
-  'choco_drizzle',
-  'sparkle_aura',
+  'golden_pearls',
 ];
 
-export const GLOW_LAYER_TOPPINGS: readonly ToppingId[] = [
-  'cream_swirl',
-  'egg_pudding',
-  'fruit_slice',
-  'sparkle_aura',
-];
+/** Medium gift upgrade pack. */
+export const GLOW_LAYER_TOPPINGS: readonly ToppingId[] = ['golden_pearls', 'pudding_jelly'];
 
-export const SIGNATURE_TOPPINGS: readonly ToppingId[] = [
-  'boba_pearls',
-  'egg_pudding',
-  'cream_swirl',
-  'sparkle_aura',
-];
+/** Large / super gift Signature pack. */
+export const SIGNATURE_TOPPINGS: readonly ToppingId[] = ['golden_pearls', 'pudding_jelly', 'egg_pudding'];
 
 export const CITRUS_TOPPING_ROTATION: readonly ToppingId[] = [
-  'fruit_slice',
-  'jelly_cubes',
-  'aloe_chia',
-  'sparkle_aura',
+  'white_pearls',
+  'pudding_jelly',
 ];
 
 export function resolveGiftTier(coins: number): GiftTier {
@@ -365,8 +371,7 @@ export function pickNextMissingTopping(
       return candidate;
     }
   }
-  if (!current.includes('sparkle_aura')) {
-    return 'sparkle_aura';
-  }
-  return activePool[current.length % activePool.length];
+  // Family pool used up: any other topping the cup does not have yet (black pearls stay a milk-tea pick)
+  const anyMissing = TOPPING_LIST.find((spec) => spec.id !== 'boba_pearls' && !current.includes(spec.id));
+  return anyMissing ? anyMissing.id : activePool[current.length % activePool.length];
 }

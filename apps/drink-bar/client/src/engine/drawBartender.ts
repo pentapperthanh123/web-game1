@@ -1,6 +1,24 @@
-import { DRINK_BAR_PALETTE, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
-import { getBrewStep, isHotDrinkOrder, RECIPE_BREW_PHASES, RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
+import { DREAM_BUBBLE_TIMING, DRINK_BAR_PALETTE, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
+import {
+  CREAM_INGREDIENTS,
+  getRecipeCreamSpec,
+  type CreamApplyStyle,
+  type CreamIngredientSpec,
+} from '@shared/ingredients';
+import { isMishapHolding } from '@shared/mishaps';
+import { TOPPING_SWATCH } from '@shared/toppings';
+import {
+  getBrewStep,
+  isHotDrinkOrder,
+  RECIPE_BREW_PHASES,
+  RECIPE_MAP,
+  recipeUsesSugarButton,
+  type BrewPhaseAction,
+} from '@shared/recipes';
 import type {
+  IdleBaristaPhase,
+  MishapKind,
+  ToppingId,
   ActiveDrink,
   BartenderMood,
   BartenderSpeech,
@@ -16,14 +34,18 @@ import {
   BROWN_SUGAR_BOBA_START_PROGRESS,
   BROWN_SUGAR_COAT_END_PROGRESS,
   BROWN_SUGAR_COAT_START_PROGRESS,
-  CAFE_CREAM_START_PROGRESS,
-  CAFE_POUR_END_PROGRESS,
   clamp01,
   computeLiquidFillSnapshot,
   CUP1_CX,
   CUP_BOTTOM_HALF_W,
   CUP_BOTTOM_Y,
   CUP_HEIGHT,
+  CREAM_APPLY_START_PROGRESS,
+  CREAM_FRIDGE_ARRIVE_PROGRESS,
+  CREAM_FRIDGE_LEAVE_PROGRESS,
+  CREAM_FRIDGE_TAKE_PROGRESS,
+  CREAM_POUR_END_PROGRESS,
+  CREAM_SCOOP_COUNT,
   CUP_PICKUP_END_PROGRESS,
   CUP_TOP_HALF_W,
   CUP_TOP_Y,
@@ -47,17 +69,26 @@ import {
   SHAKER_LIFT_END_PROGRESS,
   SODA_SWAP_END_RATIO,
   SODA_SYRUP_SPLIT_RATIO,
+  resolveCreamApplyEndProgress,
+  resolveMainPourEndProgress,
   STRAW_INSERT_END_PROGRESS,
   STRAW_INSERT_START_PROGRESS,
   SUGAR_PRESS_START_PROGRESS,
   SYRUP_PUMP_END_PROGRESS,
   TEA_URN_DISPENSE_END_PROGRESS,
-  THAI_TEA_CREAM_START_PROGRESS,
-  THAI_TEA_POUR_END_PROGRESS,
   transformRotatedAnchor,
   type PourVesselKind,
 } from './brewEffects';
-import { BAR_STATION_COORDS, roundedRectPath } from './drawBarScene';
+import {
+  computeExpressionMotion,
+  drawExpressionFace,
+  drawExpressionHeadIcons,
+  NEUTRAL_BARISTA_FX,
+  resolveNaturalBlink,
+  type BaristaFxFrame,
+} from './baristaExpression';
+import { BAR_STATION_COORDS, drawCreamContainer, resolveFridgeCreamSlot, roundedRectPath } from './drawBarScene';
+import { resolveDreamPictureIndex, type IdleFrame } from './idleDirector';
 import { computeShowcaseSlideFactor, SHOWCASE_HANDOFF_MS } from './drawDrinkCup';
 
 export const BARISTA_CENTER_X = 360;
@@ -159,14 +190,8 @@ export function isCacaoShelfSubstep(drink: ActiveDrink | null): boolean {
 
 export function isSugarButtonSubstep(drink: ActiveDrink | null): boolean {
   if (!drink || drink.phase !== 'BREWING') return false;
-  const recipe = RECIPE_MAP[drink.recipeId];
-  const pipeline = recipe.recipeType;
   return (
-    pipeline !== 'matcha' &&
-    pipeline !== 'cacao' &&
-    recipe.id !== 'coconut_coffee' &&
-    recipe.id !== 'strawberry_milk_tea' &&
-    !recipe.hasTigerStripe &&
+    recipeUsesSugarButton(RECIPE_MAP[drink.recipeId]) &&
     drink.progress >= SUGAR_PRESS_START_PROGRESS &&
     drink.progress < DISPENSE_END_PROGRESS
   );
@@ -212,6 +237,14 @@ export function isFridgeGrabSubstep(drink: ActiveDrink | null): boolean {
   ) {
     return true;
   }
+  // Fridge cream fetch: door opens just before the barista arrives and closes as they leave
+  if (
+    getRecipeCreamSpec(recipe.id) &&
+    drink.progress >= CREAM_FRIDGE_ARRIVE_PROGRESS - 0.5 &&
+    drink.progress < CREAM_FRIDGE_LEAVE_PROGRESS
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -233,7 +266,7 @@ export function isShakerDetachedSubstep(drink: ActiveDrink | null): boolean {
     return drink.progress >= 56 && drink.progress < 70;
   }
   if (recipe.recipeType === 'milktea_boba') {
-    return drink.progress >= 56 && drink.progress < THAI_TEA_POUR_END_PROGRESS;
+    return drink.progress >= 56 && drink.progress < resolveMainPourEndProgress(drink.recipeId);
   }
   return drink.progress >= 56 && drink.progress < 78;
 }
@@ -318,83 +351,8 @@ export function isHoldingSodaBottleSubstep(drink: ActiveDrink | null): boolean {
   return resolveSodaPourRatio(drink) > SODA_SYRUP_SPLIT_RATIO && drink.progress < 78;
 }
 
-export const IDLE_PHASE_TIMINGS = {
-  WIPE_END_SEC: 4.5,
-  WAVE_CALL_END_SEC: 9.5,
-  TIDY_STATION_END_SEC: 14.0,
-  SIP_DRINK_END_SEC: 20.0,
-  PET_NEKO_END_SEC: 25.0,
-  IDLE_GROOVE_END_SEC: 30.5,
-  CHECK_PHONE_END_SEC: 36.5,
-  CHIN_REST_END_SEC: 41.5,
-  STRETCH_YAWN_END_SEC: 44.0,
-  DOZE_END_SEC: 53.0,
-  CYCLE_TOTAL_SEC: 55.5,
-  WIPE_SPARKLE_INTERVAL_SEC: 1.35,
-  DREAM_DELAY_SEC: 2.0,
-  DREAM_CYCLE_SEC: 5.0,
-  DREAM_VISIBLE_SEC: 3.6,
-} as const;
-
-export type IdleBaristaPhase =
-  | 'WIPE'
-  | 'WAVE_CALL'
-  | 'TIDY_STATION'
-  | 'SIP_DRINK'
-  | 'PET_NEKO'
-  | 'IDLE_GROOVE'
-  | 'CHECK_PHONE'
-  | 'CHIN_REST'
-  | 'STRETCH_YAWN'
-  | 'DOZE'
-  | 'WAKE_LOOK';
-
-interface IdlePhaseSpan {
-  phase: IdleBaristaPhase;
-  startSec: number;
-  endSec: number;
-}
-
-const IDLE_PHASE_SCHEDULE: readonly IdlePhaseSpan[] = [
-  { phase: 'WIPE', startSec: 0, endSec: IDLE_PHASE_TIMINGS.WIPE_END_SEC },
-  { phase: 'WAVE_CALL', startSec: IDLE_PHASE_TIMINGS.WIPE_END_SEC, endSec: IDLE_PHASE_TIMINGS.WAVE_CALL_END_SEC },
-  { phase: 'TIDY_STATION', startSec: IDLE_PHASE_TIMINGS.WAVE_CALL_END_SEC, endSec: IDLE_PHASE_TIMINGS.TIDY_STATION_END_SEC },
-  { phase: 'SIP_DRINK', startSec: IDLE_PHASE_TIMINGS.TIDY_STATION_END_SEC, endSec: IDLE_PHASE_TIMINGS.SIP_DRINK_END_SEC },
-  { phase: 'PET_NEKO', startSec: IDLE_PHASE_TIMINGS.SIP_DRINK_END_SEC, endSec: IDLE_PHASE_TIMINGS.PET_NEKO_END_SEC },
-  { phase: 'IDLE_GROOVE', startSec: IDLE_PHASE_TIMINGS.PET_NEKO_END_SEC, endSec: IDLE_PHASE_TIMINGS.IDLE_GROOVE_END_SEC },
-  { phase: 'CHECK_PHONE', startSec: IDLE_PHASE_TIMINGS.IDLE_GROOVE_END_SEC, endSec: IDLE_PHASE_TIMINGS.CHECK_PHONE_END_SEC },
-  { phase: 'CHIN_REST', startSec: IDLE_PHASE_TIMINGS.CHECK_PHONE_END_SEC, endSec: IDLE_PHASE_TIMINGS.CHIN_REST_END_SEC },
-  { phase: 'STRETCH_YAWN', startSec: IDLE_PHASE_TIMINGS.CHIN_REST_END_SEC, endSec: IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC },
-  { phase: 'DOZE', startSec: IDLE_PHASE_TIMINGS.STRETCH_YAWN_END_SEC, endSec: IDLE_PHASE_TIMINGS.DOZE_END_SEC },
-  { phase: 'WAKE_LOOK', startSec: IDLE_PHASE_TIMINGS.DOZE_END_SEC, endSec: IDLE_PHASE_TIMINGS.CYCLE_TOTAL_SEC },
-];
-
-export function resolveIdleBaristaPhase(idleElapsedSec: number): {
-  phase: IdleBaristaPhase;
-  phaseElapsed: number;
-  phaseDuration: number;
-} {
-  const safeElapsed = Math.max(0, idleElapsedSec);
-  const cycleSec = safeElapsed % IDLE_PHASE_TIMINGS.CYCLE_TOTAL_SEC;
-  for (const span of IDLE_PHASE_SCHEDULE) {
-    if (cycleSec < span.endSec) {
-      return {
-        phase: span.phase,
-        phaseElapsed: cycleSec - span.startSec,
-        phaseDuration: span.endSec - span.startSec,
-      };
-    }
-  }
-  const lastSpan = IDLE_PHASE_SCHEDULE[IDLE_PHASE_SCHEDULE.length - 1];
-  return {
-    phase: lastSpan.phase,
-    phaseElapsed: cycleSec - lastSpan.startSec,
-    phaseDuration: lastSpan.endSec - lastSpan.startSec,
-  };
-}
-
 function computeDozeBlend(
-  idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null
+  idle: Readonly<IdleFrame> | null
 ): number {
   if (!idle || idle.phase !== 'DOZE') return 0;
   const enterSec = 1.0;
@@ -411,7 +369,7 @@ const reusableIdlePose = {
 };
 
 function computeIdlePoseSnapshot(
-  idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null,
+  idle: Readonly<IdleFrame> | null,
   elapsedSec: number
 ): typeof reusableIdlePose {
   reusableIdlePose.bobOffset = 0;
@@ -463,9 +421,10 @@ function computeIdlePoseSnapshot(
     return reusableIdlePose;
   }
 
-  if (idle.phase === 'TIDY_STATION') {
-    reusableIdlePose.bobOffset = Math.abs(Math.sin(idle.phaseElapsed * 3.2)) * 2.8;
-    reusableIdlePose.headTilt = Math.sin(idle.phaseElapsed * 2.8) * 0.06;
+  if (idle.phase === 'STAND_READY') {
+    // Gentle breathing sway while waiting to serve
+    reusableIdlePose.bobOffset = Math.sin(idle.phaseElapsed * CHIBI_REST_ARMS.BREATH_SPEED) * 1.2;
+    reusableIdlePose.headTilt = Math.sin(idle.phaseElapsed * 1.4) * 0.035;
     return reusableIdlePose;
   }
 
@@ -523,22 +482,22 @@ export function resolveTargetBaristaX(
   drink: ActiveDrink | null,
   isDancing: boolean,
   isWaving = false,
-  idleElapsedSec = 0
+  idleFrame: Readonly<IdleFrame> | null = null
 ): number {
   if (isDancing) {
     return BARISTA_CENTER_X;
   }
   if (!drink || drink.phase !== 'BREWING') {
     if (!isWaving && !drink) {
-      const idle = resolveIdleBaristaPhase(idleElapsedSec);
-      if (idle.phase === 'TIDY_STATION') {
-        return 462;
-      }
-      if (idle.phase === 'PET_NEKO') {
+      if (idleFrame?.phase === 'PET_NEKO') {
         return 516;
       }
     }
     return BARISTA_CENTER_X;
+  }
+
+  if (isMishapHolding(drink) && drink.mishap) {
+    return MISHAP_STAND_X[drink.mishap.kind];
   }
 
   // Sub-step 0..7%: Walk right to Cup Stack (x=502), pick cup, then carry back to center coaster (x=360)
@@ -624,6 +583,15 @@ export function resolveTargetBaristaX(
     if (isBrownSugarCoatSubstep(drink)) return BARISTA_CENTER_X;
     if (drink.iceLevel === 'NONE') return BARISTA_CENTER_X;
     return 304;
+  }
+
+  if (
+    action === 'pour_mix' &&
+    getRecipeCreamSpec(drink.recipeId) &&
+    drink.progress >= CREAM_POUR_END_PROGRESS &&
+    drink.progress < CREAM_FRIDGE_LEAVE_PROGRESS
+  ) {
+    return CREAM_FRIDGE_STAND_X;
   }
 
   if (action === 'pour_mix' && isShakerLiftSubstep(drink)) {
@@ -824,6 +792,32 @@ const MAX_DANCE_ARM_REACH = 60;
 const MAX_HEART_ARCH_ARM_REACH = 98;
 const MIN_DANCE_ARM_REACH = 18;
 const MAX_ELBOW_BEND_PX = 32;
+
+/**
+ * Chibi resting arms: hands rest at the bottom edge of the apron (about 64 px from the shoulder,
+ * ~40% shorter than the old counter-reaching idle pose), elbows bowed slightly outward.
+ */
+const CHIBI_REST_ARMS = {
+  /** Hand height below the shoulder joint. */
+  HAND_DROP_PX: 64,
+  /** Hand distance from the body center line (hands sit in front of the apron). */
+  HAND_INSET_X: 19,
+  BREATH_AMPLITUDE_PX: 1.6,
+  BREATH_SPEED: 2.2,
+} as const;
+
+/**
+ * Reach & retract smoothing: when an arm's target jumps (new brew sub-step, task finished), the hand glides
+ * there instead of teleporting. Continuous motions (pumping, scooping, shaking) pass through untouched.
+ */
+const ARM_REACH_SMOOTHING = {
+  /** Target moves larger than this within one frame count as a jump. */
+  JUMP_PX: 18,
+  /** Exponential glide rate (1/s); ~0.18 s to cover 95% of a jump. */
+  GLIDE_RATE: 16,
+  /** A side that was not drawn for this long restarts without smoothing. */
+  STALE_SEC: 0.3,
+} as const;
 const MAX_CHIBI_ARM_REACH = 200;
 const DANCE_COUNTER_CLEAR_Y = STAGE_METRICS.COUNTER_TOP_Y - 12;
 
@@ -1615,9 +1609,10 @@ export function drawBartenderBody(
   elapsedSec: number,
   baristaPosX = BARISTA_CENTER_X,
   walkVelocity = 0,
-  idleElapsedSec = 0,
+  idleFrame: Readonly<IdleFrame> | null = null,
   wakeUpProgress = 0,
-  rushAction: RushBanterKind = 'RECRUIT'
+  rushAction: RushBanterKind = 'RECRUIT',
+  fx: Readonly<BaristaFxFrame> = NEUTRAL_BARISTA_FX
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
@@ -1625,6 +1620,7 @@ export function drawBartenderBody(
 
   const effectiveIsDancing = isDancing && wakeUpProgress <= 0;
   const dance = computeDanceMotion(effectiveIsDancing, danceStyle, danceStartedAt, elapsedSec);
+  const fxMotion = computeExpressionMotion(fx, elapsedSec);
   const isWorking = !isDancing && Boolean(activeDrink && activeDrink.phase === 'BREWING');
   const isCelebrating =
     isWaving ||
@@ -1632,7 +1628,7 @@ export function drawBartenderBody(
   const rhythmFreq = isFastBoost ? 9.5 : 5.2;
 
   const isTrueIdle = !isDancing && !isWorking && !isCelebrating;
-  const idle = isTrueIdle ? resolveIdleBaristaPhase(idleElapsedSec) : null;
+  const idle = isTrueIdle ? idleFrame : null;
   const idlePose = computeIdlePoseSnapshot(idle, elapsedSec);
   const idleBobOffset = idle ? idlePose.bobOffset : 0;
   const idleHeadTilt = idlePose.headTilt;
@@ -1650,11 +1646,13 @@ export function drawBartenderBody(
   const wakeUpHop = wakeUpProgress > 0 ? -Math.sin(wakeUpProgress * Math.PI) * 14 : 0;
   const bob =
     computeCharacterBob(dance, isWorking, elapsedSec, rhythmFreq) +
-    (dance.isDancing ? 0 : walkHop + idleBobOffset + wakeUpHop + tiredSlouchBob);
+    (dance.isDancing ? 0 : walkHop + idleBobOffset + wakeUpHop + tiredSlouchBob + fxMotion.bob);
   const walkTilt = Math.sign(walkVelocity) * 0.045 * walkSpeedNorm;
-  const headTilt = dance.isDancing ? dance.headTiltRad : idleHeadTilt + walkTilt + tiredHeadTilt;
+  const headTilt = dance.isDancing
+    ? dance.headTiltRad
+    : idleHeadTilt + walkTilt + tiredHeadTilt + fxMotion.tilt;
 
-  const cx = dance.isDancing ? BARISTA_CENTER_X + dance.swayX : baristaPosX;
+  const cx = dance.isDancing ? BARISTA_CENTER_X + dance.swayX : baristaPosX + fxMotion.dx;
 
   if (dance.isDancing) {
     if (dance.style === 'super_spin') {
@@ -1682,7 +1680,8 @@ export function drawBartenderBody(
     walkStride,
     wakeUpProgress,
     dance,
-    rushAction
+    rushAction,
+    fx
   );
 
   ctx.restore();
@@ -2166,11 +2165,12 @@ function drawCentralBaristaTorsoAndHead(
   bob: number,
   headTiltRad: number,
   elapsedSec: number,
-  idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null = null,
+  idle: Readonly<IdleFrame> | null = null,
   walkStride = 0,
   wakeUpProgress = 0,
   dance: DanceMotion | null = null,
-  rushAction: RushBanterKind = 'RECRUIT'
+  rushAction: RushBanterKind = 'RECRUIT',
+  fx: Readonly<BaristaFxFrame> = NEUTRAL_BARISTA_FX
 ): void {
   const dozeBlend = computeDozeBlend(idle);
   const headY = BARISTA_HEAD_Y + bob + dozeBlend * 22;
@@ -2414,23 +2414,26 @@ function drawCentralBaristaTorsoAndHead(
     idle,
     wakeUpProgress,
     isIdolMode,
-    rushAction
+    rushAction,
+    fx
   );
+  drawExpressionHeadIcons(ctx, fx, elapsedSec);
   ctx.restore();
 
   if (idle?.phase === 'DOZE' && wakeUpProgress <= 0) {
     drawSleepyZzzGlyphs(ctx, cx + 40, headY - 32, idle.phaseElapsed);
-    if (idle.phaseElapsed >= IDLE_PHASE_TIMINGS.DREAM_DELAY_SEC) {
+    if (idle.phaseElapsed >= DREAM_BUBBLE_TIMING.DOZE_DELAY_SEC) {
       drawDreamBubble(
         ctx,
         cx,
         headY,
-        idle.phaseElapsed - IDLE_PHASE_TIMINGS.DREAM_DELAY_SEC,
-        elapsedSec
+        idle.phaseElapsed - DREAM_BUBBLE_TIMING.DOZE_DELAY_SEC,
+        elapsedSec,
+        idle.dreamSeed
       );
     }
   } else if (idle?.phase === 'CHIN_REST' && wakeUpProgress <= 0) {
-    drawDreamBubble(ctx, cx, headY, idle.phaseElapsed, elapsedSec);
+    drawDreamBubble(ctx, cx, headY, idle.phaseElapsed, elapsedSec, idle.dreamSeed);
   }
 
   if (wakeUpProgress > 0) {
@@ -2484,11 +2487,16 @@ function drawDreamBubble(
   headX: number,
   headY: number,
   dreamElapsed: number,
-  elapsedSec: number
+  elapsedSec: number,
+  dreamSeed: number
 ): void {
-  const cycleSec = IDLE_PHASE_TIMINGS.DREAM_CYCLE_SEC;
-  const visibleSec = IDLE_PHASE_TIMINGS.DREAM_VISIBLE_SEC;
-  const cycleIndex = Math.floor(dreamElapsed / cycleSec) % 3;
+  const cycleSec = DREAM_BUBBLE_TIMING.CYCLE_SEC;
+  const visibleSec = DREAM_BUBBLE_TIMING.VISIBLE_SEC;
+  const cycleIndex = resolveDreamPictureIndex(
+    dreamSeed,
+    Math.floor(dreamElapsed / cycleSec),
+    DREAM_BUBBLE_TIMING.PICTURE_COUNT
+  );
   const localSec = dreamElapsed % cycleSec;
 
   if (localSec >= visibleSec) return;
@@ -2939,12 +2947,18 @@ function drawCharacterFace(
   mood: BartenderMood,
   isCelebrating: boolean,
   elapsedSec: number,
-  idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null = null,
+  idle: Readonly<IdleFrame> | null = null,
   wakeUpProgress = 0,
   isIdolMode = false,
-  rushAction: RushBanterKind = 'RECRUIT'
+  rushAction: RushBanterKind = 'RECRUIT',
+  fx: Readonly<BaristaFxFrame> = NEUTRAL_BARISTA_FX
 ): void {
-  const isBlinking = elapsedSec % 3.8 > 3.62;
+  // Idol dance keeps its own winking face; every other non-normal expression has a dedicated face
+  if (fx.expression !== 'normal' && !(isIdolMode && fx.expression === 'happy')) {
+    drawExpressionFace(ctx, fx.expression, elapsedSec);
+    return;
+  }
+  const isBlinking = resolveNaturalBlink(elapsedSec);
   const isExcited = mood === 'TIKTOK_DANCE' || isCelebrating;
   const isTired = mood === 'TIRED' && !isExcited;
   const isYawning = Boolean(!isExcited && idle?.phase === 'STRETCH_YAWN' && idle.phaseElapsed >= 1.15);
@@ -3145,14 +3159,16 @@ export function drawBartenderForegroundArmsAndSpeech(
   elapsedSec: number,
   baristaPosX = BARISTA_CENTER_X,
   walkVelocity = 0,
-  idleElapsedSec = 0,
+  idleFrame: Readonly<IdleFrame> | null = null,
   wakeUpProgress = 0,
   mood: BartenderMood = 'IDLE',
-  rushAction: RushBanterKind = 'RECRUIT'
+  rushAction: RushBanterKind = 'RECRUIT',
+  fx: Readonly<BaristaFxFrame> = NEUTRAL_BARISTA_FX
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  beginArmGlideFrame(elapsedSec);
 
   const effectiveIsDancing = isDancing && wakeUpProgress <= 0;
   const dance = computeDanceMotion(effectiveIsDancing, danceStyle, danceStartedAt, elapsedSec);
@@ -3178,7 +3194,7 @@ export function drawBartenderForegroundArmsAndSpeech(
   const isWorking = Boolean(activeDrink && activeDrink.phase === 'BREWING');
   const isCelebrating = isWaving || Boolean(activeDrink && activeDrink.phase === 'SHOWCASE');
   const isTrueIdle = !isWorking && !isCelebrating;
-  const idle = isTrueIdle ? resolveIdleBaristaPhase(idleElapsedSec) : null;
+  const idle = isTrueIdle ? idleFrame : null;
   const idlePose = computeIdlePoseSnapshot(idle, elapsedSec);
   const idleBobOffset = idle ? idlePose.bobOffset : 0;
 
@@ -3191,36 +3207,344 @@ export function drawBartenderForegroundArmsAndSpeech(
     rushAction,
     elapsedSec
   );
+  const fxMotion = computeExpressionMotion(fx, elapsedSec);
   const bob =
     computeCharacterBob(dance, isWorking, elapsedSec, freq) +
     walkHop +
     idleBobOffset +
     wakeUpHop +
-    tiredSlouchBob;
+    tiredSlouchBob +
+    fxMotion.bob;
   const dozeHeadExtraY = idlePose.dozeBlend * 22;
+  const armsCx = baristaPosX + fxMotion.dx;
 
-  drawCentralBaristaArms(
-    ctx,
-    baristaPosX,
-    BARISTA_HEAD_Y + idleBobOffset + dozeHeadExtraY + tiredSlouchBob,
-    BARISTA_TORSO_Y,
-    activeDrink,
-    bob,
-    isFastBoost,
-    isWaving,
-    freq,
-    elapsedSec,
-    idle,
-    wakeUpProgress,
-    mood,
-    rushAction
-  );
+  if (fx.slump > 0 && !isWorking) {
+    drawExhaustedLimpArms(ctx, armsCx, BARISTA_TORSO_Y, bob, fx.slump, elapsedSec);
+  } else if (fx.mishapKind && activeDrink && isWorking) {
+    drawMishapArms(ctx, activeDrink, fx.mishapKind, fx.mishapT, armsCx, BARISTA_TORSO_Y, bob, elapsedSec);
+  } else {
+    drawCentralBaristaArms(
+      ctx,
+      armsCx,
+      BARISTA_HEAD_Y + idleBobOffset + dozeHeadExtraY + tiredSlouchBob,
+      BARISTA_TORSO_Y,
+      activeDrink,
+      bob,
+      isFastBoost,
+      isWaving,
+      // Order storm level 1: hands move faster (visual only)
+      freq * fx.handSpeedMul,
+      elapsedSec,
+      idle,
+      wakeUpProgress,
+      mood,
+      rushAction
+    );
+  }
 
   if (speech && speech.text.trim()) {
     drawCelebrationSpeechBanner(ctx, speech.text, 'SMALL');
   }
 
   ctx.restore();
+}
+
+/** Where the barista stands while fixing each mishap (next to the station involved). */
+const MISHAP_STAND_X: Readonly<Record<MishapKind, number>> = {
+  forgot_topping: 268,
+  bonus_topping: 268,
+  wrong_ice: 304,
+  dropped_ice: 304,
+  too_much_sugar: 194,
+  shaker_overflow: 148,
+};
+
+const MISHAP_ICE_FILL = '#E8F7FA';
+
+function easeInOut01(t: number): number {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+}
+
+/** Small ice cube (dropped on the counter / fished out of the cup). */
+function drawLooseIceCube(ctx: CanvasRenderingContext2D, x: number, y: number, rot: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  roundedRectPath(ctx, -4.5, -4.5, 9, 9, 2.2);
+  ctx.fillStyle = MISHAP_ICE_FILL;
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.fillRect(-2.8, -2.8, 2.2, 2.2);
+  ctx.restore();
+}
+
+/** Spoon scooping a topping dollop; `flip` 0..1 tips it over the cup. */
+function drawToppingSpoon(
+  ctx: CanvasRenderingContext2D,
+  hx: number,
+  hy: number,
+  flip: number,
+  dollopColor: string | null
+): void {
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.rotate(-0.35 - flip * 1.5);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-12, 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(-16.5, 2.6, 5, 3, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#E3E8EE';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  if (dollopColor) {
+    ctx.beginPath();
+    ctx.arc(-16.5, 0.6, 3.8, Math.PI, 0);
+    ctx.fillStyle = dollopColor;
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Two-beat scoop from a source point onto the cup: dip → carry → tip → return. Returns the right-hand point. */
+function resolveScoopPath(
+  cycleT: number,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  out: { x: number; y: number; tip: number; loaded: boolean }
+): void {
+  if (cycleT < 0.3) {
+    out.x = fromX;
+    out.y = fromY + Math.sin((cycleT / 0.3) * Math.PI) * 5;
+    out.tip = 0;
+    out.loaded = cycleT > 0.15;
+  } else if (cycleT < 0.6) {
+    const u = easeInOut01((cycleT - 0.3) / 0.3);
+    out.x = fromX + (toX - fromX) * u;
+    out.y = fromY + (toY - fromY) * u - Math.sin(u * Math.PI) * 12;
+    out.tip = 0;
+    out.loaded = true;
+  } else if (cycleT < 0.85) {
+    out.x = toX;
+    out.y = toY;
+    out.tip = Math.sin(((cycleT - 0.6) / 0.25) * Math.PI);
+    out.loaded = cycleT < 0.72;
+  } else {
+    const u = easeInOut01((cycleT - 0.85) / 0.15);
+    out.x = toX + (fromX - toX) * u;
+    out.y = toY + (fromY - toY) * u;
+    out.tip = 0;
+    out.loaded = false;
+  }
+}
+
+const reusableScoop = { x: 0, y: 0, tip: 0, loaded: false };
+
+/**
+ * Fix-up choreography while a mishap holds the brew (1.2–1.8 s). Every variant ends with the cup still on
+ * the coaster and the hands free, so the normal brew steps pick up seamlessly afterwards.
+ */
+function drawMishapArms(
+  ctx: CanvasRenderingContext2D,
+  drink: ActiveDrink,
+  kind: MishapKind,
+  t: number,
+  cx: number,
+  torsoY: number,
+  bob: number,
+  elapsedSec: number
+): void {
+  const leftShoulderX = cx - 36;
+  const leftShoulderY = torsoY + 24 + bob;
+  const rightShoulderX = cx + 36;
+  const rightShoulderY = torsoY + 24 + bob;
+  const cupSteadyX = CUP1_CX - CUP_TOP_HALF_W - 2;
+  const cupSteadyY = CUP_TOP_Y + 12;
+  const counterY = STAGE_METRICS.COUNTER_TOP_Y;
+
+  const cupSteadyRightX = CUP1_CX + CUP_TOP_HALF_W + 2;
+
+  if (kind === 'forgot_topping' || kind === 'bonus_topping') {
+    const steady = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cupSteadyRightX, cupSteadyY, 1);
+    drawHandCircle(ctx, steady.x, steady.y);
+    const toppingId = kind === 'bonus_topping' ? drink.toppings[drink.toppings.length - 1] : drink.toppings[0];
+    const dollop = TOPPING_SWATCH[toppingId ?? 'boba_pearls'].fill;
+    const fromX = BAR_STATION_COORDS.BOBA_JAR_X + 8;
+    const fromY = counterY - 22;
+    const toX = CUP1_CX + 4;
+    const toY = CUP_TOP_Y - 20;
+
+    if (kind === 'forgot_topping' && t < 0.3) {
+      // Froze mid-handover: hand hovering by the cup, then the "!" realization
+      const frozen = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - 34, CUP_TOP_Y - 8, -1);
+      drawHandCircle(ctx, frozen.x, frozen.y);
+      return;
+    }
+    if (kind === 'bonus_topping' && t >= 0.65) {
+      // Sheepish head scratch after the accidental extra scoop
+      const scratch = Math.sin(elapsedSec * 16) * 3;
+      const scratchHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 30 + scratch, BARISTA_HEAD_Y - 14 + bob, -1);
+      drawHandCircle(ctx, scratchHand.x, scratchHand.y);
+      return;
+    }
+    // forgot: two make-up scoops in 0.3..1; bonus: one scoop in 0..0.65
+    const scoopT = kind === 'forgot_topping' ? ((t - 0.3) / 0.7) * 2 : t / 0.65;
+    resolveScoopPath(scoopT - Math.floor(Math.min(scoopT, 1.9999)), fromX, fromY, toX, toY, reusableScoop);
+    const spoonHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, reusableScoop.x + 14, reusableScoop.y - 4, -1);
+    drawToppingSpoon(ctx, spoonHand.x, spoonHand.y, reusableScoop.tip, reusableScoop.loaded ? dollop : null);
+    drawHandCircle(ctx, spoonHand.x, spoonHand.y);
+    return;
+  }
+
+  if (kind === 'wrong_ice') {
+    const steady = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cupSteadyRightX, cupSteadyY, 1);
+    drawHandCircle(ctx, steady.x, steady.y);
+    if (t < 0.25) {
+      // Autopilot: scoop of ice into the no-ice cup
+      resolveScoopPath(t / 0.25, BAR_STATION_COORDS.ICE_BIN_X + 8, counterY - 22, CUP1_CX + 6, CUP_TOP_Y - 18, reusableScoop);
+      const iceHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, reusableScoop.x, reusableScoop.y, -1);
+      drawIceScoopAndCubes(ctx, iceHand.x, iceHand.y, -1, reusableScoop.loaded, reusableScoop.tip > 0.3, elapsedSec);
+      return;
+    }
+    if (t < 0.5) {
+      // Freeze over the cup: "oh no, no ice!"
+      const freezeHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - 6, CUP_TOP_Y - 18, -1);
+      drawIceScoopAndCubes(ctx, freezeHand.x, freezeHand.y, -1, false, false, elapsedSec);
+      return;
+    }
+    // Fish the cubes back out with a spoon (two passes) and drop them back into the ice bin
+    const fishT = ((t - 0.5) / 0.5) * 2;
+    const cycle = fishT - Math.floor(Math.min(fishT, 1.9999));
+    resolveScoopPath(1 - cycle, BAR_STATION_COORDS.ICE_BIN_X + 8, counterY - 22, CUP1_CX + 2, CUP_TOP_Y - 4, reusableScoop);
+    const fishHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, reusableScoop.x + 14, reusableScoop.y - 4, -1);
+    drawToppingSpoon(ctx, fishHand.x, fishHand.y, 0, null);
+    if (cycle > 0.15 && cycle < 0.7) {
+      drawLooseIceCube(ctx, fishHand.x - 17, fishHand.y - 3, cycle * 2);
+    }
+    drawHandCircle(ctx, fishHand.x, fishHand.y);
+    return;
+  }
+
+  if (kind === 'too_much_sugar') {
+    // Button stuck: sugar gushes out in a thick burst while both hands fight it
+    const jugX = BAR_STATION_COORDS.SUGAR_BTN_X + 26;
+    const jugBottomY = counterY + 12;
+    drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, '#FFF8EE', 0.35 + t * 0.4);
+    const holdJug = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, jugX + 14, jugBottomY - 16, 1);
+    drawHandCircle(ctx, holdJug.x, holdJug.y);
+    const jam = Math.sin(elapsedSec * 30) * 2.5;
+    const btnHand = drawCartoonArm(
+      ctx,
+      leftShoulderX,
+      leftShoulderY,
+      BAR_STATION_COORDS.SUGAR_BTN_X + jam,
+      BAR_STATION_COORDS.SUGAR_BTN_Y - 8,
+      -1
+    );
+    drawHandCircle(ctx, btnHand.x, btnHand.y);
+    // Sugar granule burst
+    ctx.save();
+    ctx.fillStyle = '#FFFDF9';
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.lineWidth = 0.9;
+    for (let i = 0; i < 14; i += 1) {
+      const phase = (elapsedSec * 2.2 + i * 0.071) % 1;
+      const spread = (i % 7) - 3;
+      const gx = jugX - 4 + spread * 3.2 + phase * spread * 4;
+      const gy = jugBottomY - 46 + phase * 30 - Math.sin(phase * Math.PI) * 10;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'shaker_overflow') {
+    const shakerTopX = BAR_STATION_COORDS.SHAKER_X + 24;
+    const shakerTopY = counterY - 92;
+    const holdShaker = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, 112, counterY - 46, -1);
+    drawHandCircle(ctx, holdShaker.x, holdShaker.y);
+    // Foam blobs: spray up out of the shaker, then sit on the counter until wiped
+    const sprayT = clamp01(t / 0.4);
+    const wipeT = clamp01((t - 0.45) / 0.55);
+    ctx.save();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.fillStyle = '#FFFDF9';
+    for (let i = 0; i < 6; i += 1) {
+      const dir = i % 2 === 0 ? -1 : 1;
+      const reach = 10 + i * 6;
+      const fx = shakerTopX + dir * reach * sprayT;
+      const fy = shakerTopY - Math.sin(sprayT * Math.PI) * (16 + i * 3) + sprayT * (counterY - 6 - shakerTopY);
+      const r = (3.6 - i * 0.3) * (1 - wipeT);
+      if (r <= 0.3) continue;
+      ctx.beginPath();
+      ctx.arc(fx, fy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (t < 0.45) {
+      const startle = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 46, torsoY + 30 + bob, 1);
+      drawHandCircle(ctx, startle.x, startle.y);
+      return;
+    }
+    // Quick wipe with the blue cloth
+    const sweep = Math.sin(wipeT * Math.PI * 4) * 22;
+    const clothHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, shakerTopX + 34 + sweep, counterY + 2, 1);
+    roundedRectPath(ctx, clothHand.x - 12, clothHand.y - 4, 24, 12, 4);
+    ctx.fillStyle = '#BEE3F8';
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+    drawHandCircle(ctx, clothHand.x, clothHand.y);
+    return;
+  }
+
+  // dropped_ice: one cube pops out of the scoop and lands on the counter edge; barista grins it off
+  const steady = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cupSteadyX, cupSteadyY, -1);
+  drawHandCircle(ctx, steady.x, steady.y);
+  const scoopHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, CUP1_CX + 6, CUP_TOP_Y - 18, 1);
+  drawIceScoopAndCubes(ctx, scoopHand.x, scoopHand.y, 1, true, t > 0.55, elapsedSec);
+  const landX = CUP1_CX - 58;
+  const landY = counterY - 4;
+  const flyT = clamp01(t / 0.3);
+  const cubeX = scoopHand.x + (landX - scoopHand.x) * flyT;
+  const cubeY = scoopHand.y + (landY - scoopHand.y) * flyT - Math.sin(flyT * Math.PI) * 26;
+  drawLooseIceCube(ctx, cubeX, cubeY, flyT * 4);
+}
+
+/** Post-storm flop: arms dangle down onto the counter while the barista catches their breath. */
+function drawExhaustedLimpArms(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  torsoY: number,
+  bob: number,
+  slump: number,
+  elapsedSec: number
+): void {
+  const shoulderY = torsoY + 24 + bob;
+  const restY = STAGE_METRICS.COUNTER_TOP_Y - 6;
+  const sway = Math.sin(elapsedSec * 2.4) * 2;
+  const reach = 72 + slump * 30;
+  const handL = drawCartoonArm(ctx, cx - 36, shoulderY, cx - 30 + sway, restY, -1, reach);
+  drawHandCircle(ctx, handL.x, handL.y);
+  const handR = drawCartoonArm(ctx, cx + 36, shoulderY, cx + 30 - sway, restY + 2, 1, reach);
+  drawHandCircle(ctx, handR.x, handR.y);
 }
 
 function drawTiredFanningArms(
@@ -3346,7 +3670,7 @@ function drawCentralBaristaArms(
   isWaving: boolean,
   freq: number,
   elapsedSec: number,
-  idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null = null,
+  idle: Readonly<IdleFrame> | null = null,
   wakeUpProgress = 0,
   mood: BartenderMood = 'IDLE',
   rushAction: RushBanterKind = 'RECRUIT'
@@ -3470,7 +3794,7 @@ function drawIdleBaristaArms(
   rightShoulderX: number,
   rightShoulderY: number,
   elapsedSec: number,
-  idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null,
+  idle: Readonly<IdleFrame> | null,
   wakeUpProgress = 0
 ): void {
   // Derive hipY from animated shoulderY so hands always track vertical bob
@@ -3532,14 +3856,10 @@ function drawIdleBaristaArms(
 
   if (phase === 'STRETCH_YAWN' && idle) {
     const p = clamp01(idle.phaseElapsed / idle.phaseDuration);
-    const wipeEndT = IDLE_PHASE_TIMINGS.WIPE_END_SEC;
-    const wipeEndClothX = cx + 8 + Math.sin(wipeEndT * 4.2) * 42;
-    const wipeEndClothY = counterSurfaceY + Math.cos(wipeEndT * 8.4) * 3 - 2;
-
-    const startLX = cx - 36;
-    const startLY = counterSurfaceY;
-    const startRX = wipeEndClothX;
-    const startRY = wipeEndClothY;
+    const startLX = cx - CHIBI_REST_ARMS.HAND_INSET_X;
+    const startLY = leftShoulderY + CHIBI_REST_ARMS.HAND_DROP_PX;
+    const startRX = cx + CHIBI_REST_ARMS.HAND_INSET_X;
+    const startRY = rightShoulderY + CHIBI_REST_ARMS.HAND_DROP_PX;
 
     const stretchLX = cx - 34;
     const stretchLY = headY - 28;
@@ -3721,7 +4041,7 @@ function drawIdlePhaseArms(
   rightShoulderX: number,
   rightShoulderY: number,
   elapsedSec: number,
-  idle: { phase: IdleBaristaPhase; phaseElapsed: number; phaseDuration: number } | null,
+  idle: Readonly<IdleFrame> | null,
   idlePose: typeof reusableIdlePose
 ): void {
   if (phase === 'WAVE_CALL') {
@@ -3734,13 +4054,8 @@ function drawIdlePhaseArms(
     return;
   }
 
-  if (phase === 'TIDY_STATION') {
-    const t = idle?.phaseElapsed ?? elapsedSec;
-    const reachOffset = Math.sin(t * 4.2) * 10;
-    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 32, counterSurfaceY - 4, -1, 108);
-    drawHandCircle(ctx, handL.x, handL.y);
-    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 36 + reachOffset, counterSurfaceY - 12 - Math.abs(reachOffset) * 0.4, 1, 114);
-    drawHandCircle(ctx, handR.x, handR.y);
+  if (phase === 'STAND_READY') {
+    drawChibiRestArms(ctx, cx, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, elapsedSec);
     return;
   }
 
@@ -3975,39 +4290,25 @@ function drawIdlePhaseArms(
       return;
     }
 
-    // 4b. Milk Tea Boba (74..77%): Cất bình shaker rỗng & cầm ca kem cheese lên
+    // 4b. Fridge cream (67..84%, smoothies 67..81%): fetch container from the fridge, then scoop / pour / pipe
     const pipeline = recipe.recipeType;
-    const creamCapColor = recipe.layers.foamColor ?? recipe.secondaryColor;
+    const creamSpec = getRecipeCreamSpec(drink.recipeId);
     if (
-      pipeline === 'milktea_boba' &&
-      drink.progress >= THAI_TEA_POUR_END_PROGRESS &&
-      drink.progress < THAI_TEA_CREAM_START_PROGRESS
+      creamSpec &&
+      drink.progress >= CREAM_POUR_END_PROGRESS &&
+      drink.progress < resolveCreamApplyEndProgress(drink.recipeId)
     ) {
-      const swapT = clamp01(
-        (drink.progress - THAI_TEA_POUR_END_PROGRESS) /
-          (THAI_TEA_CREAM_START_PROGRESS - THAI_TEA_POUR_END_PROGRESS)
-      );
-      drawSwapToCreamerAction(
+      drawFridgeCreamAction(
         ctx,
-        swapT,
-        creamCapColor,
+        drink,
+        CREAM_INGREDIENTS[creamSpec.ingredient],
+        creamSpec.style,
         leftShoulderX,
         leftShoulderY,
         rightShoulderX,
-        rightShoulderY
+        rightShoulderY,
+        elapsedSec
       );
-      return;
-    }
-
-    // 4c. Milk Tea Boba (77..84%): Rót lớp Kem Cheese mịn lên trên cùng sau khi đã rót xong trà sữa!
-    if (pipeline === 'milktea_boba' && drink.progress >= THAI_TEA_CREAM_START_PROGRESS) {
-      const armEnd9 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - CUP_TOP_HALF_W - 2, CUP_TOP_Y + 12, -1);
-      drawHandCircle(ctx, armEnd9.x, armEnd9.y);
-
-      const creamerX = CUP1_CX + 26 + Math.sin(elapsedSec * 4.5) * 4;
-      const creamerY = CUP_TOP_Y - 38 + Math.cos(elapsedSec * 4.5) * 2.5;
-      const creamHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, creamerX, creamerY, 1);
-      drawBaristaCreamerJugAction(ctx, creamHand.x, creamHand.y, CUP1_CX, 1, elapsedSec, creamCapColor);
       return;
     }
 
@@ -4050,45 +4351,6 @@ function drawIdlePhaseArms(
         rightShoulderX,
         rightShoulderY
       );
-      return;
-    }
-
-    // 4f. Cafe & Cacao with cream cap (75..78%): Cất ca inox & cầm ca kem sữa lên
-    if (
-      (pipeline === 'coffee' || pipeline === 'cacao') &&
-      recipe.hasCreamCap &&
-      drink.progress >= CAFE_POUR_END_PROGRESS &&
-      drink.progress < CAFE_CREAM_START_PROGRESS
-    ) {
-      const swapT = clamp01(
-        (drink.progress - CAFE_POUR_END_PROGRESS) /
-          (CAFE_CREAM_START_PROGRESS - CAFE_POUR_END_PROGRESS)
-      );
-      drawSwapToCreamerAction(
-        ctx,
-        swapT,
-        creamCapColor,
-        leftShoulderX,
-        leftShoulderY,
-        rightShoulderX,
-        rightShoulderY
-      );
-      return;
-    }
-
-    // 4g. Cafe & Cacao with cream cap (78..84%): Rót lớp kem mịn lên trên cùng sau khi rót xong!
-    if (
-      (pipeline === 'coffee' || pipeline === 'cacao') &&
-      recipe.hasCreamCap &&
-      drink.progress >= CAFE_CREAM_START_PROGRESS
-    ) {
-      const armEnd10 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - CUP_TOP_HALF_W - 2, CUP_TOP_Y + 12, -1);
-      drawHandCircle(ctx, armEnd10.x, armEnd10.y);
-
-      const creamerX = CUP1_CX + 26 + Math.sin(elapsedSec * 4.5) * 4;
-      const creamerY = CUP_TOP_Y - 38 + Math.cos(elapsedSec * 4.5) * 2.5;
-      const creamHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, creamerX, creamerY, 1);
-      drawBaristaCreamerJugAction(ctx, creamHand.x, creamHand.y, CUP1_CX, 1, elapsedSec, creamCapColor);
       return;
     }
 
@@ -4159,14 +4421,10 @@ function drawIdlePhaseArms(
 
     // Primary (left) hand tilts vessel smoothly downward (shaker, blender jar, measuring jug drain cleanly as cup fills!)
     let pourStartProg = pourVessel === 'shaker' ? SHAKER_LIFT_END_PROGRESS : 56;
-    let pourEndProg = 78;
+    let pourEndProg = resolveMainPourEndProgress(drink.recipeId);
     if (recipe.id === 'coconut_coffee') {
       pourStartProg = pourVessel === 'shaker' ? SHAKER_LIFT_END_PROGRESS : 73;
       pourEndProg = pourVessel === 'shaker' ? 70 : 84;
-    } else if (pipeline === 'milktea_boba') {
-      pourEndProg = THAI_TEA_POUR_END_PROGRESS;
-    } else if (pipeline === 'coffee' || pipeline === 'cacao') {
-      pourEndProg = recipe.hasCreamCap ? CAFE_POUR_END_PROGRESS : 82;
     }
     const drainFrac = clamp01(
       (drink.progress - pourStartProg) / Math.max(4, pourEndProg - pourStartProg)
@@ -4271,6 +4529,249 @@ function drawIdlePhaseArms(
     rightShoulderX,
     rightShoulderY
   );
+}
+
+/** Barista stands here while reaching into the fridge (same spot as the fruit grab). */
+const CREAM_FRIDGE_STAND_X = 556;
+const CREAM_POUR_TILT_RAD = 1.15;
+/** Containers read better a bit larger in the hand than on the fridge shelf. */
+const CREAM_HELD_SCALE = 1.4;
+/** Offset from the hand center to the held container's base center, so the hand grips its side, not its face. */
+const CREAM_HELD_SIDE_OFFSET_X = 13;
+const CREAM_HELD_BASE_OFFSET_Y = 12;
+const CREAM_STREAM_WIDTH = 3.6;
+
+/**
+ * Fridge cream choreography inside pour_mix: walk to the fridge, open it, take the container (it leaves its
+ * shelf slot), carry it back, then scoop / pour / pipe the cream onto the cup.
+ */
+function drawFridgeCreamAction(
+  ctx: CanvasRenderingContext2D,
+  drink: ActiveDrink,
+  cream: CreamIngredientSpec,
+  style: CreamApplyStyle,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number,
+  elapsedSec: number
+): void {
+  const progress = drink.progress;
+
+  // 1. Walking to the fridge: relaxed swinging arms
+  if (progress < CREAM_FRIDGE_ARRIVE_PROGRESS) {
+    const swing = Math.sin(elapsedSec * 14) * 6;
+    const walkL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, leftShoulderX - 8 + swing, leftShoulderY + 62, -1);
+    drawHandCircle(ctx, walkL.x, walkL.y);
+    const walkR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, rightShoulderX + 8 - swing, rightShoulderY + 62, 1);
+    drawHandCircle(ctx, walkR.x, walkR.y);
+    return;
+  }
+
+  // 2. At the fridge: left hand holds the door handle, right hand reaches the top shelf and pulls the container out
+  if (progress < CREAM_FRIDGE_LEAVE_PROGRESS) {
+    const handleX = BAR_STATION_COORDS.FRIDGE_X + 12;
+    const handleY = BAR_STATION_COORDS.FRIDGE_TOP_Y + 112;
+    const doorHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, handleX, handleY, -1);
+    drawHandCircle(ctx, doorHand.x, doorHand.y);
+
+    const slot = resolveFridgeCreamSlot(cream);
+    const isTaken = progress >= CREAM_FRIDGE_TAKE_PROGRESS;
+    let reachX: number;
+    let reachY: number;
+    if (!isTaken) {
+      const t = clamp01((progress - CREAM_FRIDGE_ARRIVE_PROGRESS) / (CREAM_FRIDGE_TAKE_PROGRESS - CREAM_FRIDGE_ARRIVE_PROGRESS));
+      reachX = slot.x - 34 + 34 * t;
+      reachY = slot.y + 24 - 32 * t;
+    } else {
+      const t = clamp01((progress - CREAM_FRIDGE_TAKE_PROGRESS) / (CREAM_FRIDGE_LEAVE_PROGRESS - CREAM_FRIDGE_TAKE_PROGRESS));
+      reachX = slot.x - 38 * t;
+      reachY = slot.y - 8 + 26 * t;
+    }
+    const grabHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, reachX, reachY, 1);
+    if (isTaken) {
+      drawCreamContainer(
+        ctx,
+        cream,
+        grabHand.x - CREAM_HELD_SIDE_OFFSET_X,
+        grabHand.y + CREAM_HELD_BASE_OFFSET_Y,
+        0,
+        CREAM_HELD_SCALE
+      );
+    }
+    drawHandCircle(ctx, grabHand.x, grabHand.y);
+    return;
+  }
+
+  // 3. Carrying the container back to the cup at chest height
+  if (progress < CREAM_APPLY_START_PROGRESS) {
+    const carryX = rightShoulderX - 4;
+    const carryY = rightShoulderY + 50;
+    const carryHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, carryX, carryY, 1);
+    const containerX = carryHand.x - CREAM_HELD_SIDE_OFFSET_X;
+    const containerBaseY = carryHand.y + CREAM_HELD_BASE_OFFSET_Y;
+    const supportHand = drawCartoonArm(
+      ctx,
+      leftShoulderX,
+      leftShoulderY,
+      containerX - CREAM_HELD_SIDE_OFFSET_X,
+      containerBaseY - 6,
+      -1
+    );
+    drawCreamContainer(ctx, cream, containerX, containerBaseY, 0, CREAM_HELD_SCALE);
+    drawHandCircle(ctx, supportHand.x, supportHand.y);
+    drawHandCircle(ctx, carryHand.x, carryHand.y);
+    return;
+  }
+
+  const applyT = clamp01(
+    (progress - CREAM_APPLY_START_PROGRESS) /
+      (resolveCreamApplyEndProgress(drink.recipeId) - CREAM_APPLY_START_PROGRESS)
+  );
+
+  if (style === 'scoop') {
+    drawCreamScoopAction(ctx, cream, applyT, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY);
+    return;
+  }
+
+  // Pour and swirl: right hand steadies the cup rim
+  const steady = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, CUP1_CX + CUP_TOP_HALF_W + 2, CUP_TOP_Y + 12, 1);
+  drawHandCircle(ctx, steady.x, steady.y);
+
+  if (style === 'pour') {
+    // Left hand tilts the pitcher / bottle so its mouth points at the cup
+    const bob = Math.sin(elapsedSec * 4.5) * 2;
+    const holdX = CUP1_CX - 30 + bob * 0.4;
+    const holdY = CUP_TOP_Y - 30 + Math.cos(elapsedSec * 4.5) * 1.5;
+    const pourHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, holdX, holdY, -1);
+    const tilt = CREAM_POUR_TILT_RAD + Math.sin(elapsedSec * 3) * 0.05;
+    // Mouth point in container space: pitcher spout (8, -17.5), bottle mouth (0, -21)
+    const mouthLX = (cream.shape === 'pitcher' ? 8 : 0) * CREAM_HELD_SCALE;
+    const mouthLY = (cream.shape === 'pitcher' ? -17.5 : -21) * CREAM_HELD_SCALE;
+    const cosT = Math.cos(tilt);
+    const sinT = Math.sin(tilt);
+    const mouthX = pourHand.x + mouthLX * cosT - mouthLY * sinT;
+    const mouthY = pourHand.y + mouthLX * sinT + mouthLY * cosT;
+    const surfaceY = computeLiquidFillSnapshot(drink.recipeId, drink.progress).surfaceY;
+    drawCreamStream(ctx, mouthX, mouthY, CUP1_CX + 4, surfaceY - 2, cream.creamColor);
+    drawCreamContainer(ctx, cream, pourHand.x, pourHand.y, tilt, CREAM_HELD_SCALE);
+    drawHandCircle(ctx, pourHand.x, pourHand.y);
+    return;
+  }
+
+  // Swirl: left hand guides the piping bag in a tightening spiral, rising as the cream builds up
+  const turns = 2.5;
+  const angle = applyT * turns * Math.PI * 2;
+  const radius = 13 * (1 - applyT) + 2;
+  const tipX = CUP1_CX + Math.cos(angle) * radius;
+  const tipY = CUP_TOP_Y - 6 - applyT * 16 + Math.sin(angle) * 2;
+  const bagHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, tipX, tipY - 26, -1);
+  drawCreamStream(ctx, tipX, tipY, tipX, tipY + 5, cream.creamColor);
+  drawCreamContainer(ctx, cream, tipX, tipY, 0, CREAM_HELD_SCALE);
+  drawHandCircle(ctx, bagHand.x, bagHand.y);
+}
+
+/** Left hand holds the tub beside the cup; right hand spoons CREAM_SCOOP_COUNT dollops onto the drink. */
+function drawCreamScoopAction(
+  ctx: CanvasRenderingContext2D,
+  cream: CreamIngredientSpec,
+  applyT: number,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number
+): void {
+  const tubHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - 54, CUP_TOP_Y - 6, -1);
+  const tubX = tubHand.x + CREAM_HELD_SIDE_OFFSET_X;
+  const tubBaseY = tubHand.y + CREAM_HELD_BASE_OFFSET_Y;
+  drawCreamContainer(ctx, cream, tubX, tubBaseY, 0, CREAM_HELD_SCALE);
+  drawHandCircle(ctx, tubHand.x, tubHand.y);
+
+  // Per spoonful: 0..0.35 dip, 0.35..0.55 carry over the cup, 0.55..0.85 flip (dollop lands), 0.85..1 return
+  const cycle = applyT * CREAM_SCOOP_COUNT;
+  const frac = cycle - Math.floor(Math.min(cycle, CREAM_SCOOP_COUNT - 0.0001));
+  const dipX = tubX + 2;
+  const dipY = tubBaseY - 22;
+  const overX = CUP1_CX + 2;
+  const overY = CUP_TOP_Y - 20;
+  let spoonX: number;
+  let spoonY: number;
+  let flip = 0;
+  if (frac < 0.35) {
+    const t = frac / 0.35;
+    spoonX = dipX;
+    spoonY = dipY + Math.sin(t * Math.PI) * 6;
+  } else if (frac < 0.55) {
+    const t = (frac - 0.35) / 0.2;
+    spoonX = dipX + (overX - dipX) * t;
+    spoonY = dipY + (overY - dipY) * t - Math.sin(t * Math.PI) * 10;
+  } else if (frac < 0.85) {
+    spoonX = overX;
+    spoonY = overY;
+    flip = Math.sin(((frac - 0.55) / 0.3) * Math.PI);
+  } else {
+    const t = (frac - 0.85) / 0.15;
+    spoonX = overX + (dipX - overX) * t;
+    spoonY = overY + (dipY - overY) * t;
+  }
+  const isLoaded = frac >= 0.3 && frac < 0.7;
+  const spoonHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, spoonX + 12, spoonY - 4, 1);
+  drawCreamSpoon(ctx, spoonHand.x, spoonHand.y, flip, isLoaded ? cream.creamColor : null);
+  drawHandCircle(ctx, spoonHand.x, spoonHand.y);
+}
+
+function drawCreamSpoon(
+  ctx: CanvasRenderingContext2D,
+  handX: number,
+  handY: number,
+  flip: number,
+  creamColor: string | null
+): void {
+  ctx.save();
+  ctx.translate(handX, handY);
+  ctx.rotate(-0.25 - flip * 1.6);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-11, 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(-15, 2.5, 4.6, 2.8, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#E3E8EE';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  if (creamColor) {
+    ctx.beginPath();
+    ctx.arc(-15, 0.6, 3.6, Math.PI, 0);
+    ctx.fillStyle = creamColor;
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawCreamStream(
+  ctx: CanvasRenderingContext2D,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  creamColor: string
+): void {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(fromX, fromY);
+  ctx.quadraticCurveTo(fromX + (toX - fromX) * 0.2, fromY + (toY - fromY) * 0.6, toX, toY);
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = CREAM_STREAM_WIDTH + 2;
+  ctx.stroke();
+  ctx.strokeStyle = creamColor;
+  ctx.lineWidth = CREAM_STREAM_WIDTH;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawStrawInsertAction(
@@ -4458,43 +4959,6 @@ function drawShakerLiftAction(
   drawHandCircle(ctx, armEnd19.x, armEnd19.y);
 }
 
-function drawSwapToCreamerAction(
-  ctx: CanvasRenderingContext2D,
-  swapT: number,
-  creamColor: string,
-  leftShoulderX: number,
-  leftShoulderY: number,
-  rightShoulderX: number,
-  rightShoulderY: number
-): void {
-  const easeT = swapT * swapT * (3 - 2 * swapT);
-
-  // Left hand sets down empty vessel & moves to steady cup rim
-  const leftX = 290 + (CUP1_CX - CUP_TOP_HALF_W - 2 - 290) * easeT;
-  const leftY = STAGE_METRICS.COUNTER_TOP_Y - 14 + (CUP_TOP_Y + 12 - (STAGE_METRICS.COUNTER_TOP_Y - 14)) * easeT;
-  const armEnd20 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, leftX, leftY, -1);
-  drawHandCircle(ctx, armEnd20.x, armEnd20.y);
-
-  // Right hand lifts mini stainless creamer jug filled with Kem Cheese / Kem Muối up to pour position!
-  const jugX = 434 + (CUP1_CX + 26 - 434) * easeT;
-  const jugY = STAGE_METRICS.COUNTER_TOP_Y - 16 + (CUP_TOP_Y - 38 - (STAGE_METRICS.COUNTER_TOP_Y - 16)) * easeT - Math.sin(easeT * Math.PI) * 16;
-
-  ctx.save();
-  ctx.translate(jugX, jugY);
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  roundedRectPath(ctx, -10, -12, 20, 24, 5);
-  ctx.fillStyle = '#F2F4F8';
-  ctx.fill();
-  ctx.stroke();
-  roundedRectPath(ctx, -6, -8, 12, 6, 2);
-  ctx.fillStyle = creamColor;
-  ctx.fill();
-  ctx.restore();
-
-  const armEnd21 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, jugX, jugY, 1);
-  drawHandCircle(ctx, armEnd21.x, armEnd21.y);
-}
 
 function drawSodaTwoColorSwapAction(
   ctx: CanvasRenderingContext2D,
@@ -5795,75 +6259,6 @@ function drawBrownSugarWallBrushAction(
   drawHandCircle(ctx, hx, hy);
 }
 
-function drawBaristaCreamerJugAction(
-  ctx: CanvasRenderingContext2D,
-  hx: number,
-  hy: number,
-  cupCx: number,
-  side: -1 | 1,
-  elapsedSec: number,
-  creamColor = '#FFF6E8'
-): void {
-  const pourDir = -side;
-  const tilt = pourDir * 0.72;
-  const spout = transformRotatedAnchor(hx, hy, tilt, pourDir * 14, -8);
-  const surfaceY = CUP_TOP_Y + 9;
-  const ribbonEndX = cupCx + Math.sin(elapsedSec * 5.2) * 10;
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(spout.x, spout.y);
-  ctx.quadraticCurveTo(
-    spout.x + (ribbonEndX - spout.x) * 0.55,
-    spout.y + 10,
-    ribbonEndX,
-    surfaceY
-  );
-  ctx.lineWidth = 6.8;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
-
-  ctx.lineWidth = 4.6;
-  ctx.strokeStyle = creamColor;
-  ctx.stroke();
-
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.ellipse(ribbonEndX, surfaceY, 7.5, 3.0, 0, 0, Math.PI * 2);
-  ctx.fillStyle = creamColor;
-  ctx.fill();
-  ctx.restore();
-
-  ctx.save();
-  ctx.translate(hx, hy);
-  ctx.rotate(tilt);
-
-  ctx.beginPath();
-  ctx.arc(-pourDir * 10, -2, 6, -Math.PI * 0.45, Math.PI * 0.45, false);
-  ctx.lineWidth = 2.6;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
-
-  roundedRectPath(ctx, -10, -12, 20, 24, 5);
-  ctx.fillStyle = '#F2F4F8';
-  ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-  ctx.fillRect(-2, -9, 3, 18);
-
-  roundedRectPath(ctx, -6, -8, 12, 6, 2);
-  ctx.fillStyle = creamColor;
-  ctx.fill();
-  ctx.restore();
-
-  drawHandCircle(ctx, hx, hy);
-}
 
 function drawPlaceFruitGarnishAction(
   ctx: CanvasRenderingContext2D,
@@ -6314,6 +6709,95 @@ function drawDanceSparkleStar(
  * Clean anatomically-aligned quadratic Bezier arm with exact De Casteljau sleeve subdivision
  * so the white shirt sleeve lies 100.00% on the arm curve with ZERO stray strokes or floating lines.
  */
+interface ArmGlideState {
+  prevTargetX: number;
+  prevTargetY: number;
+  offsetX: number;
+  offsetY: number;
+  lastSec: number;
+  drawnThisFrame: boolean;
+}
+
+const armGlideBySide: Record<-1 | 1, ArmGlideState> = {
+  [-1]: { prevTargetX: 0, prevTargetY: 0, offsetX: 0, offsetY: 0, lastSec: -1, drawnThisFrame: false },
+  [1]: { prevTargetX: 0, prevTargetY: 0, offsetX: 0, offsetY: 0, lastSec: -1, drawnThisFrame: false },
+};
+let armGlideFrameSec = 0;
+let armGlideDtSec = 0;
+
+/** Call once per frame before drawing arms so reach smoothing knows the frame time. */
+function beginArmGlideFrame(elapsedSec: number): void {
+  armGlideDtSec = Math.max(0, Math.min(0.1, elapsedSec - armGlideFrameSec));
+  armGlideFrameSec = elapsedSec;
+  armGlideBySide[-1].drawnThisFrame = false;
+  armGlideBySide[1].drawnThisFrame = false;
+}
+
+/** Applies jump smoothing to the first arm drawn per side each frame; extra arms on that side stay exact. */
+function glideArmTarget(side: -1 | 1, tx: number, ty: number, out: { x: number; y: number }): void {
+  const glide = armGlideBySide[side];
+  if (glide.drawnThisFrame) {
+    out.x = tx;
+    out.y = ty;
+    return;
+  }
+  glide.drawnThisFrame = true;
+  // Stale when unused for a while, or when the clock restarted (a new canvas loop)
+  const isStale =
+    glide.lastSec < 0 ||
+    armGlideFrameSec < glide.lastSec ||
+    armGlideFrameSec - glide.lastSec > ARM_REACH_SMOOTHING.STALE_SEC;
+  if (isStale) {
+    glide.offsetX = 0;
+    glide.offsetY = 0;
+  } else if (Math.hypot(tx - glide.prevTargetX, ty - glide.prevTargetY) > ARM_REACH_SMOOTHING.JUMP_PX) {
+    // Keep the drawn hand where it was and glide the difference away
+    glide.offsetX += glide.prevTargetX - tx;
+    glide.offsetY += glide.prevTargetY - ty;
+  }
+  const decay = Math.exp(-ARM_REACH_SMOOTHING.GLIDE_RATE * armGlideDtSec);
+  glide.offsetX *= decay;
+  glide.offsetY *= decay;
+  glide.prevTargetX = tx;
+  glide.prevTargetY = ty;
+  glide.lastSec = armGlideFrameSec;
+  out.x = tx + glide.offsetX;
+  out.y = ty + glide.offsetY;
+}
+
+const reusableGlideTarget = { x: 0, y: 0 };
+
+/** Ready-to-serve stance: short chibi arms, hands resting in front of the apron's lower edge, breathing sway. */
+function drawChibiRestArms(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number,
+  elapsedSec: number
+): void {
+  const breath = Math.sin(elapsedSec * CHIBI_REST_ARMS.BREATH_SPEED) * CHIBI_REST_ARMS.BREATH_AMPLITUDE_PX;
+  const handL = drawCartoonArm(
+    ctx,
+    leftShoulderX,
+    leftShoulderY,
+    cx - CHIBI_REST_ARMS.HAND_INSET_X,
+    leftShoulderY + CHIBI_REST_ARMS.HAND_DROP_PX + breath,
+    -1
+  );
+  drawHandCircle(ctx, handL.x, handL.y);
+  const handR = drawCartoonArm(
+    ctx,
+    rightShoulderX,
+    rightShoulderY,
+    cx + CHIBI_REST_ARMS.HAND_INSET_X,
+    rightShoulderY + CHIBI_REST_ARMS.HAND_DROP_PX - breath,
+    1
+  );
+  drawHandCircle(ctx, handR.x, handR.y);
+}
+
 function drawCartoonArm(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -6323,6 +6807,9 @@ function drawCartoonArm(
   side: -1 | 1,
   maxReach = MAX_CHIBI_ARM_REACH
 ): { x: number; y: number } {
+  glideArmTarget(side, tx, ty, reusableGlideTarget);
+  tx = reusableGlideTarget.x;
+  ty = reusableGlideTarget.y;
   let dx = tx - sx;
   let dy = ty - sy;
   const dist = Math.hypot(dx, dy);
@@ -6382,6 +6869,8 @@ function drawHandCircle(ctx: CanvasRenderingContext2D, x: number, y: number): vo
 }
 
 const SPEECH_BANNER_FIXED_WIDTH = 196;
+/** Banner widens up to this to show longer lines in full (stays clear of the side wall boards). */
+const SPEECH_BANNER_MAX_WIDTH = 330;
 const SPEECH_BANNER_PAD_X = 10;
 const SPEECH_BANNER_HEIGHT = 23;
 const SPEECH_BANNER_TOP_Y = 97;
@@ -6416,7 +6905,8 @@ function drawCelebrationSpeechBanner(
 ): void {
   ctx.save();
   ctx.font = '800 10.5px "Fredoka", "Nunito", sans-serif';
-  const w = SPEECH_BANNER_FIXED_WIDTH;
+  const naturalW = ctx.measureText(text.trim()).width + SPEECH_BANNER_PAD_X * 2;
+  const w = Math.min(SPEECH_BANNER_MAX_WIDTH, Math.max(SPEECH_BANNER_FIXED_WIDTH, naturalW));
   const maxTextWidth = w - SPEECH_BANNER_PAD_X * 2;
   const displayText = fitBannerTextWithEllipsis(ctx, text, maxTextWidth);
   const h = SPEECH_BANNER_HEIGHT;
