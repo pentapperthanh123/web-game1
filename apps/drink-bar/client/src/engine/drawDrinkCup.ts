@@ -255,10 +255,24 @@ function drawDrinkCupAtStation(
     elapsedSec
   );
 
-  // Boba pearls belong STRICTLY to thai_tea AND appear ONLY after the boba scoop step begins (43%+)!
-  // NEVER draw boba on soda, matcha, cafe, or nuocep!
+  // Boba pearls appear for thai_tea OR any drink with boba_pearls topping (43%+)!
   const hasBottomBoba =
-    drink.recipeId === 'thai_tea' && progress >= BOBA_SCOOP_START_PROGRESS + 1;
+    (drink.recipeId === 'thai_tea' || drink.toppings.includes('boba_pearls')) &&
+    progress >= BOBA_SCOOP_START_PROGRESS + 1;
+  const hasJelly =
+    drink.toppings.includes('jelly_cubes') &&
+    progress >= BOBA_SCOOP_START_PROGRESS + 1;
+  const hasPudding =
+    drink.toppings.includes('egg_pudding') &&
+    progress >= BOBA_SCOOP_START_PROGRESS + 1;
+  const hasAloe =
+    drink.toppings.includes('aloe_chia') &&
+    progress >= 55;
+  const hasChoco =
+    drink.toppings.includes('choco_drizzle') &&
+    progress >= 74;
+
+  const reserveBottomForToppings = hasBottomBoba || hasJelly || hasPudding;
 
   // Keep ice cubes floating cleanly through P3 -> P4 -> P5 -> SHOWCASE (whenever iceLevel !== 'NONE')
   drawIceDropAndFloatingCubes(
@@ -269,15 +283,72 @@ function drawDrinkCupAtStation(
     drink.iceLevel,
     progress,
     liquidSurfaceY,
-    hasBottomBoba,
+    reserveBottomForToppings,
     elapsedSec
   );
 
+  // Bottom toppings:
+  // When boba + jelly/pudding coexist, boba shifts left and jelly/pudding shifts right
+  const isBottomDuo = hasBottomBoba && (hasJelly || hasPudding);
+  const bobaShiftX = isBottomDuo ? -7 : 0;
+  const secondaryShiftX = isBottomDuo ? 7 : 0;
+  const hasLiquidYet = progress >= 60;
+
   if (hasBottomBoba) {
     const bobaAlpha = clamp01((progress - (BOBA_SCOOP_START_PROGRESS + 1)) / 4);
-    const hasLiquidYet = progress >= 60;
     if (bobaAlpha > 0.05) {
-      drawBobaPearls(ctx, cupCx, liquidSurfaceY, elapsedSec, bobaAlpha, hasLiquidYet);
+      drawBobaPearls(
+        ctx,
+        cupCx + bobaShiftX,
+        liquidSurfaceY,
+        elapsedSec,
+        bobaAlpha,
+        hasLiquidYet,
+        isBottomDuo
+      );
+    }
+  }
+
+  if (hasJelly) {
+    const jellyAlpha = clamp01((progress - (BOBA_SCOOP_START_PROGRESS + 1)) / 4);
+    if (jellyAlpha > 0.05) {
+      drawJellyCubes(
+        ctx,
+        cupCx + secondaryShiftX,
+        liquidSurfaceY,
+        elapsedSec,
+        jellyAlpha,
+        hasLiquidYet,
+        isBottomDuo
+      );
+    }
+  }
+
+  if (hasPudding) {
+    const puddingAlpha = clamp01((progress - (BOBA_SCOOP_START_PROGRESS + 1)) / 4);
+    if (puddingAlpha > 0.05) {
+      drawEggPudding(
+        ctx,
+        cupCx + secondaryShiftX,
+        liquidSurfaceY,
+        elapsedSec,
+        puddingAlpha,
+        isBottomDuo
+      );
+    }
+  }
+
+  if (hasAloe) {
+    const aloeAlpha = clamp01((progress - 55) / 5);
+    if (aloeAlpha > 0.05) {
+      drawAloeChia(ctx, cupCx, liquidSurfaceY, elapsedSec, aloeAlpha);
+    }
+  }
+
+  if (hasChoco) {
+    const chocoAlpha = clamp01((progress - 74) / 6);
+    if (chocoAlpha > 0.05) {
+      drawChocoDrizzle(ctx, cupCx, liquidSurfaceY, elapsedSec, chocoAlpha);
     }
   }
 
@@ -923,13 +994,12 @@ function drawBobaPearls(
   liquidSurfaceY: number,
   elapsedSec: number,
   alpha: number,
-  hasLiquidYet: boolean
+  hasLiquidYet: boolean,
+  isDuo = false
 ): void {
   ctx.save();
   ctx.globalAlpha = alpha;
-  // Before liquid is poured (43..60%), scooped boba pearls rest naturally at bottom of cup (first 6 pearls);
-  // Once milk tea pours in (60%+), all 15 pearls scatter organically throughout the rising liquid body!
-  const visibleCount = hasLiquidYet ? BOBA_PEARL_LAYOUT.length : 6;
+  const visibleCount = isDuo ? 6 : (hasLiquidYet ? BOBA_PEARL_LAYOUT.length : 6);
   for (let i = 0; i < visibleCount; i += 1) {
     const [ox, dy, r] = BOBA_PEARL_LAYOUT[i];
     const py = CUP_BOTTOM_Y + dy;
@@ -937,7 +1007,7 @@ function drawBobaPearls(
       continue;
     }
     const bounce = hasLiquidYet ? Math.sin(elapsedSec * 2.8 + i * 1.15) * 0.65 : 0;
-    const px = cupCx + ox;
+    const px = cupCx + (isDuo ? ox * 0.7 : ox);
     ctx.beginPath();
     ctx.arc(px, py + bounce, r, 0, Math.PI * 2);
     ctx.fillStyle = '#4A2E23';
@@ -951,6 +1021,235 @@ function drawBobaPearls(
     ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
     ctx.fill();
   }
+  ctx.restore();
+}
+
+const JELLY_CUBE_LAYOUT: readonly (readonly [number, number, number, string])[] = [
+  [-8, -7, 5.5, 'rgba(255, 205, 215, 0.82)'],
+  [2, -7.5, 5.8, 'rgba(255, 240, 180, 0.82)'],
+  [10, -8, 5.4, 'rgba(195, 245, 215, 0.82)'],
+  [-4, -15, 5.6, 'rgba(210, 235, 255, 0.82)'],
+  [6, -16, 5.5, 'rgba(255, 215, 190, 0.82)'],
+  [-9, -23, 5.2, 'rgba(255, 205, 215, 0.82)'],
+  [3, -24, 5.4, 'rgba(255, 240, 180, 0.82)'],
+  [11, -25, 5.0, 'rgba(195, 245, 215, 0.82)'],
+];
+
+function drawJellyCubes(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  liquidSurfaceY: number,
+  elapsedSec: number,
+  alpha: number,
+  hasLiquidYet: boolean,
+  isDuo = false
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const count = isDuo ? 4 : JELLY_CUBE_LAYOUT.length;
+  for (let i = 0; i < count; i += 1) {
+    const [ox, dy, size, color] = JELLY_CUBE_LAYOUT[i];
+    const py = CUP_BOTTOM_Y + dy;
+    if (hasLiquidYet && py < liquidSurfaceY + 6) continue;
+    const bounce = hasLiquidYet ? Math.sin(elapsedSec * 2.5 + i * 1.3) * 0.5 : 0;
+    const px = cupCx + (isDuo ? ox * 0.65 : ox);
+    const half = size * 0.5;
+
+    ctx.save();
+    ctx.translate(px, py + bounce);
+    ctx.rotate(0.08 * (i % 2 === 0 ? 1 : -1));
+    roundedRectPath(ctx, -half, -half, size, size, 1.8);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+
+    // Glossy shine highlight
+    ctx.beginPath();
+    ctx.moveTo(-half + 1.2, -half + 2.4);
+    ctx.lineTo(-half + 1.2, -half + 1.2);
+    ctx.lineTo(-half + 2.4, -half + 1.2);
+    ctx.lineWidth = 1.0;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawEggPudding(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  _liquidSurfaceY: number,
+  elapsedSec: number,
+  alpha: number,
+  isDuo = false
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const w = isDuo ? 18 : 26;
+  const h = isDuo ? 12 : 15;
+  const baseY = CUP_BOTTOM_Y - 2;
+  const bounce = Math.sin(elapsedSec * 2.2) * 0.4;
+
+  ctx.save();
+  ctx.translate(cupCx, baseY + bounce);
+
+  // Pudding base dome
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.5, 0);
+  ctx.lineTo(w * 0.5, 0);
+  ctx.quadraticCurveTo(w * 0.48, -h * 0.75, w * 0.35, -h);
+  ctx.quadraticCurveTo(0, -h - 1.5, -w * 0.35, -h);
+  ctx.quadraticCurveTo(-w * 0.48, -h * 0.75, -w * 0.5, 0);
+  ctx.closePath();
+
+  ctx.fillStyle = '#FFDD6B';
+  ctx.fill();
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  // Caramel layer on top
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.35, -h);
+  ctx.quadraticCurveTo(0, -h - 1.5, w * 0.35, -h);
+  ctx.quadraticCurveTo(w * 0.28, -h + 2.5, 0, -h + 2.2);
+  ctx.quadraticCurveTo(-w * 0.28, -h + 2.5, -w * 0.35, -h);
+  ctx.closePath();
+  ctx.fillStyle = '#8B481E';
+  ctx.fill();
+
+  // Soft gloss
+  ctx.beginPath();
+  ctx.arc(-w * 0.15, -h * 0.45, 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.fill();
+
+  ctx.restore();
+  ctx.restore();
+}
+
+const ALOE_CHIA_LAYOUT: readonly (readonly [number, number, number])[] = [
+  [-11, -30, 4.2],
+  [8, -26, 4.0],
+  [-5, -42, 4.5],
+  [12, -45, 4.2],
+  [0, -56, 4.0],
+  [-10, -60, 4.4],
+];
+
+const CHIA_SEEDS_LAYOUT: readonly (readonly [number, number])[] = [
+  [-14, -25], [-7, -35], [4, -22], [11, -33],
+  [-3, -48], [9, -40], [14, -52], [-12, -54],
+  [2, -63], [-6, -66], [7, -61],
+];
+
+function drawAloeChia(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  liquidSurfaceY: number,
+  elapsedSec: number,
+  alpha: number
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // 1. Chia seeds
+  ctx.fillStyle = '#2A1810';
+  for (let i = 0; i < CHIA_SEEDS_LAYOUT.length; i += 1) {
+    const [ox, dy] = CHIA_SEEDS_LAYOUT[i];
+    const py = CUP_BOTTOM_Y + dy;
+    if (py < liquidSurfaceY + 4) continue;
+    const bounce = Math.sin(elapsedSec * 2.1 + i * 0.9) * 0.6;
+    ctx.beginPath();
+    ctx.arc(cupCx + ox, py + bounce, 0.95, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Aloe cubes (crystalline jade translucent)
+  for (let i = 0; i < ALOE_CHIA_LAYOUT.length; i += 1) {
+    const [ox, dy, size] = ALOE_CHIA_LAYOUT[i];
+    const py = CUP_BOTTOM_Y + dy;
+    if (py < liquidSurfaceY + 6) continue;
+    const bounce = Math.sin(elapsedSec * 2.4 + i * 1.2) * 0.7;
+    const half = size * 0.5;
+
+    ctx.save();
+    ctx.translate(cupCx + ox, py + bounce);
+    ctx.rotate(0.12 * ((i % 3) - 1));
+    roundedRectPath(ctx, -half, -half, size, size, 1.4);
+    ctx.fillStyle = 'rgba(215, 248, 228, 0.72)';
+    ctx.fill();
+    ctx.lineWidth = 1.0;
+    ctx.strokeStyle = 'rgba(60, 120, 80, 0.35)';
+    ctx.stroke();
+
+    // Corner specular
+    ctx.beginPath();
+    ctx.arc(-half + 1.2, -half + 1.2, 0.8, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawChocoDrizzle(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  liquidSurfaceY: number,
+  _elapsedSec: number,
+  alpha: number
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = 'round';
+
+  const leftWallX = cupCx - CUP_BOTTOM_HALF_W + 3;
+  const rightWallX = cupCx + CUP_BOTTOM_HALF_W - 3;
+  const topY = Math.max(CUP_TOP_Y + 12, liquidSurfaceY + 2);
+  const bottomY = CUP_BOTTOM_Y - 14;
+
+  ctx.strokeStyle = '#3E1C12';
+  ctx.lineWidth = 2.4;
+
+  // Left wall drizzle stream
+  ctx.beginPath();
+  ctx.moveTo(leftWallX + 1, topY);
+  ctx.bezierCurveTo(
+    leftWallX + 8, topY + 15,
+    leftWallX - 1, topY + 30,
+    leftWallX + 5, topY + 45
+  );
+  ctx.quadraticCurveTo(leftWallX + 2, bottomY - 6, leftWallX + 6, bottomY);
+  ctx.stroke();
+
+  // Right wall drizzle stream
+  ctx.beginPath();
+  ctx.moveTo(rightWallX - 2, topY + 6);
+  ctx.bezierCurveTo(
+    rightWallX - 9, topY + 22,
+    rightWallX + 1, topY + 36,
+    rightWallX - 6, topY + 52
+  );
+  ctx.quadraticCurveTo(rightWallX - 2, bottomY - 10, rightWallX - 4, bottomY);
+  ctx.stroke();
+
+  // Warm caramel-choco highlight line
+  ctx.strokeStyle = '#6D3820';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(leftWallX + 2, topY + 2);
+  ctx.bezierCurveTo(
+    leftWallX + 7, topY + 15,
+    leftWallX, topY + 30,
+    leftWallX + 4, topY + 44
+  );
+  ctx.stroke();
+
   ctx.restore();
 }
 

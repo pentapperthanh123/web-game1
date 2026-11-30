@@ -26,6 +26,16 @@ export interface DrinkBarMessages {
   ctaOrderChatHint: string;
   ctaOrderCustomizeHint: string;
   ctaDonateTitle: string;
+  ctaDanceSmall?: string;
+  ctaDanceMedium?: string;
+  ctaDanceLarge?: string;
+  ctaToppingTitle: string;
+  ctaToppingUnlockHint: string;
+  toppingFollowHintSpeech: string;
+  toppingFollowWelcomeSpeech: string;
+  btnTestFollow: string;
+  btnTestShare: string;
+  btnUnlockToppings: string;
   queueCardTitle: string;
   nowLabel: string;
   waitingIdle: string;
@@ -187,6 +197,14 @@ export interface DrinkBarMessages {
   statusDisconnected: string;
   connectErrorMissingId: string;
   connectErrorServer: string;
+  manualTtsTitle: string;
+  manualTtsSubtitle: string;
+  manualTtsPlaceholder: string;
+  btnSpeakNow: string;
+  manualTtsShowBubbleLabel: string;
+  manualTtsPresetsLabel: string;
+  manualTtsRecentLabel: string;
+  manualTtsMutedWarning: string;
 }
 
 const EN_MESSAGES: DrinkBarMessages = {
@@ -205,6 +223,16 @@ const EN_MESSAGES: DrinkBarMessages = {
   ctaOrderChatHint: 'Comment a drink:',
   ctaOrderCustomizeHint: 'less ice · less sugar · no ice',
   ctaDonateTitle: 'TIPS FOR DANCE',
+  ctaDanceSmall: 'VIP + Heart Sway',
+  ctaDanceMedium: 'VIP + Groove Wave',
+  ctaDanceLarge: 'Top 1 + Party Hype',
+  ctaToppingTitle: '+ TOPPING (Follow / Share)',
+  ctaToppingUnlockHint: 'Follow or Share to unlock free toppings!',
+  toppingFollowHintSpeech: 'Follow or Share to unlock toppings!',
+  toppingFollowWelcomeSpeech: 'Thanks for following! Free toppings unlocked!',
+  btnTestFollow: '+ Follow',
+  btnTestShare: '+ Share',
+  btnUnlockToppings: 'Unlock Toppings',
   queueCardTitle: 'ORDER QUEUE',
   nowLabel: 'NOW',
   waitingIdle: 'Type a drink keyword!',
@@ -368,6 +396,14 @@ const EN_MESSAGES: DrinkBarMessages = {
   statusDisconnected: 'Offline',
   connectErrorMissingId: 'Please enter a TikTok @username or Room ID.',
   connectErrorServer: 'Cannot reach Core server (port 4000). Run pnpm dev:server first.',
+  manualTtsTitle: 'Manual Host Voice (Quick Reply)',
+  manualTtsSubtitle: 'Type or tap a preset to greet or reply via AI voice on Live',
+  manualTtsPlaceholder: 'Type a greeting or reply... (Enter to speak)',
+  btnSpeakNow: 'Speak',
+  manualTtsShowBubbleLabel: 'Show speech bubble',
+  manualTtsPresetsLabel: 'Quick replies',
+  manualTtsRecentLabel: 'Recent',
+  manualTtsMutedWarning: 'AI Voice is muted in Live Controls',
 };
 
 const VI_MESSAGES: DrinkBarMessages = {
@@ -386,6 +422,16 @@ const VI_MESSAGES: DrinkBarMessages = {
   ctaOrderChatHint: 'Gõ tên món vào chat:',
   ctaOrderCustomizeHint: 'ít đá · ít đường · không đá',
   ctaDonateTitle: 'TIẾT MỤC NHẢY',
+  ctaDanceSmall: 'VIP + Nhảy Bắn Tim',
+  ctaDanceMedium: 'VIP + Nhảy Sóng Tay',
+  ctaDanceLarge: 'Top 1 + Quẩy Nhiệt',
+  ctaToppingTitle: '+ TOPPING (Follow / Share)',
+  ctaToppingUnlockHint: 'Follow hoặc Share để mở khóa topping!',
+  toppingFollowHintSpeech: 'Follow hoặc Share để nhận topping nhé!',
+  toppingFollowWelcomeSpeech: 'Cảm ơn bạn đã follow nha! Đã mở khóa topping rồi nè!',
+  btnTestFollow: '+ Follow',
+  btnTestShare: '+ Share',
+  btnUnlockToppings: 'Mở Khóa Topping',
   queueCardTitle: 'HÀNG CHỜ PHA',
   nowLabel: 'NOW',
   waitingIdle: 'Gõ tên món trên Menu!',
@@ -551,6 +597,14 @@ const VI_MESSAGES: DrinkBarMessages = {
   statusDisconnected: 'Chưa kết nối',
   connectErrorMissingId: 'Vui lòng nhập TikTok @username hoặc Room ID.',
   connectErrorServer: 'Không gọi được Core server (port 4000). Hãy chạy pnpm dev:server trước.',
+  manualTtsTitle: 'Giọng đọc thủ công (Trả lời nhanh)',
+  manualTtsSubtitle: 'Gõ câu cần nói hoặc bấm câu mẫu để Chị Google đọc trên Live',
+  manualTtsPlaceholder: 'Nhập lời chào hoặc câu trả lời... (Enter để đọc)',
+  btnSpeakNow: 'Đọc ngay',
+  manualTtsShowBubbleLabel: 'Hiện bóng thoại Bartender',
+  manualTtsPresetsLabel: 'Câu trả lời nhanh',
+  manualTtsRecentLabel: 'Vừa đọc gần đây',
+  manualTtsMutedWarning: 'Giọng đọc đang tắt ở mục điều khiển âm thanh',
 };
 
 const DICTIONARY: Record<Language, DrinkBarMessages> = {
@@ -2116,4 +2170,20 @@ export function formatTtsOrdersPausedMessage(
   return isPaused
     ? 'Quán ngưng order nha cả nhà ơi! Mình làm nốt các ly đang chờ rồi nghỉ live ạ!'
     : 'Quán đã sẵn sàng nhận đơn rồi nha cả nhà ơi, mời mọi người gọi món!';
+}
+
+export function formatTtsFollowHintMessage(nickname: string, language: Language): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  if (language === 'EN') {
+    return `Follow or Share to unlock free toppings next time, ${cleanName}!`;
+  }
+  return `${cleanName} ơi, bấm Follow hoặc Share để nhận topping miễn phí nha!`;
+}
+
+export function formatTtsFollowWelcomeMessage(nickname: string, language: Language): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  if (language === 'EN') {
+    return `Yay! Thanks ${cleanName} for following! Free toppings unlocked!`;
+  }
+  return `Cảm ơn ${cleanName} đã follow nha! Đã mở khóa topping miễn phí rồi nè!`;
 }

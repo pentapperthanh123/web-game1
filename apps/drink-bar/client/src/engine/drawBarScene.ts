@@ -1,4 +1,4 @@
-import { DRINK_BAR_PALETTE, STAGE_METRICS } from '@shared/config';
+import { DRINK_BAR_PALETTE, SHOP_PLAQUE_TITLE, STAGE_METRICS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
 import type { DanceStyle, Language, RecipeId, VipLeaderEntry } from '@shared/types';
@@ -597,7 +597,7 @@ function drawUpperShelfDecor(
     ctx.fill();
   }
 
-  // 2. Cute pastel wooden café plaque in center ("♡ SWEET BAR ♡")
+  // 2. Cute pastel wooden café plaque in center
   const signX = 304;
   roundedRectPath(ctx, signX, shelfY - 30, 112, 28, 8);
   ctx.fillStyle = '#FFFDF9';
@@ -611,7 +611,7 @@ function drawUpperShelfDecor(
   ctx.fillStyle = '#9E3A5A';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('♡ SWEET BAR ♡', signX + 56, shelfY - 15.5);
+  ctx.fillText(SHOP_PLAQUE_TITLE, signX + 56, shelfY - 15.5);
 
   // 3. Coffee beans glass canister on right
   const beanX = 434;

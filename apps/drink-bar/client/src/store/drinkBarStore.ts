@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { GAMEPLAY_LIMITS } from '@shared/config';
+import { DRINK_BAR_STORAGE_KEYS, GAMEPLAY_LIMITS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import {
   activatePendingDanceOnState,
@@ -22,6 +22,7 @@ import {
   triggerManualRushFatigue,
   triggerManualTikTokDance,
   triggerManualTurboBoost,
+  unlockUserToppingsInState,
   type PendingDancePlan,
   type QueueStepSideEffects,
 } from '@shared/queue';
@@ -109,6 +110,10 @@ function runTtsSideEffect(
     );
     return;
   }
+  if (hint.kind === 'follow_hint') {
+    drinkBarTts.enqueueFollowHint(hint.nickname, lang);
+    return;
+  }
   if (hint.kind === 'order' && hint.recipeId) {
     drinkBarTts.enqueueOrder(
       hint.nickname,
@@ -123,12 +128,14 @@ function runTtsSideEffect(
       hint.isExtraBold,
       hint.isExtraCreamy,
       hint.hasChatSizeRequest,
-      hint.hasChatToppingRequest
+      hint.hasChatToppingRequest,
+      hint.toppings,
+      hint.secretComboName
     );
     return;
   }
   if (hint.kind === 'start_brew' && hint.recipeId) {
-    drinkBarTts.enqueueStartBrew(hint.nickname, hint.recipeId, lang);
+    drinkBarTts.enqueueStartBrew(hint.nickname, hint.recipeId, lang, hint.secretComboName);
     return;
   }
   if (hint.kind === 'ready' && hint.recipeId) {
@@ -138,8 +145,16 @@ function runTtsSideEffect(
       lang,
       hint.isFinalBatchCup ?? true,
       hint.batchCupsCount ?? 1,
-      hint.orderId
+      hint.orderId,
+      hint.secretComboName,
+      hint.toppings
     );
+    return;
+  }
+  if (hint.kind === 'follow_hint') {
+    drinkBarTts.enqueueFollowHint(hint.nickname, lang);
+    return;
+  }
     return;
   }
   if (hint.kind === 'switch' && hint.recipeId) {
@@ -462,11 +477,42 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   setUnlimitedInventory: (unlimited: boolean) => void;
   setMaxOrdersPerUser: (maxOrdersPerUser: number) => void;
   setOrdersPaused: (ordersPaused: boolean, updatedAt?: number, silent?: boolean) => void;
+  speakCustomText: (text: string, showBubble?: boolean) => void;
+  unlockUserToppings: (userId: string, unlocked?: boolean) => void;
   applyExternalSnapshot: (snapshot: DrinkBarLiveState) => void;
   getSnapshot: () => DrinkBarLiveState;
 }
 
-const initialBase = createInitialDrinkBarState();
+function loadStoredUnlockedUsers(): string[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(DRINK_BAR_STORAGE_KEYS.UNLOCKED_TOPPING_USERS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.map((id) => String(id).trim().toLowerCase()).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredUnlockedUsers(userIds: readonly string[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(
+      DRINK_BAR_STORAGE_KEYS.UNLOCKED_TOPPING_USERS,
+      JSON.stringify(userIds.slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED))
+    );
+  } catch {
+    // Ignore localStorage errors
+  }
+}
+
+const initialBase: DrinkBarLiveState = {
+  ...createInitialDrinkBarState(),
+  unlockedToppingUserIds: loadStoredUnlockedUsers(),
+};
 const initialIsMirror = detectIsMirrorPreview();
 const initialLanes = reconcileGuestLanes(
   {},
@@ -1108,6 +1154,47 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.enqueueOrdersPaused(ordersPaused, lang);
     },
 
+    speakCustomText: (text, showBubble = true) => {
+      const clean = text.trim().slice(0, GAMEPLAY_LIMITS.MANUAL_TTS_MAX_CHARS).trim();
+      if (!clean) return;
+      const curr = get();
+      drinkBarTts.enqueueCustomSpeech(clean, curr.config.language);
+
+      if (!showBubble) {
+        return;
+      }
+
+      const now = Date.now();
+      const maxChars = GAMEPLAY_LIMITS.SPEECH_MAX_CHARS;
+      const bubbleText =
+        clean.length > maxChars ? `${clean.slice(0, maxChars - 1).trim()}…` : clean;
+      const nextMood = curr.bartenderMood === 'IDLE' ? 'HAPPY' : curr.bartenderMood;
+
+      set({
+        bartenderSpeech: {
+          text: bubbleText,
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+        waveUntil: now + GAMEPLAY_LIMITS.WAVE_DURATION_MS,
+        bartenderMood: nextMood,
+      });
+    },
+
+    unlockUserToppings: (userId, unlocked = true) => {
+      const clean = userId.trim().toLowerCase();
+      if (!clean) return;
+      const curr = get();
+      const prevList = curr.unlockedToppingUserIds ?? [];
+      const wasUnlocked = prevList.includes(clean);
+      const nextState = unlockUserToppingsInState(curr.getSnapshot(), clean, unlocked);
+      saveStoredUnlockedUsers(nextState.unlockedToppingUserIds);
+      commitLiveState(nextState);
+
+      if (unlocked && !wasUnlocked) {
+        drinkBarTts.enqueueFollowWelcome(userId, curr.config.language);
+      }
+    },
+
     applyExternalSnapshot: (snapshot) => {
       const currSnapshot = get().getSnapshot();
       if (!shouldAcceptExternalSnapshot(currSnapshot, snapshot)) {
@@ -1133,6 +1220,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const snapActiveId = snapshot.activeDrink?.orderId ?? null;
       const currProgress = Math.floor(curr.activeDrink?.progress ?? -1);
       const snapProgress = Math.floor(snapshot.activeDrink?.progress ?? -1);
+      const currUnlocked = curr.unlockedToppingUserIds ?? [];
+      const snapUnlocked = snapshot.unlockedToppingUserIds ?? [];
 
       const isOutOfSync =
         snapEpoch > currEpoch ||
@@ -1159,11 +1248,17 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         // Lets a reloaded OBS page pick up the host's VIP board choice from the hub's last snapshot
         (curr.config.showVipLeaderboard ?? true) !== (snapshot.config.showVipLeaderboard ?? true) ||
         Boolean(curr.config.ordersPaused) !== resolvedOrdersPaused ||
-        resolvedPausedUpdatedAt > currPausedTs;
+        resolvedPausedUpdatedAt > currPausedTs ||
+        currUnlocked.length !== snapUnlocked.length;
 
       if (!isOutOfSync) {
         return;
       }
+
+      const mergedUnlocked = Array.from(new Set([...currUnlocked, ...snapUnlocked])).slice(
+        -GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED
+      );
+      saveStoredUnlockedUsers(mergedUnlocked);
 
       commitLiveState({
         ...snapshot,
@@ -1175,6 +1270,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         resetEpoch: Math.max(currEpoch, snapEpoch),
         secondaryDrink: null,
         activeSlots: [snapshot.activeDrink, null],
+        unlockedToppingUserIds: mergedUnlocked,
       });
     },
 
@@ -1207,6 +1303,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         pendingDances: s.pendingDances ?? [],
         vipLeaderboard: s.vipLeaderboard ?? [],
         guestBubbles: s.guestBubbles,
+        unlockedToppingUserIds: s.unlockedToppingUserIds ?? [],
         lastEventAt: s.lastEventAt,
       };
     },

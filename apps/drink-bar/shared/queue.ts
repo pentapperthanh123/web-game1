@@ -29,6 +29,8 @@ import {
   mergeUniqueToppings,
   pickNextMissingTopping,
   resolveGiftTier,
+  resolveSecretCombo,
+  resolveSecretComboName,
   SIGNATURE_TOPPINGS,
 } from './toppings';
 import type {
@@ -93,7 +95,8 @@ export interface QueueTtsHint {
     | 'turbo'
     | 'over_limit'
     | 'recruitment'
-    | 'leaderboard_top1_changed';
+    | 'leaderboard_top1_changed'
+    | 'follow_hint';
   orderId?: string;
   nickname: string;
   recipeId?: RecipeId;
@@ -115,6 +118,8 @@ export interface QueueTtsHint {
   hasChatSizeRequest?: boolean;
   hasChatToppingRequest?: boolean;
   rushAction?: RushBanterKind;
+  secretComboName?: string;
+  toppings?: ToppingId[];
 }
 
 export interface PendingDancePlan {
@@ -191,6 +196,7 @@ function toFinishedDrink(drink: ActiveDrink, now: number): FinishedDrink {
     user: drink.user,
     recipeId: drink.recipeId,
     toppings: [...drink.toppings],
+    secretComboName: drink.secretComboName,
     isVip: drink.isVip,
     isSignature: drink.isSignature,
     completedAt: now,
@@ -479,7 +485,38 @@ export function createEmptyResetDrinkBarState(
     pendingDances: [],
     vipLeaderboard: [],
     guestBubbles: [],
+    unlockedToppingUserIds: [],
     lastEventAt: now,
+  };
+}
+
+export function unlockUserToppingsInState(
+  state: DrinkBarLiveState,
+  userId: string,
+  unlocked = true
+): DrinkBarLiveState {
+  const cleanUserId = userId.trim().toLowerCase();
+  if (!cleanUserId) return state;
+
+  const current = state.unlockedToppingUserIds ?? [];
+  const isAlreadyUnlocked = current.includes(cleanUserId);
+
+  if (unlocked) {
+    if (isAlreadyUnlocked) return state;
+    let nextList = [...current, cleanUserId];
+    if (nextList.length > GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED) {
+      nextList = nextList.slice(nextList.length - GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED);
+    }
+    return {
+      ...state,
+      unlockedToppingUserIds: nextList,
+    };
+  }
+
+  if (!isAlreadyUnlocked) return state;
+  return {
+    ...state,
+    unlockedToppingUserIds: current.filter((id) => id !== cleanUserId),
   };
 }
 
@@ -881,6 +918,7 @@ export function applyChatToState(
               isExtraCreamy: item.isExtraCreamy ?? parsed.isExtraCreamy ?? false,
               hasChatSizeRequest: item.hasChatSizeRequest ?? parsed.hasChatSizeRequest ?? false,
               hasChatToppingRequest: item.hasChatToppingRequest ?? parsed.hasChatToppingRequest ?? false,
+              toppings: [...item.toppings],
             }))
           )
         : [
@@ -896,8 +934,20 @@ export function applyChatToState(
               isExtraCreamy: parsed.isExtraCreamy ?? false,
               hasChatSizeRequest: parsed.hasChatSizeRequest ?? false,
               hasChatToppingRequest: parsed.hasChatToppingRequest ?? false,
+              toppings: [...(parsed.toppings ?? [])],
             },
           ];
+
+    const isUserUnlocked = (nextState.unlockedToppingUserIds ?? []).includes(userId);
+    const requestedAnyTopping = requestedSpecs.some((s) => s.toppings.length > 0);
+    let hadFollowHint = false;
+
+    if (requestedAnyTopping && !isUserUnlocked) {
+      hadFollowHint = true;
+      for (const spec of requestedSpecs) {
+        spec.toppings = [];
+      }
+    }
 
     const isSingleFlavorSwitchAttempt =
       isAlreadyQueued && parsed.hasFlavorModifier && requestedSpecs.length === 1;
@@ -957,11 +1007,17 @@ export function applyChatToState(
           now
         );
       }
+      const secretCombo = resolveSecretCombo(spec.recipeId, spec.toppings);
+      const secretComboName = secretCombo
+        ? resolveSecretComboName(spec.recipeId, spec.toppings, nextState.config.language) ?? undefined
+        : undefined;
+
       createdOrders.push({
         orderId: createOrderId('order'),
         user: { ...user, id: userId },
         recipeId: spec.recipeId,
-        toppings: [],
+        toppings: spec.toppings,
+        secretComboName,
         sugarLevel: spec.sugarLevel,
         iceLevel: spec.iceLevel,
         isHot: spec.isHot,
@@ -1020,12 +1076,19 @@ export function applyChatToState(
       };
 
       const isCurrentlyDancing = now < nextState.danceUntil;
+      const msg = getMessages(nextState.config.language);
       nextState = {
         ...nextState,
         inventory: workingInventory,
         normalQueue: [...nextState.normalQueue, ...createdOrders],
-        bartenderSpeech:
-          isCurrentlyDancing && nextState.bartenderSpeech ? nextState.bartenderSpeech : orderSpeech,
+        bartenderSpeech: hadFollowHint
+          ? {
+              text: msg.toppingFollowHintSpeech,
+              expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+            }
+          : isCurrentlyDancing && nextState.bartenderSpeech
+          ? nextState.bartenderSpeech
+          : orderSpeech,
       };
       const wasIdleBeforeOrder = nextState.activeDrink === null;
       nextState = promoteNextFromQueue(nextState, now);
@@ -1050,22 +1113,30 @@ export function applyChatToState(
         state: nextState,
         effects: {
           sfxToPlay: 'chat_pop',
-          ttsHint: {
-            kind: 'order',
-            nickname: firstOrder.user.nickname,
-            recipeId: firstOrder.recipeId,
-            recipeIds: createdOrders.map((o) => o.recipeId),
-            totalUserCups,
-            batchCupsCount: createdOrders.length,
-            sugarLevel: firstOrder.sugarLevel,
-            iceLevel: firstOrder.iceLevel,
-            isHot: firstOrder.isHot,
-            isSeparateIce: firstOrder.isSeparateIce,
-            isExtraBold: firstOrder.isExtraBold,
-            isExtraCreamy: firstOrder.isExtraCreamy,
-            hasChatSizeRequest: firstOrder.hasChatSizeRequest,
-            hasChatToppingRequest: firstOrder.hasChatToppingRequest,
-          },
+          ttsHint: hadFollowHint
+            ? {
+                kind: 'follow_hint',
+                nickname: firstOrder.user.nickname,
+                recipeId: firstOrder.recipeId,
+              }
+            : {
+                kind: 'order',
+                nickname: firstOrder.user.nickname,
+                recipeId: firstOrder.recipeId,
+                recipeIds: createdOrders.map((o) => o.recipeId),
+                totalUserCups,
+                batchCupsCount: createdOrders.length,
+                sugarLevel: firstOrder.sugarLevel,
+                iceLevel: firstOrder.iceLevel,
+                isHot: firstOrder.isHot,
+                isSeparateIce: firstOrder.isSeparateIce,
+                isExtraBold: firstOrder.isExtraBold,
+                isExtraCreamy: firstOrder.isExtraCreamy,
+                hasChatSizeRequest: firstOrder.hasChatSizeRequest,
+                hasChatToppingRequest: firstOrder.hasChatToppingRequest,
+                secretComboName: firstOrder.secretComboName,
+                toppings: firstOrder.toppings,
+              },
         },
       };
       }
@@ -1207,9 +1278,20 @@ export function applyChatToState(
           now
         );
       }
+      const nextToppings =
+        isUserUnlocked && parsed.toppings && parsed.toppings.length > 0
+          ? parsed.toppings
+          : order.toppings;
+      const nextSecretCombo = resolveSecretCombo(nextRecipeId, nextToppings);
+      const nextSecretComboName = nextSecretCombo
+        ? resolveSecretComboName(nextRecipeId, nextToppings, nextState.config.language) ?? undefined
+        : undefined;
+
       return {
         ...order,
         recipeId: nextRecipeId,
+        toppings: nextToppings,
+        secretComboName: nextSecretComboName,
         sugarLevel: resolved.sugarLevel,
         iceLevel: resolved.iceLevel,
         isHot: resolved.isHot,
@@ -1421,6 +1503,9 @@ export function applyGiftToState(
   const tier = resolveGiftTier(coins);
   const userId = normalizeUserId(user);
   const normalizedUser: ViewerProfile = { ...user, id: userId };
+
+  // Step 0: Unlock toppings for donor
+  state = unlockUserToppingsInState(state, userId, true);
 
   // Step 1: Upgrade active drink without resetting progress
   const nextActive = upgradeActiveDrinkOnGift(state.activeDrink, userId, tier, now);
@@ -1853,6 +1938,8 @@ function completeDrinkInSlot(
         recipeId: completed.recipeId,
         isFinalBatchCup,
         batchCupsCount,
+        secretComboName: completed.secretComboName,
+        toppings: completed.toppings,
       },
     },
   };
@@ -2200,6 +2287,13 @@ export function advanceDrinkBarTick(
       effects = {
         ...effects,
         sfxToPlay: effects.sfxToPlay ?? 'pour',
+        ttsHint: effects.ttsHint ?? {
+          kind: 'start_brew',
+          nickname: workingState.activeDrink.user.nickname,
+          recipeId: workingState.activeDrink.recipeId,
+          secretComboName: workingState.activeDrink.secretComboName,
+          toppings: workingState.activeDrink.toppings,
+        },
       };
     }
   }

@@ -9,9 +9,12 @@ import {
   Play,
   PlusCircle,
   Send,
+  Share2,
   Sparkles,
   Square,
   Star,
+  Unlock,
+  UserPlus,
 } from 'lucide-react';
 import { DEMO_BOT_NAMES, GAMEPLAY_LIMITS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
@@ -32,13 +35,16 @@ import type {
 } from '@shared/types';
 import {
   triggerCustomChatSimulation,
+  triggerFollowSimulation,
   triggerGiftLargeSimulation,
   triggerGiftMediumSimulation,
   triggerGiftSmallSimulation,
   triggerGiftSuperSimulation,
   triggerOrderSimulation,
+  triggerShareSimulation,
   triggerSpecificOrderSimulation,
   triggerTikTokDanceTest,
+  triggerUnlockUserToppings,
 } from '../services/adminBridge';
 
 interface AutoBotBarPanelProps {
@@ -58,6 +64,10 @@ const PACE_OPTIONS: readonly AutoBotPace[] = ['SLOW', 'NORMAL', 'FAST'];
 const ICE_OPTIONS: readonly IceLevel[] = ['NORMAL', 'LESS', 'EXTRA', 'NONE'];
 
 const QUICK_CHAT_PRESETS: readonly string[] = [
+  'matcha trân châu',
+  'cà phê kem muối',
+  'trà đào thạch giòn',
+  'trà sữa trân châu pudding',
   'matcha ít đá',
   'bạc xỉu ít đá',
   'thái xanh ít đường',
@@ -66,6 +76,9 @@ const QUICK_CHAT_PRESETS: readonly string[] = [
   'st bơ',
   'ép dưa hấu',
   'cho e order 1 matcha, 1 cà phê, 1 st xoài',
+  'trà đào ít đường',
+  'cà phê sốt socola',
+  'soda nha đam',
 ];
 
 const DANCE_TIER_BUTTONS: readonly {
@@ -368,6 +381,33 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
             <span>{msg.btnSendTestChat}</span>
           </button>
         </form>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => triggerFollowSimulation(viewerName)}
+            className="px-2.5 py-1 rounded-[8px] bg-[#FFF2F6] hover:bg-[#FDE2EC] border-[1.5px] border-[#E84A6F] text-[10.5px] font-black text-[#9E3A5A] inline-flex items-center gap-1 cursor-pointer shadow-sm active:scale-95"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>{msg.btnTestFollow}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerShareSimulation(viewerName)}
+            className="px-2.5 py-1 rounded-[8px] bg-[#E8F6FA] hover:bg-[#D5EEF5] border-[1.5px] border-[#2E7E94] text-[10.5px] font-black text-[#1E6A7E] inline-flex items-center gap-1 cursor-pointer shadow-sm active:scale-95"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>{msg.btnTestShare}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerUnlockUserToppings(viewerName, true)}
+            className="px-2.5 py-1 rounded-[8px] bg-[#FFF4C8] hover:bg-[#FEE99A] border-[1.5px] border-[#C47C0E] text-[10.5px] font-black text-[#8A5200] inline-flex items-center gap-1 cursor-pointer shadow-sm active:scale-95"
+          >
+            <Unlock className="w-3.5 h-3.5" />
+            <span>{msg.btnUnlockToppings}</span>
+          </button>
+        </div>
 
         <div className="flex flex-wrap items-center gap-1">
           {QUICK_CHAT_PRESETS.map((preset) => (

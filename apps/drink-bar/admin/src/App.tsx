@@ -15,6 +15,7 @@ import type {
 import { AutoBotBarPanel } from './components/AutoBotBarPanel';
 import { LiveControlsPanel } from './components/LiveControlsPanel';
 import { LivePreviewPanel } from './components/LivePreviewPanel';
+import { ManualVoicePanel } from './components/ManualVoicePanel';
 import { drinkBarAdminBridge } from './services/adminBridge';
 import { autoBotBar } from './services/autoBotBar';
 
@@ -314,6 +315,11 @@ export const App: React.FC = () => {
             pace={botPace}
             onToggleBot={handleToggleBot}
             onChangePace={handleChangePace}
+          />
+
+          <ManualVoicePanel
+            language={config.language}
+            ttsEnabled={config.ttsEnabled}
           />
 
           <LiveControlsPanel

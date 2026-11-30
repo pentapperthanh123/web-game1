@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Heart, MessageCircle, Music, Sparkles, Star, type LucideIcon } from 'lucide-react';
+import { Crown, Heart, MessageCircle, Music, Sparkles, Star, UserPlus, type LucideIcon } from 'lucide-react';
 import { GAMEPLAY_LIMITS, GIFT_TIER_THRESHOLDS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getMessages } from '@shared/i18n';
 import { DRINK_CATEGORIES, getRecipesByCategory } from '@shared/recipes';
+import { ToppingProductThumb } from '@shared/ToppingProductThumb';
+import { TOPPING_LIST } from '@shared/toppings';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 
 interface DanceGuideRow {
@@ -24,21 +26,21 @@ const DANCE_GUIDE_ROWS: readonly DanceGuideRow[] = [
 
 const WallSignHanger: React.FC = () => (
   <svg
-    width="56"
-    height="14"
-    viewBox="0 0 56 14"
+    width="46"
+    height="11"
+    viewBox="0 0 46 11"
     fill="none"
     aria-hidden="true"
     className="mx-auto -mb-[2px] block overflow-visible"
   >
     <path
-      d="M12 13 L28 3.5 L44 13"
+      d="M10 10 L23 2.5 L36 10"
       stroke="#3B2820"
-      strokeWidth="2.4"
+      strokeWidth="2.2"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
-    <circle cx="28" cy="4" r="3.6" fill="#F7C95B" stroke="#3B2820" strokeWidth="2.2" />
+    <circle cx="23" cy="3" r="3" fill="#F7C95B" stroke="#3B2820" strokeWidth="2" />
   </svg>
 );
 
@@ -128,6 +130,45 @@ export const LeftCtaGuidePanel: React.FC = () => {
             <div className="rounded-[8px] bg-[#F9EFE2] border-[1.6px] border-[#3B2820]/45 px-1.5 py-1 text-center">
               <p className="text-[10px] font-black text-[#5C4033] leading-tight">
                 {msg.ctaOrderCustomizeHint}
+              </p>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Left Wall-Mounted Board (Lower): Compact Topping Menu (w-[134px], pulled away from shelf/urn with clear breathing space) */}
+      <aside className="absolute top-[278px] left-[6px] w-[134px] z-10">
+        <WallSignHanger />
+        <div className="rounded-[12px] border-[2.2px] border-[#3B2820] bg-[#FFFDF9]/98 shadow-[0_3px_0_#3B2820] overflow-hidden">
+          <div className="px-1.5 py-[3px] bg-[#FCE397] border-b-[1.8px] border-[#3B2820] flex items-center justify-center gap-1">
+            <span className="w-3.5 h-3.5 rounded-full bg-[#FFFDF9] border-[1.4px] border-[#3B2820] flex items-center justify-center shrink-0">
+              <UserPlus className="w-2 h-2 text-[#8A5200]" strokeWidth={2.6} />
+            </span>
+            <span className="font-display font-black text-[9px] tracking-tight text-[#3B2820] leading-none whitespace-nowrap">
+              {msg.ctaToppingTitle}
+            </span>
+          </div>
+
+          <div className="p-1 space-y-1">
+            <div className="grid grid-cols-4 gap-[2.5px]">
+              {TOPPING_LIST.map((topping) => (
+                <div
+                  key={topping.id}
+                  title={language === 'VI' ? topping.nameVi : topping.nameEn}
+                  className="w-[28px] h-[28px] rounded-[7px] bg-[#FFF8FA] border-[1.4px] border-[#3B2820] shadow-[0_1px_0_rgba(59,40,32,0.14)] flex items-center justify-center p-0.5 overflow-hidden"
+                >
+                  <ToppingProductThumb
+                    toppingId={topping.id}
+                    alt={language === 'VI' ? topping.nameVi : topping.nameEn}
+                    className="w-[22px] h-[22px]"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-[5px] bg-[#FFF2F6] border-[1.2px] border-[#E84A6F]/45 px-1 py-0.5 text-center">
+              <p className="text-[7.8px] font-black text-[#9E3A5A] leading-tight">
+                {msg.ctaToppingUnlockHint}
               </p>
             </div>
           </div>

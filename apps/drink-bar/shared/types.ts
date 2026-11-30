@@ -67,8 +67,12 @@ export type BrewStageNumber = 1 | 2 | 3 | 4 | 5;
 
 export type ToppingId =
   | 'boba_pearls'
-  | 'fruit_slice'
+  | 'jelly_cubes'
+  | 'egg_pudding'
+  | 'aloe_chia'
+  | 'choco_drizzle'
   | 'cream_swirl'
+  | 'fruit_slice'
   | 'sparkle_aura';
 
 export type SugarLevel = 'LESS' | 'NORMAL' | 'SWEET';
@@ -209,6 +213,7 @@ export interface DrinkOrder {
   isVip: boolean;
   isSignature: boolean;
   isGlowUpgraded: boolean;
+  secretComboName?: string;
   createdAt: number;
   lastActiveAt?: number;
 }
@@ -227,6 +232,7 @@ export interface FinishedDrink {
   toppings: ToppingId[];
   isVip: boolean;
   isSignature: boolean;
+  secretComboName?: string;
   completedAt: number;
 }
 
@@ -318,6 +324,7 @@ export interface DrinkBarLiveState {
   pendingDances?: PendingDanceItem[];
   vipLeaderboard?: VipLeaderEntry[];
   guestBubbles: GuestBubble[];
+  unlockedToppingUserIds: string[];
   lastEventAt: number;
 }
 
@@ -348,7 +355,10 @@ export type DrinkBarAdminActionName =
   | 'SET_AUTO_RESTOCK'
   | 'SET_UNLIMITED_INVENTORY'
   | 'SET_MAX_ORDERS_PER_USER'
-  | 'SET_ORDERS_PAUSED';
+  | 'SET_MAX_ORDERS_PER_USER'
+  | 'SET_ORDERS_PAUSED'
+  | 'SPEAK_CUSTOM_TEXT'
+  | 'UNLOCK_USER_TOPPINGS';
 
 export interface DrinkBarAdminActionPayload {
   language?: Language;
@@ -373,6 +383,10 @@ export interface DrinkBarAdminActionPayload {
   maxOrdersPerUser?: number;
   ordersPaused?: boolean;
   ordersPausedUpdatedAt?: number;
+  speechText?: string;
+  showSpeechBubble?: boolean;
+  userId?: string;
+  unlocked?: boolean;
 }
 
 export type DrinkBarSyncMessage =

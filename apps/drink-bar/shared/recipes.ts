@@ -9,7 +9,9 @@ import type {
   RecipeId,
   RecipePipelineType,
   SugarLevel,
+  ToppingId,
 } from './types';
+import { parseToppingsFromSegment } from './toppings';
 
 export interface DrinkLayers {
   bottomColor: string;
@@ -2177,6 +2179,7 @@ export interface ParsedDrinkOrderItem {
   isExtraCreamy?: boolean;
   hasChatSizeRequest?: boolean;
   hasChatToppingRequest?: boolean;
+  toppings: ToppingId[];
 }
 
 export interface ParsedDrinkChat {
@@ -2192,6 +2195,7 @@ export interface ParsedDrinkChat {
   isExtraCreamy?: boolean;
   hasChatSizeRequest?: boolean;
   hasChatToppingRequest?: boolean;
+  toppings: ToppingId[];
   hasFlavorModifier: boolean;
 }
 
@@ -2319,6 +2323,9 @@ function extractQuantityAroundMatch(beforeText: string, afterText: string): {
 export function parseDrinkChat(text: string): ParsedDrinkChat {
   const rawLower = text.trim().toLowerCase();
   const normalized = normalizeChatText(text);
+  const globalToppingsResult = parseToppingsFromSegment(normalized);
+  const globalToppings = globalToppingsResult.toppings;
+
   const segments = normalized
     .split(SEGMENT_SPLIT_REGEX)
     .map((part) => part.trim())
@@ -2326,20 +2333,24 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
 
   const items: ParsedDrinkOrderItem[] = [];
   for (const segment of segments) {
-    const segModifiers = parseSegmentModifiers(segment);
+    const segToppingRes = parseToppingsFromSegment(segment);
+    const segModifiers = parseSegmentModifiers(segToppingRes.strippedText);
+    const scanText = segToppingRes.strippedText;
     const seenRecipeInSegment = new Set<RecipeId>();
     DRINK_SCAN_REGEX.lastIndex = 0;
 
-    let match: RegExpExecArray | null = DRINK_SCAN_REGEX.exec(segment);
+    let match: RegExpExecArray | null = DRINK_SCAN_REGEX.exec(scanText);
     while (match !== null) {
       const matchedKw = match[2];
       const recipeId = KEYWORD_TO_RECIPE_MAP.get(matchedKw);
       if (recipeId) {
         const kwStart = match.index + match[1].length;
         const kwEnd = kwStart + matchedKw.length;
-        const beforeText = segment.slice(0, kwStart);
-        const afterText = segment.slice(kwEnd);
+        const beforeText = scanText.slice(0, kwStart);
+        const afterText = scanText.slice(kwEnd);
         const { quantity, hasExplicitQty } = extractQuantityAroundMatch(beforeText, afterText);
+        const itemToppings =
+          segToppingRes.toppings.length > 0 ? segToppingRes.toppings : globalToppings;
 
         // Collapse redundant alias in the same clause (e.g. "1 cf cà phê" -> 1 Coffee, not 2)
         if (!seenRecipeInSegment.has(recipeId) || hasExplicitQty) {
@@ -2355,14 +2366,15 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
             isExtraCreamy: segModifiers.isExtraCreamy,
             hasChatSizeRequest: segModifiers.hasChatSizeRequest,
             hasChatToppingRequest: segModifiers.hasChatToppingRequest,
+            toppings: [...itemToppings],
           });
         }
       }
-      match = DRINK_SCAN_REGEX.exec(segment);
+      match = DRINK_SCAN_REGEX.exec(scanText);
     }
   }
 
-  const globalModifiers = parseSegmentModifiers(normalized);
+  const globalModifiers = parseSegmentModifiers(globalToppingsResult.strippedText);
   const firstItem = items[0];
   const matchedRecipe = firstItem?.recipeId;
   const sugarLevel = firstItem?.sugarLevel ?? globalModifiers.sugarLevel;
@@ -2373,6 +2385,7 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
   const isExtraCreamy = firstItem?.isExtraCreamy ?? globalModifiers.isExtraCreamy ?? false;
   const hasChatSizeRequest = false;
   const hasChatToppingRequest = false;
+  const toppings = firstItem?.toppings ?? globalToppings;
 
   const hasOrderWord = matchAnyKeyword(normalized, rawLower, ORDER_TRIGGER_KEYWORDS);
   const hasFlavorModifier = Boolean(
@@ -2384,7 +2397,8 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
     globalModifiers.isExtraBold ||
     globalModifiers.isExtraCreamy ||
     globalModifiers.hasChatSizeRequest ||
-    globalModifiers.hasChatToppingRequest
+    globalModifiers.hasChatToppingRequest ||
+    globalToppings.length > 0
   );
   const isRecruitmentChat =
     items.length === 0 && matchAnyKeyword(normalized, rawLower, RECRUITMENT_CHAT_KEYWORDS);
@@ -2403,6 +2417,7 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
     isExtraCreamy,
     hasChatSizeRequest,
     hasChatToppingRequest,
+    toppings,
     hasFlavorModifier,
   };
 }

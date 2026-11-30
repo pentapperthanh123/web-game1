@@ -14,6 +14,7 @@
 - [project] Database Schema (Prisma, PostgreSQL, generic domain model) → database-schema.md
 - [project] API Design (REST, JWT Auth, Core Modules) → api-design.md
 - [project] 600 Essential Words for the TOEIC (10 Domains, 50 Lessons) → toeic-600-words-lessons.md
+- [project] Drink Bar (720x1080 TikTok Live Bartender Game) → drink-bar.md
 
 ## Tech Decisions
 
