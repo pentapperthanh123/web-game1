@@ -114,6 +114,7 @@ class DrinkBarTtsEngine {
   private coalescedPrewarmTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly lastOrderTtsAtByUser = new Map<string, number>();
   private readonly lastFollowHintAtByUser = new Map<string, number>();
+  private readonly lastSwitchTtsAtByUser = new Map<string, number>();
 
   constructor() {
     this.prewarmCommonPhrases('VI');
@@ -631,6 +632,22 @@ class DrinkBarTtsEngine {
     switchCount = 1
   ): void {
     if (!this.enabled) return;
+    const now = Date.now();
+    const userKey = nickname.trim().toLowerCase();
+    if (userKey) {
+      const prevAt = this.lastSwitchTtsAtByUser.get(userKey) ?? 0;
+      if (now - prevAt < 8000) {
+        return;
+      }
+      if (this.lastSwitchTtsAtByUser.size >= MAX_TRACKED_TTS_USERS) {
+        const oldestKey = this.lastSwitchTtsAtByUser.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.lastSwitchTtsAtByUser.delete(oldestKey);
+        }
+      }
+      this.lastSwitchTtsAtByUser.set(userKey, now);
+    }
+
     const drinkLabel = getRecipeLabel(recipeId, language, true);
     const text = formatTtsSwitchFlavorMessage(nickname, drinkLabel, language, switchCount);
     const fallbackTexts = [this.buildGenericOrderFallback(drinkLabel, language)];

@@ -26,6 +26,7 @@ import {
 import {
   getRecipeLabel,
   isColdOnlyRecipe,
+  normalizeChatText,
   parseDrinkChat,
   pickRandomRecipeId,
   RECIPE_MAP,
@@ -530,15 +531,20 @@ interface UserChatSpamRecord {
   lastOrderAt: number;
   lastRejectAt: number;
   lastSwitchAt: number;
+  lastModifierAt: number;
   lastReminderAt: number;
+  lastFollowHintAt: number;
   lastBanterAt: number;
-  lastText: string;
+  lastTexts: string[];
   lastTextAt: number;
   switchCount: number;
   totalOrdersPlaced: number;
+  violationsInWindow: number;
+  lastViolationAt: number;
+  mutedUntil: number;
 }
 
-const USER_SPAM_TRACKER_LIMIT = 300;
+const USER_SPAM_TRACKER_LIMIT = 1500;
 const userChatSpamMap = new Map<string, UserChatSpamRecord>();
 let lastInactivePruneAt = 0;
 let rushStartedAt = 0;
@@ -660,6 +666,9 @@ function pruneInactiveQueueOrders(
 function getOrCreateSpamRecord(userId: string): UserChatSpamRecord {
   const existing = userChatSpamMap.get(userId);
   if (existing) {
+    // Refresh LRU order in Map
+    userChatSpamMap.delete(userId);
+    userChatSpamMap.set(userId, existing);
     return existing;
   }
   if (userChatSpamMap.size >= USER_SPAM_TRACKER_LIMIT) {
@@ -672,15 +681,34 @@ function getOrCreateSpamRecord(userId: string): UserChatSpamRecord {
     lastOrderAt: 0,
     lastRejectAt: 0,
     lastSwitchAt: 0,
+    lastModifierAt: 0,
     lastReminderAt: 0,
+    lastFollowHintAt: 0,
     lastBanterAt: 0,
-    lastText: '',
+    lastTexts: [],
     lastTextAt: 0,
     switchCount: 0,
     totalOrdersPlaced: 0,
+    violationsInWindow: 0,
+    lastViolationAt: 0,
+    mutedUntil: 0,
   };
   userChatSpamMap.set(userId, created);
   return created;
+}
+
+function registerSpamViolation(record: UserChatSpamRecord, now: number): boolean {
+  if (now - record.lastViolationAt > 15000) {
+    record.violationsInWindow = 0;
+  }
+  record.lastViolationAt = now;
+  record.violationsInWindow = (record.violationsInWindow ?? 0) + 1;
+  if (record.violationsInWindow >= GAMEPLAY_LIMITS.USER_SPAM_VIOLATION_THRESHOLD) {
+    record.mutedUntil = now + GAMEPLAY_LIMITS.USER_SPAM_SOFT_MUTE_MS;
+    record.violationsInWindow = 0;
+    return true;
+  }
+  return false;
 }
 
 export function getUserBatchCupsCount(user: ViewerProfile): number {
@@ -801,15 +829,20 @@ export function applyChatToState(
   }
 
   const userId = normalizeUserId(user);
-  const normalizedChatText = cleanText.toLowerCase().replace(/\s+/g, ' ');
+  const normalizedChatText = normalizeChatText(cleanText);
   const spamRecord = getOrCreateSpamRecord(userId);
   const parsed = parseDrinkChat(cleanText);
+
+  // Soft-mute check: If user spam-flooded too many times, silently drop interactions for USER_SPAM_SOFT_MUTE_MS
+  if (spamRecord.mutedUntil > now) {
+    return { state: markUsersActiveInState(state, [userId], now), effects: {} };
+  }
 
   // Check if there are other viewers currently waiting in queue (ít người / không có hàng chờ)
   const otherQueuedCount = countOtherUsersQueuedOrders(state, userId);
   const isQueueFreeForUser = otherQueuedCount === 0;
 
-  // Duplicate chat check:
+  // Multi-window Duplicate Chat check (tracks last 3 normalized chat tokens):
   // When no other viewers are waiting in queue, allow repeated drink orders after a brief 1.2s gap;
   // otherwise enforce full DUPLICATE_CHAT_COOLDOWN_MS (10s)
   const duplicateCooldownMs =
@@ -818,13 +851,14 @@ export function applyChatToState(
       : GAMEPLAY_LIMITS.DUPLICATE_CHAT_COOLDOWN_MS;
 
   const isDuplicateSpam =
-    spamRecord.lastText === normalizedChatText &&
+    spamRecord.lastTexts.includes(normalizedChatText) &&
     now - spamRecord.lastTextAt < duplicateCooldownMs;
 
   if (isDuplicateSpam) {
+    registerSpamViolation(spamRecord, now);
     return { state: markUsersActiveInState(state, [userId], now), effects: {} };
   }
-  spamRecord.lastText = normalizedChatText;
+  spamRecord.lastTexts = [normalizedChatText, ...spamRecord.lastTexts.filter((t) => t !== normalizedChatText)].slice(0, 3);
   spamRecord.lastTextAt = now;
 
   let nextState: DrinkBarLiveState = markUsersActiveInState(
@@ -1218,6 +1252,13 @@ export function applyChatToState(
     // Do NOT treat this as a flavor switch. Reassure them their drink is in queue without spamming.
     if (!hasAnyChange) {
       if (resolved.requestedLockedTopping) {
+        const canShowFollowHint =
+          spamRecord.lastFollowHintAt === 0 ||
+          now - spamRecord.lastFollowHintAt >= GAMEPLAY_LIMITS.FOLLOW_HINT_COOLDOWN_MS;
+        if (!canShowFollowHint) {
+          return { state: nextState, effects: {} };
+        }
+        spamRecord.lastFollowHintAt = now;
         const msg = getMessages(nextState.config.language);
         return {
           state: {
@@ -1238,10 +1279,9 @@ export function applyChatToState(
         };
       }
 
-      const WAITING_REMINDER_COOLDOWN_MS = 4000;
       const canShowReminder =
         spamRecord.lastReminderAt === 0 ||
-        now - spamRecord.lastReminderAt >= WAITING_REMINDER_COOLDOWN_MS;
+        now - spamRecord.lastReminderAt >= GAMEPLAY_LIMITS.WAITING_REMINDER_COOLDOWN_MS;
 
       if (!canShowReminder) {
         return { state: nextState, effects: {} };
@@ -1268,6 +1308,39 @@ export function applyChatToState(
 
     // CASE 2: The drink recipe is the same, but the user adjusted preference (sugar, ice, hot, bold, creamy, toppings).
     if (!isRecipeChanged) {
+      const currentModifierEdits = targetOrder.modifierUpdateCount ?? 0;
+      if (currentModifierEdits >= GAMEPLAY_LIMITS.MAX_MODIFIER_UPDATES_PER_ORDER) {
+        const canShowLockNotice =
+          spamRecord.lastModifierAt === 0 ||
+          now - spamRecord.lastModifierAt >= GAMEPLAY_LIMITS.MODIFIER_UPDATE_COOLDOWN_MS;
+        if (!canShowLockNotice) {
+          return { state: nextState, effects: {} };
+        }
+        spamRecord.lastModifierAt = now;
+        const msg = getMessages(nextState.config.language);
+        return {
+          state: {
+            ...nextState,
+            bartenderSpeech: {
+              text: msg.maxModifiersReachedSpeech,
+              expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+            },
+          },
+          effects: {
+            sfxToPlay: 'chime',
+          },
+        };
+      }
+
+      const isModifierOnCooldown =
+        spamRecord.lastModifierAt > 0 &&
+        now - spamRecord.lastModifierAt < GAMEPLAY_LIMITS.MODIFIER_UPDATE_COOLDOWN_MS;
+      if (isModifierOnCooldown) {
+        registerSpamViolation(spamRecord, now);
+        return { state: nextState, effects: {} };
+      }
+      spamRecord.lastModifierAt = now;
+
       const nextSecretCombo = resolveSecretCombo(targetOrder.recipeId, resolved.toppings);
       const nextSecretComboName = nextSecretCombo
         ? resolveSecretComboName(targetOrder.recipeId, resolved.toppings, nextState.config.language) ??
@@ -1286,6 +1359,7 @@ export function applyChatToState(
           isSeparateIce: resolved.isSeparateIce,
           isExtraBold: resolved.isExtraBold,
           isExtraCreamy: resolved.isExtraCreamy,
+          modifierUpdateCount: currentModifierEdits + 1,
         };
       };
       const modifierBubbleText = formatOrderModifierUpdatedSpeech(
@@ -1312,10 +1386,35 @@ export function applyChatToState(
     }
 
     // CASE 3: Legitimate flavor switch to a different recipe (e.g. matcha -> tradao).
+    const currentOrderSwitches = targetOrder.flavorSwitchCount ?? 0;
+    if (currentOrderSwitches >= GAMEPLAY_LIMITS.MAX_FLAVOR_SWITCHES_PER_ORDER) {
+      const canShowLockNotice =
+        spamRecord.lastSwitchAt === 0 ||
+        now - spamRecord.lastSwitchAt >= GAMEPLAY_LIMITS.FLAVOR_SWITCH_COOLDOWN_MS;
+      if (!canShowLockNotice) {
+        return { state: nextState, effects: {} };
+      }
+      spamRecord.lastSwitchAt = now;
+      const msg = getMessages(nextState.config.language);
+      return {
+        state: {
+          ...nextState,
+          bartenderSpeech: {
+            text: msg.maxSwitchesReachedSpeech,
+            expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+          },
+        },
+        effects: {
+          sfxToPlay: 'chime',
+        },
+      };
+    }
+
     const isSwitchOnCooldown =
       spamRecord.lastSwitchAt > 0 &&
       now - spamRecord.lastSwitchAt < GAMEPLAY_LIMITS.FLAVOR_SWITCH_COOLDOWN_MS;
     if (isSwitchOnCooldown) {
+      registerSpamViolation(spamRecord, now);
       return { state: nextState, effects: {} };
     }
 
@@ -1366,6 +1465,7 @@ export function applyChatToState(
         isSeparateIce: resolved.isSeparateIce,
         isExtraBold: resolved.isExtraBold,
         isExtraCreamy: resolved.isExtraCreamy,
+        flavorSwitchCount: currentOrderSwitches + 1,
       };
     };
 

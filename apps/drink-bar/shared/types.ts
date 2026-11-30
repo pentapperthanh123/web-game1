@@ -210,6 +210,8 @@ export interface DrinkOrder {
   isExtraCreamy?: boolean;
   hasChatSizeRequest?: boolean;
   hasChatToppingRequest?: boolean;
+  flavorSwitchCount?: number;
+  modifierUpdateCount?: number;
   isVip: boolean;
   isSignature: boolean;
   isGlowUpgraded: boolean;

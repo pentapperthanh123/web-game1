@@ -50,6 +50,8 @@ export interface DrinkBarMessages {
   safeZoneLabel: string;
   thanksPrefix: string;
   flavorUpdatedPrefix: string;
+  maxSwitchesReachedSpeech: string;
+  maxModifiersReachedSpeech: string;
   readyLabel: string;
   sugarLess: string;
   sugarSweet: string;
@@ -156,6 +158,9 @@ export interface DrinkBarMessages {
   micModeHint: string;
   vipBoardLabel: string;
   vipBoardHint: string;
+  vipBoardTitle: string;
+  vipBoardWaiting: string;
+  vipBoardFallbackName: string;
   safeZoneToggleLabel: string;
   tiktokConnectTitle: string;
   tiktokPlaceholder: string;
@@ -247,6 +252,8 @@ const EN_MESSAGES: DrinkBarMessages = {
   safeZoneLabel: 'TikTok LIVE Chat Safe Zone (960–1280)',
   thanksPrefix: 'Thanks',
   flavorUpdatedPrefix: 'Switched:',
+  maxSwitchesReachedSpeech: 'Drink locked! No more switches 🙏',
+  maxModifiersReachedSpeech: 'Recipe locked! No more changes 🙏',
   readyLabel: 'READY!',
   sugarLess: 'Less sugar',
   sugarSweet: 'Extra sweet',
@@ -355,6 +362,9 @@ const EN_MESSAGES: DrinkBarMessages = {
   micModeHint: 'Ducks SFX while Host speaks',
   vipBoardLabel: 'VIP Board',
   vipBoardHint: 'Show the VIP board (it only appears once someone sends a gift)',
+  vipBoardTitle: 'VIP GUESTS',
+  vipBoardWaiting: 'Waiting…',
+  vipBoardFallbackName: 'VIP Guest',
   safeZoneToggleLabel: 'Stage Safe-Zone Guide',
   tiktokConnectTitle: 'TikTok LIVE Connect (server/)',
   tiktokPlaceholder: '@username or TikTok Live link...',
@@ -446,6 +456,8 @@ const VI_MESSAGES: DrinkBarMessages = {
   safeZoneLabel: 'Vùng an toàn Chat TikTok LIVE (960–1280)',
   thanksPrefix: 'Cảm ơn',
   flavorUpdatedPrefix: 'Đổi món:',
+  maxSwitchesReachedSpeech: 'Đã khóa món! Không đổi nữa nha 🙏',
+  maxModifiersReachedSpeech: 'Đã khóa vị! Không chỉnh nữa nha 🙏',
   readyLabel: 'XONG LY!',
   sugarLess: 'Ít đường',
   sugarSweet: 'Thêm ngọt',
@@ -556,6 +568,9 @@ const VI_MESSAGES: DrinkBarMessages = {
   micModeHint: 'Giảm âm lượng SFX khi Host nói',
   vipBoardLabel: 'Bảng VIP',
   vipBoardHint: 'Hiện bảng Khách hàng VIP (chỉ hiện khi đã có người tặng quà)',
+  vipBoardTitle: 'KHÁCH HÀNG VIP',
+  vipBoardWaiting: 'Đang chờ…',
+  vipBoardFallbackName: 'Khách VIP',
   safeZoneToggleLabel: 'Vạch vùng chat trên Stage',
   tiktokConnectTitle: 'Kết nối TikTok LIVE (server/)',
   tiktokPlaceholder: '@username hoặc link LIVE TikTok...',
