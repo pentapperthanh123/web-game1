@@ -1,3 +1,4 @@
+import { GAMEPLAY_LIMITS } from './config';
 import type {
   ActiveDrink,
   BrewStageNumber,
@@ -11,7 +12,7 @@ import type {
   SugarLevel,
   ToppingId,
 } from './types';
-import { parseToppingsFromSegment } from './toppings';
+import { mergeUniqueToppings, parseToppingsFromSegment } from './toppings';
 
 export interface DrinkLayers {
   bottomColor: string;
@@ -278,7 +279,6 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'bạc sỉu',
       'bac siu',
       'bacsiu',
-      'bx',
       'white coffee',
     ],
   },
@@ -309,6 +309,10 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     keywords: [
       'cà phê kem muối',
       'ca phe kem muoi',
+      'cafe kem muối',
+      'cafe kem muoi',
+      'cà phê muối đá',
+      'ca phe muoi da',
       'cà phê muối',
       'ca phe muoi',
       'caphe muoi',
@@ -316,14 +320,12 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'cafe muoi',
       'cf kem muối',
       'cf kem muoi',
+      'cf muối đá',
+      'cf muoi da',
       'cf muối',
       'cf muoi',
       'cfmuoi',
       'cfm',
-      'kem muối',
-      'kem muoi',
-      'muối',
-      'muoi',
       'salted coffee',
       'salt coffee',
     ],
@@ -353,6 +355,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     hasCreamCap: true,
     hasSteam: true,
     keywords: [
+      'trà sữa socola',
+      'tra sua socola',
+      'trà sữa cacao',
+      'tra sua cacao',
+      'sữa cacao',
+      'sua cacao',
+      'cacao latte',
       'cacao sữa đá',
       'ca cao sua da',
       'cacao sữa',
@@ -416,8 +425,6 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'cf dừa',
       'cf dua',
       'cfdua',
-      'cốt dừa',
-      'cot dua',
       'coconut coffee',
     ],
   },
@@ -455,18 +462,19 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'tra sua truyen thong',
       'trà sữa thái đỏ',
       'tra sua thai do',
+      'trà sữa latte',
+      'tra sua latte',
+      'hồng trà sữa',
+      'hong tra sua',
       'trà sữa',
       'tra sua',
       'trasua',
       'tstc',
       'ts',
-      'trân châu',
-      'tran chau',
       'milk tea',
       'bubble tea',
       'hong tra',
       'hồng trà',
-      'boba',
     ],
   },
   {
@@ -496,6 +504,9 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     hasBoba: false,
     hasCreamCap: false,
     keywords: [
+      'trà sữa matcha',
+      'tra sua matcha',
+      'ts matcha',
       'matcha latte',
       'matcha sữa',
       'matcha sua',
@@ -514,7 +525,6 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'mat cha',
       'mát cha',
       'matxa',
-      'mc',
     ],
   },
   {
@@ -636,6 +646,8 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'sua tuoi tran chau duong den',
       'sữa tươi trân châu đường nâu',
       'sua tuoi tran chau duong nau',
+      'trà sữa trân châu đường đen',
+      'tra sua tran chau duong den',
       'trà sữa đường đen',
       'tra sua duong den',
       'ts đường đen',
@@ -733,6 +745,10 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'trà đào cam',
       'tra dao cam',
       'tradaocamsa',
+      'hồng trà đào',
+      'hong tra dao',
+      'trà xanh đào',
+      'tra xanh dao',
       'trà đào',
       'tra dao',
       'tradao',
@@ -770,18 +786,28 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'tra chanh gia tay',
       'trà chanh sả',
       'tra chanh sa',
+      'hồng trà chanh',
+      'hong tra chanh',
+      'hồng trà tắc',
+      'hong tra tac',
+      'trà xanh chanh',
+      'tra xanh chanh',
       'trà chanh',
       'tra chanh',
       'trachanh',
       'trà tắc',
       'tra tac',
       'tratac',
+      'nước chanh',
+      'nuoc chanh',
       'chanh tươi',
       'chanh tuoi',
-      'chanh',
+      'chanh đá',
+      'chanh da',
+      'chanh muối',
+      'chanh muoi',
       'lemon tea',
       'lime tea',
-      'lime',
     ],
   },
   {
@@ -815,6 +841,10 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'tra dau tay',
       'trà dâu đá',
       'tra dau da',
+      'hồng trà dâu',
+      'hong tra dau',
+      'trà xanh dâu',
+      'tra xanh dau',
       'trà dâu',
       'tra dau',
       'tradau',
@@ -848,11 +878,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     keywords: [
       'trà vải thiều',
       'tra vai thieu',
+      'hồng trà vải',
+      'hong tra vai',
+      'trà xanh vải',
+      'tra xanh vai',
       'trà vải',
       'tra vai',
       'travai',
-      'vải',
-      'vai',
       'lychee tea',
       'lychee',
     ],
@@ -899,9 +931,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'viet quat',
       'vietquat',
       'vq',
-      'sô đa',
       'soda',
-      'so da',
       'blueberry soda',
       'blueberry',
       'sparkling',
@@ -989,9 +1019,6 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'nước cam',
       'nuoc cam',
       'nuoccam',
-      'nước ép',
-      'nuoc ep',
-      'nuocep',
       'ép cam',
       'ep cam',
       'epcam',
@@ -1004,10 +1031,8 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'cam vat',
       'cam đá',
       'cam da',
-      'cam',
       'orange juice',
       'orange',
-      'juice',
     ],
   },
   {
@@ -1166,13 +1191,17 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       'xoai sua',
       'xoài dầm',
       'xoai dam',
+      'nước ép xoài',
+      'nuoc ep xoai',
+      'nước xoài',
+      'nuoc xoai',
       'ép xoài',
       'ep xoai',
+      'xoài đá',
+      'xoai da',
       'st xoài',
       'st xoai',
       'stxoai',
-      'xoài',
-      'xoai',
       'mango smoothie',
       'mango',
     ],
@@ -1869,44 +1898,71 @@ export function formatBrewStepBadge(
 
 export const ORDER_TRIGGER_KEYWORDS: readonly string[] = [
   'order',
-  'dat',
-  'đặt',
-  'ly',
-  'coc',
-  'cốc',
-  'tach',
-  'tách',
+  'dat mon',
+  'đặt món',
+  'dat nuoc',
+  'đặt nước',
+  'dat ly',
+  'đặt ly',
+  'cho 1 ly',
+  'cho mot ly',
+  'cho một ly',
+  'cho 1 coc',
+  'cho 1 cốc',
+  'cho ly nuoc',
+  'cho ly nước',
+  'cho 1 mon',
+  'cho 1 món',
+  'lam 1 ly',
+  'làm 1 ly',
+  'pha 1 ly',
+  'pha cho',
+  'uong gi cung duoc',
+  'uống gì cũng được',
+  'mon gi cung duoc',
+  'món gì cũng được',
+  'random',
+  'ngau nhien',
+  'ngẫu nhiên',
+  'tuy shop',
+  'tùy shop',
+  'tuy quan',
+  'tùy quán',
   'drink',
-  'uong',
-  'uống',
-  'cho',
-  'lay',
-  'lấy',
-  'lam',
-  'làm',
-  'them',
-  'thêm',
-  'xin',
-  'gui',
-  'gửi',
-  'mua',
-  'me',
-  'play',
 ];
 
 const LESS_SUGAR_KEYWORDS: readonly string[] = [
   'it duong',
   'ít đường',
+  'duong it',
+  'đường ít',
   'it ngot',
   'ít ngọt',
+  'ngot it',
+  'ngọt ít',
+  'bot duong',
+  'bớt đường',
+  'bot ngot',
+  'bớt ngọt',
+  'giam duong',
+  'giảm đường',
+  'giam ngot',
+  'giảm ngọt',
   'less sugar',
   'khong duong',
   'không đường',
+  'khong ngot',
+  'không ngọt',
   'k duong',
   'ko duong',
   'kg duong',
+  'k ngot',
+  'ko ngot',
+  'kg ngot',
   '0 duong',
   '0% duong',
+  '0 ngot',
+  '0% ngot',
   '30 duong',
   '30% duong',
   '50 duong',
@@ -1939,6 +1995,12 @@ const EXTRA_ICE_KEYWORDS: readonly string[] = [
 const LESS_ICE_KEYWORDS: readonly string[] = [
   'it da',
   'ít đá',
+  'da it',
+  'đá ít',
+  'bot da',
+  'bớt đá',
+  'giam da',
+  'giảm đá',
   '50 da',
   '50% da',
   '30 da',
@@ -1948,6 +2010,14 @@ const LESS_ICE_KEYWORDS: readonly string[] = [
 const NO_ICE_KEYWORDS: readonly string[] = [
   'khong da',
   'không đá',
+  'khong lay da',
+  'không lấy đá',
+  'ko lay da',
+  'k lay da',
+  'khong bo da',
+  'không bỏ đá',
+  'ko bo da',
+  'k bo da',
   'k da',
   'ko da',
   'kg da',
@@ -1960,8 +2030,12 @@ const HOT_KEYWORDS: readonly string[] = [
   'nong',
   'nóng',
   'hot',
-  'am',
-  'ấm',
+  'uong am',
+  'uống ấm',
+  'pha am',
+  'pha ấm',
+  'nuoc am',
+  'nước ấm',
 ];
 
 const SEPARATE_ICE_KEYWORDS: readonly string[] = [
@@ -1986,6 +2060,14 @@ const EXTRA_BOLD_KEYWORDS: readonly string[] = [
   'đậm vị',
   'cho dam',
   'cho đậm',
+  'pha dam',
+  'pha đậm',
+  'uong dam',
+  'uống đậm',
+  'dam cafe',
+  'đậm cafe',
+  'dam tra',
+  'đậm trà',
   'nhieu cafe',
   'nhiều cafe',
   'nhieu cf',
@@ -1996,8 +2078,6 @@ const EXTRA_BOLD_KEYWORDS: readonly string[] = [
   'thêm cf',
   'extra shot',
   'double shot',
-  'dam',
-  'đậm',
 ];
 
 const EXTRA_CREAMY_KEYWORDS: readonly string[] = [
@@ -2065,8 +2145,10 @@ const NORMAL_SUGAR_KEYWORDS: readonly string[] = [
   'vừa đường',
   'duong vua',
   'đường vừa',
-  'vua',
-  'vừa',
+  'vua uong',
+  'vừa uống',
+  'vua mieng',
+  'vừa miệng',
   'normal sugar',
 ];
 
@@ -2236,7 +2318,44 @@ const SEGMENT_SPLIT_REGEX = new RegExp(
   'gi'
 );
 const LEADING_QTY_REGEX = /(?:^|[^a-z0-9])(\d{1,2})\s*(?:ly|coc|tach|chai|phan|suat|cai)?\s*$/;
-const TRAILING_QTY_REGEX = /^\s*(?:x|\*)\s*(\d{1,2})(?=[^a-z0-9]|$)/;
+const TRAILING_QTY_REGEX =
+  /^\s*(?:(?:x|\*)\s*(\d{1,2})|(\d{1,2})\s*(?:ly|coc|tach|chai|phan|suat|cai))(?=[^a-z0-9]|$)/;
+const BOLD_COFFEE_MODIFIER_REGEX =
+  /(^|[^a-z])(?:nhieu\s+(?:cafe|ca phe|cf)|extra\s+shot|double\s+shot)(?=[^a-z]|$)/gi;
+const TRAILING_THEM_REGEX = /(?:^|[^a-z])them\s*$/;
+const COFFEE_SHOT_ALIAS_KEYWORDS = new Set(['cafe', 'ca phe', 'caphe', 'cf', 'coffee']);
+
+interface SegmentModifiers {
+  sugarLevel?: SugarLevel;
+  iceLevel?: IceLevel;
+  isHot: boolean;
+  isSeparateIce: boolean;
+  isExtraBold: boolean;
+  isExtraCreamy: boolean;
+  hasChatSizeRequest: boolean;
+  hasChatToppingRequest: boolean;
+}
+
+interface ScannedDrinkMatch {
+  recipeId: RecipeId;
+  matchedKw: string;
+  kwStart: number;
+  kwEnd: number;
+  extraBoldFollowing: boolean;
+}
+
+function createEmptyModifiers(): SegmentModifiers {
+  return {
+    sugarLevel: undefined,
+    iceLevel: undefined,
+    isHot: false,
+    isSeparateIce: false,
+    isExtraBold: false,
+    isExtraCreamy: false,
+    hasChatSizeRequest: false,
+    hasChatToppingRequest: false,
+  };
+}
 
 function matchKeywordToken(normalized: string, rawLower: string, keyword: string): boolean {
   const cleanKw = normalizeChatText(keyword);
@@ -2248,16 +2367,7 @@ function matchAnyKeyword(normalized: string, rawLower: string, keywords: readonl
   return keywords.some((kw) => matchKeywordToken(normalized, rawLower, kw));
 }
 
-function parseSegmentModifiers(segmentNorm: string): {
-  sugarLevel?: SugarLevel;
-  iceLevel?: IceLevel;
-  isHot?: boolean;
-  isSeparateIce?: boolean;
-  isExtraBold?: boolean;
-  isExtraCreamy?: boolean;
-  hasChatSizeRequest?: boolean;
-  hasChatToppingRequest?: boolean;
-} {
+function parseSegmentModifiers(segmentNorm: string): SegmentModifiers {
   let sugarLevel: SugarLevel | undefined;
   if (matchAnyKeyword(segmentNorm, segmentNorm, LESS_SUGAR_KEYWORDS)) {
     sugarLevel = 'LESS';
@@ -2303,6 +2413,101 @@ function parseSegmentModifiers(segmentNorm: string): {
   };
 }
 
+function mergeModifiersIntoTarget(
+  target: Pick<
+    ParsedDrinkOrderItem,
+    'sugarLevel' | 'iceLevel' | 'isHot' | 'isSeparateIce' | 'isExtraBold' | 'isExtraCreamy'
+  >,
+  additions: SegmentModifiers
+): void {
+  if (!target.sugarLevel && additions.sugarLevel) {
+    target.sugarLevel = additions.sugarLevel;
+  }
+  if (!target.iceLevel && additions.iceLevel) {
+    target.iceLevel = additions.iceLevel;
+  }
+  if (!target.isHot && additions.isHot) {
+    target.isHot = true;
+    target.isSeparateIce = false;
+    target.iceLevel = 'NONE';
+  }
+  if (!target.isSeparateIce && additions.isSeparateIce) {
+    target.isSeparateIce = true;
+    target.isHot = false;
+    target.iceLevel = 'NONE';
+  }
+  if (additions.isExtraBold) {
+    target.isExtraBold = true;
+  }
+  if (additions.isExtraCreamy) {
+    target.isExtraCreamy = true;
+  }
+}
+
+function mergeCappedChatToppings(
+  existing: readonly ToppingId[],
+  additions: readonly ToppingId[]
+): ToppingId[] {
+  return mergeUniqueToppings(existing, additions).slice(
+    0,
+    GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP
+  );
+}
+
+function extractBoldCoffeeModifier(segment: string): {
+  cleanedSegment: string;
+  hasExtraBold: boolean;
+} {
+  BOLD_COFFEE_MODIFIER_REGEX.lastIndex = 0;
+  if (!BOLD_COFFEE_MODIFIER_REGEX.test(segment)) {
+    return { cleanedSegment: segment, hasExtraBold: false };
+  }
+  BOLD_COFFEE_MODIFIER_REGEX.lastIndex = 0;
+  const cleanedSegment = segment
+    .replace(BOLD_COFFEE_MODIFIER_REGEX, '$1 ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { cleanedSegment, hasExtraBold: true };
+}
+
+function scanDrinkMatchesInSegment(cleanedSegment: string): ScannedDrinkMatch[] {
+  const matches: ScannedDrinkMatch[] = [];
+  DRINK_SCAN_REGEX.lastIndex = 0;
+
+  let match: RegExpExecArray | null = DRINK_SCAN_REGEX.exec(cleanedSegment);
+  while (match !== null) {
+    const matchedKw = match[2];
+    const recipeId = KEYWORD_TO_RECIPE_MAP.get(matchedKw);
+    if (recipeId) {
+      const kwStart = match.index + match[1].length;
+      const kwEnd = kwStart + matchedKw.length;
+      const prevMatch = matches[matches.length - 1];
+      const betweenPrev = prevMatch ? cleanedSegment.slice(prevMatch.kwEnd, kwStart) : '';
+
+      const isExtraCoffeeShotModifier =
+        Boolean(prevMatch) &&
+        recipeId === 'coffee_milk' &&
+        COFFEE_SHOT_ALIAS_KEYWORDS.has(matchedKw) &&
+        TRAILING_THEM_REGEX.test(betweenPrev);
+
+      if (isExtraCoffeeShotModifier && prevMatch) {
+        prevMatch.extraBoldFollowing = true;
+      } else {
+        matches.push({
+          recipeId,
+          matchedKw,
+          kwStart,
+          kwEnd,
+          extraBoldFollowing: false,
+        });
+      }
+    }
+    match = DRINK_SCAN_REGEX.exec(cleanedSegment);
+  }
+
+  return matches;
+}
+
 function extractQuantityAroundMatch(beforeText: string, afterText: string): {
   quantity: number;
   hasExplicitQty: boolean;
@@ -2314,7 +2519,8 @@ function extractQuantityAroundMatch(beforeText: string, afterText: string): {
   }
   const trailMatch = TRAILING_QTY_REGEX.exec(afterText);
   if (trailMatch) {
-    const num = Math.max(1, Math.min(MAX_QUANTITY_PER_ITEM, Number(trailMatch[1]) || 1));
+    const trailDigits = trailMatch[1] ?? trailMatch[2];
+    const num = Math.max(1, Math.min(MAX_QUANTITY_PER_ITEM, Number(trailDigits) || 1));
     return { quantity: num, hasExplicitQty: true };
   }
   return { quantity: 1, hasExplicitQty: false };
@@ -2323,8 +2529,6 @@ function extractQuantityAroundMatch(beforeText: string, afterText: string): {
 export function parseDrinkChat(text: string): ParsedDrinkChat {
   const rawLower = text.trim().toLowerCase();
   const normalized = normalizeChatText(text);
-  const globalToppingsResult = parseToppingsFromSegment(normalized);
-  const globalToppings = globalToppingsResult.toppings;
 
   const segments = normalized
     .split(SEGMENT_SPLIT_REGEX)
@@ -2332,73 +2536,124 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
     .filter(Boolean);
 
   const items: ParsedDrinkOrderItem[] = [];
+  let pendingLeadingModifiers = createEmptyModifiers();
+  let pendingLeadingToppings: ToppingId[] = [];
+
   for (const segment of segments) {
-    const segToppingRes = parseToppingsFromSegment(segment);
-    const segModifiers = parseSegmentModifiers(segToppingRes.strippedText);
-    const scanText = segToppingRes.strippedText;
-    const seenRecipeInSegment = new Set<RecipeId>();
-    DRINK_SCAN_REGEX.lastIndex = 0;
+    const { cleanedSegment, hasExtraBold } = extractBoldCoffeeModifier(segment);
+    const matches = scanDrinkMatchesInSegment(cleanedSegment);
 
-    let match: RegExpExecArray | null = DRINK_SCAN_REGEX.exec(scanText);
-    while (match !== null) {
-      const matchedKw = match[2];
-      const recipeId = KEYWORD_TO_RECIPE_MAP.get(matchedKw);
-      if (recipeId) {
-        const kwStart = match.index + match[1].length;
-        const kwEnd = kwStart + matchedKw.length;
-        const beforeText = scanText.slice(0, kwStart);
-        const afterText = scanText.slice(kwEnd);
-        const { quantity, hasExplicitQty } = extractQuantityAroundMatch(beforeText, afterText);
-        const itemToppings =
-          segToppingRes.toppings.length > 0 ? segToppingRes.toppings : globalToppings;
-
-        // Collapse redundant alias in the same clause (e.g. "1 cf cà phê" -> 1 Coffee, not 2)
-        if (!seenRecipeInSegment.has(recipeId) || hasExplicitQty) {
-          seenRecipeInSegment.add(recipeId);
-          items.push({
-            recipeId,
-            quantity,
-            sugarLevel: segModifiers.sugarLevel,
-            iceLevel: segModifiers.iceLevel,
-            isHot: segModifiers.isHot,
-            isSeparateIce: segModifiers.isSeparateIce,
-            isExtraBold: segModifiers.isExtraBold,
-            isExtraCreamy: segModifiers.isExtraCreamy,
-            hasChatSizeRequest: segModifiers.hasChatSizeRequest,
-            hasChatToppingRequest: segModifiers.hasChatToppingRequest,
-            toppings: [...itemToppings],
-          });
+    if (matches.length === 0) {
+      // Orphan modifier/topping segment (e.g. "+ kem cheese", ", ít đường") attaches to the previous drink only
+      const segModifiers = parseSegmentModifiers(segment);
+      if (hasExtraBold) {
+        segModifiers.isExtraBold = true;
+      }
+      const segToppings = parseToppingsFromSegment(segment).toppings;
+      const previousItem = items[items.length - 1];
+      if (previousItem) {
+        mergeModifiersIntoTarget(previousItem, segModifiers);
+        if (segToppings.length > 0) {
+          previousItem.toppings = mergeCappedChatToppings(previousItem.toppings, segToppings);
+        }
+      } else {
+        mergeModifiersIntoTarget(pendingLeadingModifiers, segModifiers);
+        if (segToppings.length > 0) {
+          pendingLeadingToppings = mergeCappedChatToppings(pendingLeadingToppings, segToppings);
         }
       }
-      match = DRINK_SCAN_REGEX.exec(scanText);
+      continue;
+    }
+
+    const seenRecipeInSegment = new Set<RecipeId>();
+    for (let i = 0; i < matches.length; i += 1) {
+      const current = matches[i];
+      const spanStart = i === 0 ? 0 : matches[i - 1].kwEnd;
+      const spanEnd = i + 1 < matches.length ? matches[i + 1].kwStart : cleanedSegment.length;
+      const beforeText = cleanedSegment.slice(spanStart, current.kwStart);
+      const rawAfterText = cleanedSegment.slice(current.kwEnd, spanEnd);
+      const afterText =
+        i + 1 < matches.length ? rawAfterText.replace(LEADING_QTY_REGEX, '') : rawAfterText;
+
+      const { quantity, hasExplicitQty } = extractQuantityAroundMatch(beforeText, rawAfterText);
+      const leadingClause = i === 0 ? `${beforeText} ` : '';
+      const ownedModifierText = `${leadingClause}${current.matchedKw} ${afterText}`;
+      // Exclude matchedKw from topping scanner so drink names ("cà phê kem muối", "trà đào", "trà sữa trân châu") never get eaten or mis-flagged as extra toppings
+      const ownedToppingText = `${leadingClause}${afterText}`;
+
+      const itemModifiers = parseSegmentModifiers(ownedModifierText);
+      if (hasExtraBold || current.extraBoldFollowing) {
+        itemModifiers.isExtraBold = true;
+      }
+      const itemToppings = parseToppingsFromSegment(ownedToppingText).toppings;
+
+      // Collapse redundant alias in the same clause (e.g. "1 cf cà phê" -> 1 Coffee, not 2)
+      if (!seenRecipeInSegment.has(current.recipeId) || hasExplicitQty) {
+        seenRecipeInSegment.add(current.recipeId);
+        const newItem: ParsedDrinkOrderItem = {
+          recipeId: current.recipeId,
+          quantity,
+          sugarLevel: itemModifiers.sugarLevel,
+          iceLevel: itemModifiers.iceLevel,
+          isHot: itemModifiers.isHot,
+          isSeparateIce: itemModifiers.isSeparateIce,
+          isExtraBold: itemModifiers.isExtraBold,
+          isExtraCreamy: itemModifiers.isExtraCreamy,
+          hasChatSizeRequest: itemModifiers.hasChatSizeRequest,
+          hasChatToppingRequest: itemModifiers.hasChatToppingRequest,
+          toppings: [...itemToppings],
+        };
+
+        if (items.length === 0) {
+          mergeModifiersIntoTarget(newItem, pendingLeadingModifiers);
+          if (pendingLeadingToppings.length > 0) {
+            newItem.toppings = mergeCappedChatToppings(pendingLeadingToppings, newItem.toppings);
+          }
+          pendingLeadingModifiers = createEmptyModifiers();
+          pendingLeadingToppings = [];
+        }
+
+        items.push(newItem);
+      } else {
+        const previousItem = items[items.length - 1];
+        if (previousItem && previousItem.recipeId === current.recipeId) {
+          mergeModifiersIntoTarget(previousItem, itemModifiers);
+          if (itemToppings.length > 0) {
+            previousItem.toppings = mergeCappedChatToppings(previousItem.toppings, itemToppings);
+          }
+        }
+      }
     }
   }
 
-  const globalModifiers = parseSegmentModifiers(globalToppingsResult.strippedText);
   const firstItem = items[0];
   const matchedRecipe = firstItem?.recipeId;
-  const sugarLevel = firstItem?.sugarLevel ?? globalModifiers.sugarLevel;
-  const iceLevel = firstItem?.iceLevel ?? globalModifiers.iceLevel;
-  const isHot = firstItem?.isHot ?? globalModifiers.isHot ?? false;
-  const isSeparateIce = firstItem?.isSeparateIce ?? globalModifiers.isSeparateIce ?? false;
-  const isExtraBold = firstItem?.isExtraBold ?? globalModifiers.isExtraBold ?? false;
-  const isExtraCreamy = firstItem?.isExtraCreamy ?? globalModifiers.isExtraCreamy ?? false;
+  const sugarLevel = firstItem ? firstItem.sugarLevel : pendingLeadingModifiers.sugarLevel;
+  const iceLevel = firstItem ? firstItem.iceLevel : pendingLeadingModifiers.iceLevel;
+  const isHot = firstItem ? Boolean(firstItem.isHot) : pendingLeadingModifiers.isHot;
+  const isSeparateIce = firstItem
+    ? Boolean(firstItem.isSeparateIce)
+    : pendingLeadingModifiers.isSeparateIce;
+  const isExtraBold = firstItem
+    ? Boolean(firstItem.isExtraBold)
+    : pendingLeadingModifiers.isExtraBold;
+  const isExtraCreamy = firstItem
+    ? Boolean(firstItem.isExtraCreamy)
+    : pendingLeadingModifiers.isExtraCreamy;
   const hasChatSizeRequest = false;
   const hasChatToppingRequest = false;
-  const toppings = firstItem?.toppings ?? globalToppings;
+  const toppings = firstItem ? [...firstItem.toppings] : [...pendingLeadingToppings];
 
   const hasOrderWord = matchAnyKeyword(normalized, rawLower, ORDER_TRIGGER_KEYWORDS);
   const hasFlavorModifier = Boolean(
     matchedRecipe ||
-    globalModifiers.sugarLevel ||
-    globalModifiers.iceLevel ||
-    globalModifiers.isHot ||
-    globalModifiers.isSeparateIce ||
-    globalModifiers.isExtraBold ||
-    globalModifiers.isExtraCreamy ||
-    globalModifiers.hasChatSizeRequest ||
-    globalModifiers.hasChatToppingRequest ||
-    globalToppings.length > 0
+    sugarLevel ||
+    iceLevel ||
+    isHot ||
+    isSeparateIce ||
+    isExtraBold ||
+    isExtraCreamy ||
+    toppings.length > 0
   );
   const isRecruitmentChat =
     items.length === 0 && matchAnyKeyword(normalized, rawLower, RECRUITMENT_CHAT_KEYWORDS);

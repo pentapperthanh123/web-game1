@@ -1,5 +1,5 @@
 import { GAMEPLAY_LIMITS, GIFT_TIER_THRESHOLDS } from './config';
-import type { GiftTier, Language, RecipeId, ToppingId } from './types';
+import type { GiftTier, Language, RecipeId, RecipePipelineType, ToppingId } from './types';
 
 export interface ToppingSpec {
   id: ToppingId;
@@ -187,15 +187,19 @@ interface CompiledToppingKeyword {
   toppingId: ToppingId;
 }
 
+const TOPPING_NEGATION_PREFIX =
+  '(?:khong|ko|k|kg|no|without)(?:\\s+(?:lay|them|bo|cho|can))?';
+
 const COMPILED_TOPPING_KEYWORDS: readonly CompiledToppingKeyword[] = (() => {
   const list: CompiledToppingKeyword[] = [];
+  const seen = new Set<string>();
   for (const spec of TOPPING_LIST) {
     if (spec.id === 'sparkle_aura') continue; // Sparkle aura is reserved for VIP/Gift
     for (const kw of spec.keywords) {
       const normKw = stripAccents(kw.toLowerCase().trim()).replace(/\s+/g, ' ');
-      if (normKw) {
-        list.push({ normKw, toppingId: spec.id });
-      }
+      if (!normKw || seen.has(normKw)) continue;
+      seen.add(normKw);
+      list.push({ normKw, toppingId: spec.id });
     }
   }
   // Sort longest keyword first to match compound phrases before substrings
@@ -211,16 +215,25 @@ export function parseToppingsFromSegment(normalizedText: string): {
   let workingText = normalizedText;
 
   for (const item of COMPILED_TOPPING_KEYWORDS) {
-    if (found.length >= GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP) {
-      break;
+    const escapedKw = escapeRegex(item.normKw);
+    const negatedPattern = new RegExp(
+      `(^|[^a-z])${TOPPING_NEGATION_PREFIX}\\s+${escapedKw}(?=[^a-z]|$)`,
+      'gi'
+    );
+    if (negatedPattern.test(workingText)) {
+      workingText = workingText.replace(negatedPattern, '$1 ').replace(/\s+/g, ' ');
     }
-    const pattern = new RegExp(`(^|[^a-z])${escapeRegex(item.normKw)}([^a-z]|$)`, 'i');
-    if (pattern.test(workingText)) {
-      if (!found.includes(item.toppingId)) {
+
+    const positivePattern = new RegExp(`(^|[^a-z])${escapedKw}(?=[^a-z]|$)`, 'gi');
+    if (positivePattern.test(workingText)) {
+      if (
+        found.length < GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP &&
+        !found.includes(item.toppingId)
+      ) {
         found.push(item.toppingId);
       }
-      // Replace matched topping keyword with spaces so subsequent drink scanners won't collide!
-      workingText = workingText.replace(pattern, '$1 $2').replace(/\s+/g, ' ');
+      // Always strip matched topping keywords (even beyond max cap) so leftover tokens never trigger false drinks
+      workingText = workingText.replace(positivePattern, '$1 ').replace(/\s+/g, ' ');
     }
   }
 
@@ -294,6 +307,33 @@ export function mergeUniqueToppings(
   return Array.from(seen);
 }
 
+const RECIPE_PIPELINE_MAP: Record<RecipeId, RecipePipelineType> = {
+  coffee_black: 'coffee',
+  coffee_milk: 'coffee',
+  bac_xiu: 'coffee',
+  coffee_salt: 'coffee',
+  cacao: 'cacao',
+  coconut_coffee: 'coffee',
+  thai_tea: 'milktea_boba',
+  matcha: 'matcha',
+  thai_green_tea: 'milktea_boba',
+  taro_milk_tea: 'milktea_boba',
+  brown_sugar_milk: 'milktea_boba',
+  strawberry_milk_tea: 'milktea_boba',
+  peach_tea: 'fruit_tea',
+  lime_tea: 'fruit_tea',
+  strawberry_tea: 'fruit_tea',
+  lychee_tea: 'fruit_tea',
+  berry_soda: 'soda',
+  passion_soda: 'soda',
+  blue_citrus: 'juice_smoothie',
+  watermelon_juice: 'juice_smoothie',
+  avocado_smoothie: 'juice_smoothie',
+  strawberry_smoothie: 'juice_smoothie',
+  mango_smoothie: 'juice_smoothie',
+  guava_juice: 'juice_smoothie',
+};
+
 const PIPELINE_TOPPING_POOL_MAP: Record<RecipePipelineType, readonly ToppingId[]> = {
   matcha: MATCHA_TOPPING_ROTATION,
   milktea_boba: BASIC_TOPPING_ROTATION,
@@ -309,7 +349,7 @@ export function pickNextMissingTopping(
   pool: readonly ToppingId[] = BASIC_TOPPING_ROTATION,
   recipeId?: RecipeId
 ): ToppingId {
-  const pipeline = recipeId ? RECIPE_MAP[recipeId]?.recipeType : undefined;
+  const pipeline = recipeId ? RECIPE_PIPELINE_MAP[recipeId] : undefined;
   const activePool = (pipeline && PIPELINE_TOPPING_POOL_MAP[pipeline]) || pool;
   for (const candidate of activePool) {
     if (!current.includes(candidate)) {

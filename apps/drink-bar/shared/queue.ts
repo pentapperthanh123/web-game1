@@ -684,7 +684,8 @@ export function getUserBatchCupsCount(user: ViewerProfile): number {
 
 function resolveUpdatedOrderPreferences(
   targetOrder: DrinkOrder,
-  parsed: ReturnType<typeof parseDrinkChat>
+  parsed: ReturnType<typeof parseDrinkChat>,
+  isUserUnlocked: boolean
 ): {
   recipeId: RecipeId;
   sugarLevel: SugarLevel;
@@ -693,6 +694,8 @@ function resolveUpdatedOrderPreferences(
   isSeparateIce: boolean;
   isExtraBold: boolean;
   isExtraCreamy: boolean;
+  toppings: ToppingId[];
+  requestedLockedTopping: boolean;
   isRecipeChanged: boolean;
   hasAnyChange: boolean;
 } {
@@ -733,8 +736,25 @@ function resolveUpdatedOrderPreferences(
     ? Boolean(parsed.isExtraCreamy)
     : Boolean(parsed.isExtraCreamy || targetOrder.isExtraCreamy);
 
+  const requestedToppings = parsed.toppings ?? [];
+  const requestedLockedTopping = requestedToppings.length > 0 && !isUserUnlocked;
+  let toppings: ToppingId[] = [...targetOrder.toppings];
+  if (requestedToppings.length > 0 && isUserUnlocked) {
+    toppings = isRecipeChanged
+      ? requestedToppings.slice(0, GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP)
+      : mergeUniqueToppings(targetOrder.toppings, requestedToppings).slice(
+          0,
+          GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP
+        );
+  }
+
+  const toppingsChanged =
+    toppings.length !== targetOrder.toppings.length ||
+    toppings.some((topping, idx) => topping !== targetOrder.toppings[idx]);
+
   const hasAnyChange =
     isRecipeChanged ||
+    toppingsChanged ||
     sugarLevel !== targetOrder.sugarLevel ||
     iceLevel !== targetOrder.iceLevel ||
     isHot !== Boolean(targetOrder.isHot) ||
@@ -750,6 +770,8 @@ function resolveUpdatedOrderPreferences(
     isSeparateIce,
     isExtraBold,
     isExtraCreamy,
+    toppings,
+    requestedLockedTopping,
     isRecipeChanged,
     hasAnyChange,
   };
@@ -858,6 +880,8 @@ export function applyChatToState(
     remainingStageSpace
   );
 
+  const isUserUnlocked = (nextState.unlockedToppingUserIds ?? []).includes(userId);
+
   const isPureModifierUpdate =
     isAlreadyQueued &&
     !parsed.recipeId &&
@@ -867,7 +891,8 @@ export function applyChatToState(
         parsed.isHot ||
         parsed.isSeparateIce ||
         parsed.isExtraBold ||
-        parsed.isExtraCreamy
+        parsed.isExtraCreamy ||
+        parsed.toppings.length > 0
     );
 
   // Order cooldown: 1.2s when queue is free to allow continuous ordering, 5s when other people are queued
@@ -910,14 +935,14 @@ export function applyChatToState(
         ? parsed.items.flatMap((item) =>
             Array.from({ length: item.quantity }, () => ({
               recipeId: item.recipeId,
-              sugarLevel: item.sugarLevel ?? parsed.sugarLevel ?? 'NORMAL',
-              iceLevel: item.iceLevel ?? parsed.iceLevel ?? 'NORMAL',
-              isHot: item.isHot ?? parsed.isHot ?? false,
-              isSeparateIce: item.isSeparateIce ?? parsed.isSeparateIce ?? false,
-              isExtraBold: item.isExtraBold ?? parsed.isExtraBold ?? false,
-              isExtraCreamy: item.isExtraCreamy ?? parsed.isExtraCreamy ?? false,
-              hasChatSizeRequest: item.hasChatSizeRequest ?? parsed.hasChatSizeRequest ?? false,
-              hasChatToppingRequest: item.hasChatToppingRequest ?? parsed.hasChatToppingRequest ?? false,
+              sugarLevel: item.sugarLevel ?? 'NORMAL',
+              iceLevel: item.iceLevel ?? 'NORMAL',
+              isHot: Boolean(item.isHot),
+              isSeparateIce: Boolean(item.isSeparateIce),
+              isExtraBold: Boolean(item.isExtraBold),
+              isExtraCreamy: Boolean(item.isExtraCreamy),
+              hasChatSizeRequest: Boolean(item.hasChatSizeRequest),
+              hasChatToppingRequest: Boolean(item.hasChatToppingRequest),
               toppings: [...item.toppings],
             }))
           )
@@ -938,7 +963,6 @@ export function applyChatToState(
             },
           ];
 
-    const isUserUnlocked = (nextState.unlockedToppingUserIds ?? []).includes(userId);
     const requestedAnyTopping = requestedSpecs.some((s) => s.toppings.length > 0);
     let hadFollowHint = false;
 
@@ -1168,13 +1192,34 @@ export function applyChatToState(
       return { state: nextState, effects: {} };
     }
 
-    const resolved = resolveUpdatedOrderPreferences(targetOrder, parsed);
+    const resolved = resolveUpdatedOrderPreferences(targetOrder, parsed, isUserUnlocked);
     const nextRecipeId = resolved.recipeId;
     const { isRecipeChanged, hasAnyChange } = resolved;
 
     // CASE 1: The user repeatedly typed the exact same order (e.g. typing "matcha" multiple times).
     // Do NOT treat this as a flavor switch. Reassure them their drink is in queue without spamming.
     if (!hasAnyChange) {
+      if (resolved.requestedLockedTopping) {
+        const msg = getMessages(nextState.config.language);
+        return {
+          state: {
+            ...nextState,
+            bartenderSpeech: {
+              text: msg.toppingFollowHintSpeech,
+              expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+            },
+          },
+          effects: {
+            sfxToPlay: 'chat_pop',
+            ttsHint: {
+              kind: 'follow_hint',
+              nickname: user.nickname,
+              recipeId: targetOrder.recipeId,
+            },
+          },
+        };
+      }
+
       const WAITING_REMINDER_COOLDOWN_MS = 4000;
       const canShowReminder =
         spamRecord.lastReminderAt === 0 ||
@@ -1203,12 +1248,20 @@ export function applyChatToState(
       };
     }
 
-    // CASE 2: The drink recipe is the same, but the user adjusted preference (sugar, ice, hot, bold, creamy).
+    // CASE 2: The drink recipe is the same, but the user adjusted preference (sugar, ice, hot, bold, creamy, toppings).
     if (!isRecipeChanged) {
+      const nextSecretCombo = resolveSecretCombo(targetOrder.recipeId, resolved.toppings);
+      const nextSecretComboName = nextSecretCombo
+        ? resolveSecretComboName(targetOrder.recipeId, resolved.toppings, nextState.config.language) ??
+          undefined
+        : undefined;
+
       const updateOrder = (order: DrinkOrder): DrinkOrder => {
         if (order.orderId !== targetOrderId) return order;
         return {
           ...order,
+          toppings: resolved.toppings,
+          secretComboName: nextSecretComboName,
           sugarLevel: resolved.sugarLevel,
           iceLevel: resolved.iceLevel,
           isHot: resolved.isHot,
@@ -1278,10 +1331,7 @@ export function applyChatToState(
           now
         );
       }
-      const nextToppings =
-        isUserUnlocked && parsed.toppings && parsed.toppings.length > 0
-          ? parsed.toppings
-          : order.toppings;
+      const nextToppings = resolved.toppings;
       const nextSecretCombo = resolveSecretCombo(nextRecipeId, nextToppings);
       const nextSecretComboName = nextSecretCombo
         ? resolveSecretComboName(nextRecipeId, nextToppings, nextState.config.language) ?? undefined
