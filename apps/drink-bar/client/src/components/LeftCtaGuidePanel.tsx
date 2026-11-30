@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Gift, Heart, MessageCircle, Music, Sparkles, Star, type LucideIcon } from 'lucide-react';
+import { Crown, Heart, MessageCircle, Music, Sparkles, Star, type LucideIcon } from 'lucide-react';
 import { GAMEPLAY_LIMITS, GIFT_TIER_THRESHOLDS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getMessages } from '@shared/i18n';
@@ -8,7 +8,7 @@ import { useDrinkBarStore } from '../store/drinkBarStore';
 
 interface DanceGuideRow {
   labelKey: 'btnDanceSmall' | 'btnDanceMedium' | 'btnDanceLarge' | 'btnDanceSuper';
-  /** Gift value that unlocks this dance — shown as a gift icon + number, without any gift wording. */
+  /** Gift value that unlocks this dance — shown as a bare number, without any gift wording or icon. */
   minValue: number;
   Icon: LucideIcon;
   rowClass: string;
@@ -158,8 +158,7 @@ export const LeftCtaGuidePanel: React.FC = () => {
                   <Icon className={`w-3 h-3 shrink-0 ${iconClass}`} strokeWidth={2.6} />
                   <span className="truncate">{msg[labelKey]}</span>
                 </span>
-                <span className="shrink-0 inline-flex items-center gap-[2px] rounded-full bg-[#FFFDF9] border-[1.5px] border-[#3B2820] pl-[3px] pr-1 py-[1px] text-[9px] font-black text-[#3B2820] leading-none">
-                  <Gift className="w-[11px] h-[11px] text-[#E84A6F] shrink-0" strokeWidth={2.6} aria-hidden="true" />
+                <span className="shrink-0 min-w-[20px] text-center rounded-full bg-[#FFFDF9] border-[1.5px] border-[#3B2820] px-1 py-[1px] text-[9px] font-black text-[#3B2820] leading-none">
                   {minValue}
                 </span>
               </div>
