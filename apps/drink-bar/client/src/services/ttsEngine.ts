@@ -539,6 +539,16 @@ class DrinkBarTtsEngine {
       existingPendingReady.text = mergedText;
       existingPendingReady.fallbackTexts = [mergedFallback, shortNameFallback];
       existingPendingReady.createdAt = Date.now();
+
+      // Preempt any active lower-priority speech (order chatter, start_brew, banter, idle) immediately
+      if (
+        this.isSpeaking &&
+        this.currentPriority !== null &&
+        this.currentPriority >= PRIORITY_START_BREW
+      ) {
+        this.cancelCurrentUtterance();
+        this.pumpNext();
+      }
       return;
     }
 
@@ -926,10 +936,17 @@ class DrinkBarTtsEngine {
         this.queue = this.queue.filter(
           (q) => q.priority === PRIORITY_DONATE || q.slotKind === 'order'
         );
+        this.queue.unshift(item);
       } else {
         this.queue = this.queue.filter((q) => q.priority < PRIORITY_IDLE);
+        // Insert after any PRIORITY_DONATE items, but ahead of all lower priority items
+        const firstLowerIdx = this.queue.findIndex((q) => q.priority > item.priority);
+        if (firstLowerIdx === -1) {
+          this.queue.push(item);
+        } else {
+          this.queue.splice(firstLowerIdx, 0, item);
+        }
       }
-      this.queue.unshift(item);
       if (this.isSpeaking) {
         this.cancelCurrentUtterance();
       }
@@ -958,10 +975,12 @@ class DrinkBarTtsEngine {
 
     if (this.queue.length > GAMEPLAY_LIMITS.TTS_MAX_QUEUE_ITEMS) {
       let dropIdx = -1;
+      let lowestUrgencyPriority = -1;
       for (let i = this.queue.length - 1; i >= 0; i -= 1) {
-        if (this.queue[i].priority > PRIORITY_DONATE) {
+        const p = this.queue[i].priority;
+        if (p > PRIORITY_DONATE && p > lowestUrgencyPriority) {
+          lowestUrgencyPriority = p;
           dropIdx = i;
-          break;
         }
       }
       if (dropIdx !== -1) {
