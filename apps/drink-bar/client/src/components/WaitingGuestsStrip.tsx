@@ -764,7 +764,12 @@ const StandingChibiSvg: React.FC<{
 };
 
 const ChibiFallbackPortrait: React.FC<{ bgColor: string }> = ({ bgColor }) => (
-  <svg viewBox="0 0 52 52" className="w-full h-full block" aria-hidden="true">
+  <svg
+    viewBox="0 0 52 52"
+    className="w-full h-full block"
+    aria-hidden="true"
+    style={{ width: '100%', height: '100%', aspectRatio: '1 / 1' }}
+  >
     <rect width="52" height="52" fill={bgColor} />
     <circle cx="26" cy="27" r="14.5" fill={SKIN_COLOR} stroke={OUTLINE_COLOR} strokeWidth="2.2" />
     <path
@@ -807,6 +812,13 @@ const AvatarPortraitImg: React.FC<{
         draggable={false}
         onError={() => setFailedUrl(avatarUrl ?? null)}
         className="w-full h-full object-cover object-center rounded-full block"
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          borderRadius: '9999px',
+          aspectRatio: '1 / 1',
+        }}
       />
     );
   }
@@ -825,8 +837,16 @@ const GuestHeadAvatarBadge: React.FC<{
     <div
       className="absolute top-[14px] left-1/2 -translate-x-1/2 w-[52px] h-[52px] aspect-square shrink-0 rounded-full overflow-hidden z-20 flex items-center justify-center shadow-[0_2px_0_rgba(59,40,32,0.32)]"
       style={{
+        width: '52px',
+        height: '52px',
+        minWidth: '52px',
+        minHeight: '52px',
+        maxWidth: '52px',
+        maxHeight: '52px',
         border: `2.6px solid ${ringBorderColor}`,
         backgroundColor: avatarUrl ? '#FFFDF9' : bgColor,
+        borderRadius: '9999px',
+        aspectRatio: '1 / 1',
       }}
     >
       <AvatarPortraitImg nickname={nickname} avatarUrl={avatarUrl} bgColor={bgColor} />
@@ -1298,6 +1318,8 @@ export const WaitingGuestsStrip: React.FC = () => {
                   style={{
                     border: `2px solid ${ringColor}`,
                     backgroundColor: bgColor,
+                    borderRadius: '9999px',
+                    aspectRatio: '1 / 1',
                   }}
                 >
                   <AvatarPortraitImg

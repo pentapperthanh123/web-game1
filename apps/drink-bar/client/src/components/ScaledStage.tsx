@@ -13,15 +13,6 @@ interface ViewportStageLayout {
 }
 
 function computeViewportStageLayout(width: number, height: number): ViewportStageLayout {
-  if (height > width) {
-    return {
-      scaleX: width / STAGE_METRICS.WIDTH,
-      scaleY: height / STAGE_METRICS.HEIGHT,
-      offsetX: 0,
-      offsetY: 0,
-    };
-  }
-
   const uniformScale = Math.min(width / STAGE_METRICS.WIDTH, height / STAGE_METRICS.HEIGHT);
   return {
     scaleX: uniformScale,
