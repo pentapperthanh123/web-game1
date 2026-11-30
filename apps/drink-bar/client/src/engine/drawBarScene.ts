@@ -1462,8 +1462,8 @@ function renderCounterStructure(
   // Cute scalloped pastel trim rủ nhẹ beneath counter top ledge
   drawCounterScallopedTrim(ctx, bodyY);
 
-  // Mid-level horizontal trim rail + centered mini sweet bar plaque
-  const trimY = bodyY + 42;
+  // Horizontal trim rail + centered order plaque, kept high so front-row guests (y >= 746) never cover it
+  const trimY = bodyY + COUNTER_GUIDE_RAIL_OFFSET_Y;
   roundedRectPath(ctx, 18, trimY, WIDTH - 36, 10, 4.5);
   ctx.fillStyle = DRINK_BAR_PALETTE.COUNTER_PANEL;
   ctx.fill();
@@ -2865,19 +2865,93 @@ function drawCounterScallopedTrim(ctx: CanvasRenderingContext2D, bodyY: number):
   ctx.restore();
 }
 
-interface CounterGuideRowSpec {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rowBg: string;
-  rowBorder: string;
+// Order call-to-action plaque on the counter front: a pastel pill tied to the rail with two ribbon bows.
+// Only the order guide: an unanswered gift call-to-action makes a quiet stream look flopped.
+const COUNTER_GUIDE_RAIL_OFFSET_Y = 21;
+const COUNTER_GUIDE_PLAQUE_H = 26;
+const COUNTER_GUIDE_BADGE_W = 74;
+const COUNTER_GUIDE_BADGE_H = 18;
+const COUNTER_GUIDE_TEXT_FONT = '800 10.5px "Fredoka", "Nunito", sans-serif';
+const COUNTER_GUIDE_BADGE_FONT = '900 8.5px "Fredoka", "Nunito", sans-serif';
+
+interface CounterGuidePalette {
+  plaqueFill: string;
+  dotBorder: string;
   badgeTop: string;
   badgeBottom: string;
-  badgeTextColor: string;
-  badgeLabel: string;
+  badgeText: string;
   text: string;
-  textColor: string;
+  bow: string;
+  heart: string;
+}
+
+const COUNTER_GUIDE_OPEN: CounterGuidePalette = {
+  plaqueFill: '#FFFDF9',
+  dotBorder: 'rgba(244, 139, 163, 0.55)',
+  badgeTop: '#FFE0EA',
+  badgeBottom: '#F7AFC4',
+  badgeText: '#7A2340',
+  text: '#5C2A3A',
+  bow: '#F7A8BF',
+  heart: '#F48BA3',
+};
+
+const COUNTER_GUIDE_PAUSED: CounterGuidePalette = {
+  plaqueFill: '#FFF1F3',
+  dotBorder: 'rgba(194, 59, 90, 0.45)',
+  badgeTop: '#FBD3DC',
+  badgeBottom: '#F29EB0',
+  badgeText: '#881337',
+  text: '#881337',
+  bow: '#E88AA0',
+  heart: '#D9667F',
+};
+
+/** Little cartoon heart (point down) centred on (cx, cy). */
+function traceHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
+  const s = size * 0.5;
+  ctx.moveTo(cx, cy + s * 0.9);
+  ctx.bezierCurveTo(cx - s * 1.25, cy + s * 0.05, cx - s * 0.75, cy - s * 0.95, cx, cy - s * 0.35);
+  ctx.bezierCurveTo(cx + s * 0.75, cy - s * 0.95, cx + s * 1.25, cy + s * 0.05, cx, cy + s * 0.9);
+}
+
+/** Four-point sparkle star centred on (cx, cy). */
+function traceSparkle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
+  const inner = r * 0.32;
+  ctx.moveTo(cx, cy - r);
+  ctx.quadraticCurveTo(cx + inner, cy - inner, cx + r, cy);
+  ctx.quadraticCurveTo(cx + inner, cy + inner, cx, cy + r);
+  ctx.quadraticCurveTo(cx - inner, cy + inner, cx - r, cy);
+  ctx.quadraticCurveTo(cx - inner, cy - inner, cx, cy - r);
+}
+
+/** Ribbon bow tying the plaque to the rail. */
+function drawRibbonBow(ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string): void {
+  ctx.save();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.fillStyle = color;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.quadraticCurveTo(cx + side * 9, cy - 8, cx + side * 9, cy - 1);
+    ctx.quadraticCurveTo(cx + side * 9, cy + 6, cx, cy);
+    ctx.fill();
+    ctx.stroke();
+    // Ribbon tail
+    ctx.beginPath();
+    ctx.moveTo(cx + side * 1.5, cy + 1);
+    ctx.lineTo(cx + side * 5, cy + 9);
+    ctx.lineTo(cx + side * 2.5, cy + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawMiniCupIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
@@ -2888,79 +2962,30 @@ function drawMiniCupIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number):
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = 1.25;
 
-  // Mini takeaway matcha cup + straw
+  // Mini takeaway cup with dome lid + straw
   ctx.beginPath();
-  ctx.moveTo(1.2, -2.5);
-  ctx.lineTo(2.6, -5.6);
+  ctx.moveTo(1.2, -3.2);
+  ctx.lineTo(2.8, -6.4);
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(-3.2, -2.5);
-  ctx.lineTo(3.2, -2.5);
-  ctx.lineTo(2.4, 4.4);
-  ctx.lineTo(-2.4, 4.4);
+  ctx.moveTo(-3.4, -2.5);
+  ctx.lineTo(3.4, -2.5);
+  ctx.lineTo(2.5, 4.6);
+  ctx.lineTo(-2.5, 4.6);
   ctx.closePath();
-  ctx.fillStyle = '#8CC87A';
+  ctx.fillStyle = '#FFFDF9';
   ctx.fill();
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(-3.7, -2.5);
-  ctx.lineTo(3.7, -2.5);
+  ctx.ellipse(0, -2.6, 3.9, 1.6, 0, Math.PI, 0);
+  ctx.fillStyle = '#FFE4EC';
+  ctx.fill();
   ctx.stroke();
 
   ctx.restore();
 }
-
-function drawCounterGuideRow(
-  ctx: CanvasRenderingContext2D,
-  spec: CounterGuideRowSpec
-): void {
-  const badgeW = 76;
-  const badgeH = 16;
-  const badgeX = spec.x + 3;
-  const badgeY = spec.y + (spec.height - badgeH) * 0.5;
-  const midY = spec.y + spec.height * 0.5;
-
-  // Soft tinted row strip
-  roundedRectPath(ctx, spec.x, spec.y, spec.width, spec.height, 6.5);
-  ctx.fillStyle = spec.rowBg;
-  ctx.fill();
-  ctx.lineWidth = 1.1;
-  ctx.strokeStyle = spec.rowBorder;
-  ctx.stroke();
-
-  // Tactile pill badge with cartoon outline
-  const badgeGrad = ctx.createLinearGradient(0, badgeY, 0, badgeY + badgeH);
-  badgeGrad.addColorStop(0, spec.badgeTop);
-  badgeGrad.addColorStop(1, spec.badgeBottom);
-  roundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 5);
-  ctx.fillStyle = badgeGrad;
-  ctx.fill();
-  ctx.lineWidth = 1.4;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
-
-  drawMiniCupIcon(ctx, badgeX + 11, badgeY + badgeH * 0.5);
-
-  ctx.font = '900 8.5px "Fredoka", "Nunito", sans-serif';
-  ctx.fillStyle = spec.badgeTextColor;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(spec.badgeLabel, badgeX + 46, midY + 0.6);
-
-  ctx.font = '800 10.5px "Fredoka", "Nunito", sans-serif';
-  ctx.fillStyle = spec.textColor;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(spec.text, badgeX + badgeW + 9, midY + 0.6);
-}
-
-// Single-row plaque: only the order guide. The "Tặng Hoa / Quà để Barista nhảy" gift row was removed
-// because an unanswered gift call-to-action makes a quiet stream look flopped.
-const COUNTER_GUIDE_ROW_H = 20;
-const COUNTER_GUIDE_ROW_INSET_Y = 5.5;
-const COUNTER_GUIDE_PLAQUE_H = COUNTER_GUIDE_ROW_H + COUNTER_GUIDE_ROW_INSET_Y * 2;
 
 function drawCounterGuideBanner(
   ctx: CanvasRenderingContext2D,
@@ -2969,163 +2994,241 @@ function drawCounterGuideBanner(
   ordersPaused = false
 ): void {
   const msg = getMessages(language);
-  const badgeAreaW = 76 + 9;
-  const rowInnerPad = 3;
-  const framePadX = 7;
-  const rightTextPad = 24;
+  const palette = ordersPaused ? COUNTER_GUIDE_PAUSED : COUNTER_GUIDE_OPEN;
+  const padX = 4;
+  const textGap = 10;
+  const heartAreaW = 22;
 
   ctx.save();
-  ctx.font = '800 10.5px "Fredoka", "Nunito", sans-serif';
+  ctx.font = COUNTER_GUIDE_TEXT_FONT;
   // Size for the wider of both texts so the plaque keeps one width when orders get paused
   const maxTextW = Math.max(
     ctx.measureText(msg.counterOrderText).width,
     ctx.measureText(msg.counterOrderPausedText).width
   );
-
   const plaqueW = Math.min(
-    520,
-    Math.max(330, Math.ceil(framePadX * 2 + rowInnerPad + badgeAreaW + maxTextW + rightTextPad))
+    540,
+    Math.max(330, Math.ceil(padX * 2 + COUNTER_GUIDE_BADGE_W + textGap + maxTextW + heartAreaW))
   );
   const plaqueH = COUNTER_GUIDE_PLAQUE_H;
-  const plaqueX = Math.round(360 - plaqueW * 0.5);
+  const plaqueX = Math.round(WIDTH * 0.5 - plaqueW * 0.5);
   const plaqueY = Math.round(trimY + 5 - plaqueH * 0.5);
+  const radius = plaqueH * 0.5;
+  const midY = plaqueY + plaqueH * 0.5;
 
-  // Brass rail mounting brackets clipping signboard cleanly to counter rail
-  const bracketY = trimY + 1;
-  for (const bx of [plaqueX - 5, plaqueX + plaqueW - 2]) {
-    roundedRectPath(ctx, bx, bracketY, 7, 8, 2.5);
-    ctx.fillStyle = '#D99B66';
-    ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-    ctx.stroke();
-
-    ctx.fillStyle = '#FFF3D1';
-    ctx.beginPath();
-    ctx.arc(bx + 3.5, bracketY + 4, 1.1, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Crisp cartoon drop shadow matching wall boards
-  roundedRectPath(ctx, plaqueX, plaqueY + 3, plaqueW, plaqueH, 11);
-  ctx.fillStyle = 'rgba(59, 40, 32, 0.28)';
+  // Soft cartoon drop shadow
+  roundedRectPath(ctx, plaqueX, plaqueY + 2.5, plaqueW, plaqueH, radius);
+  ctx.fillStyle = 'rgba(59, 40, 32, 0.24)';
   ctx.fill();
 
-  // Outer cream wooden signboard frame
-  roundedRectPath(ctx, plaqueX, plaqueY, plaqueW, plaqueH, 11);
-  ctx.fillStyle = '#FFFDF9';
+  // Cream pill body
+  roundedRectPath(ctx, plaqueX, plaqueY, plaqueW, plaqueH, radius);
+  ctx.fillStyle = palette.plaqueFill;
   ctx.fill();
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.2;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
-  // Warm pastel interior gradient
-  const innerGrad = ctx.createLinearGradient(0, plaqueY + 3, 0, plaqueY + plaqueH - 3);
-  innerGrad.addColorStop(0, '#FFFDFB');
-  innerGrad.addColorStop(1, '#FFF5F8');
-  roundedRectPath(ctx, plaqueX + 3, plaqueY + 3, plaqueW - 6, plaqueH - 6, 8.5);
-  ctx.fillStyle = innerGrad;
+  // Dotted pink stitch just inside the rim
+  ctx.save();
+  ctx.setLineDash([1.6, 3.4]);
+  ctx.lineCap = 'round';
+  roundedRectPath(ctx, plaqueX + 3.5, plaqueY + 3.5, plaqueW - 7, plaqueH - 7, radius - 3.5);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = palette.dotBorder;
+  ctx.stroke();
+  ctx.restore();
+
+  // Candy-pink order badge with a mini cup
+  const badgeX = plaqueX + padX;
+  const badgeY = midY - COUNTER_GUIDE_BADGE_H * 0.5;
+  const badgeGrad = ctx.createLinearGradient(0, badgeY, 0, badgeY + COUNTER_GUIDE_BADGE_H);
+  badgeGrad.addColorStop(0, palette.badgeTop);
+  badgeGrad.addColorStop(1, palette.badgeBottom);
+  roundedRectPath(ctx, badgeX, badgeY, COUNTER_GUIDE_BADGE_W, COUNTER_GUIDE_BADGE_H, COUNTER_GUIDE_BADGE_H * 0.5);
+  ctx.fillStyle = badgeGrad;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  // Glossy highlight on the badge
+  roundedRectPath(ctx, badgeX + 5, badgeY + 2.5, COUNTER_GUIDE_BADGE_W - 10, 4, 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
   ctx.fill();
 
-  // Subtle top bevel highlight
+  drawMiniCupIcon(ctx, badgeX + 12, midY + 0.5);
+
+  ctx.font = COUNTER_GUIDE_BADGE_FONT;
+  ctx.fillStyle = palette.badgeText;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(
+    ordersPaused ? msg.counterOrderPausedBadge : msg.counterOrderBadge,
+    badgeX + 12 + (COUNTER_GUIDE_BADGE_W - 12) * 0.5,
+    midY + 0.6
+  );
+
+  ctx.font = COUNTER_GUIDE_TEXT_FONT;
+  ctx.fillStyle = palette.text;
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    ordersPaused ? msg.counterOrderPausedText : msg.counterOrderText,
+    badgeX + COUNTER_GUIDE_BADGE_W + textGap,
+    midY + 0.6
+  );
+
+  // Tiny heart at the right end
   ctx.beginPath();
-  ctx.moveTo(plaqueX + 12, plaqueY + 3.5);
-  ctx.lineTo(plaqueX + plaqueW - 12, plaqueY + 3.5);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-  ctx.lineWidth = 1.4;
+  traceHeart(ctx, plaqueX + plaqueW - heartAreaW * 0.5 - 2, midY + 0.5, 9);
+  ctx.fillStyle = palette.heart;
+  ctx.fill();
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
-  drawCounterGuideRow(ctx, {
-    x: plaqueX + framePadX,
-    y: plaqueY + COUNTER_GUIDE_ROW_INSET_Y,
-    width: plaqueW - framePadX * 2,
-    height: COUNTER_GUIDE_ROW_H,
-    rowBg: ordersPaused ? '#FDE4E8' : '#FFF1F6',
-    rowBorder: ordersPaused ? '#DF9AA8' : '#F3C8D8',
-    badgeTop: ordersPaused ? '#FBCFD7' : '#FCDCE8',
-    badgeBottom: ordersPaused ? '#F29EB0' : '#F5B5CB',
-    badgeTextColor: ordersPaused ? '#881337' : '#7A2340',
-    badgeLabel: ordersPaused ? msg.counterOrderPausedBadge : msg.counterOrderBadge,
-    text: ordersPaused ? msg.counterOrderPausedText : msg.counterOrderText,
-    textColor: ordersPaused ? '#881337' : '#3B2820',
-  });
+  // Ribbon bows tying both ends to the rail
+  drawRibbonBow(ctx, plaqueX - 2, midY, palette.bow);
+  drawRibbonBow(ctx, plaqueX + plaqueW + 2, midY, palette.bow);
 
   ctx.restore();
 }
 
-const CUSTOMER_LANE_CENTERS: readonly number[] = [232, 488];
+const { LOBBY_MAT_TOP_Y, LOBBY_MAT_BOTTOM_Y, SAFE_CHAT_START_Y } = STAGE_METRICS;
+const LOBBY_MAT_X = 16;
+const LOBBY_MAT_W = WIDTH - LOBBY_MAT_X * 2;
+const LOBBY_MAT_H = LOBBY_MAT_BOTTOM_Y - LOBBY_MAT_TOP_Y;
+const LOBBY_MAT_RADIUS = 26;
+const LOBBY_GINGHAM_STEP = 22;
+const LOBBY_LACE_STEP = 16;
+/** Lane centres for the paw-print trails (left / right waiting lanes). */
+const CUSTOMER_LANE_CENTERS: readonly number[] = [168, 552];
+const PAW_TRAIL_STEPS = 3;
 
+/** Cat paw print (pad + three toes), pointing up toward the counter. */
+function tracePawPrint(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
+  ctx.moveTo(cx + size * 0.62, cy + size * 0.2);
+  ctx.ellipse(cx, cy + size * 0.2, size * 0.62, size * 0.48, 0, 0, Math.PI * 2);
+  for (const [dx, dy] of [[-0.62, -0.5], [0, -0.78], [0.62, -0.5]] as const) {
+    const tx = cx + dx * size;
+    const ty = cy + dy * size;
+    ctx.moveTo(tx + size * 0.24, ty);
+    ctx.arc(tx, ty, size * 0.24, 0, Math.PI * 2);
+  }
+}
+
+/**
+ * Pastel picnic-gingham lobby mat with lace trim, white stitching and tiny hearts / sparkles.
+ * Ends at LOBBY_MAT_BOTTOM_Y so nothing sits under the TikTok chat (SAFE_CHAT_START_Y and below).
+ */
 function drawCustomerFloorMat(ctx: CanvasRenderingContext2D, hasQueuedGuests = true): void {
-  // Soft warm ambient floor shadow cast beneath the bar kickplate
-  const floorShadow = ctx.createLinearGradient(0, COUNTER_END_Y, 0, COUNTER_END_Y + 32);
+  ctx.save();
+
+  // Soft warm floor shadow cast beneath the bar kickplate
+  const floorShadow = ctx.createLinearGradient(0, COUNTER_END_Y, 0, COUNTER_END_Y + 28);
   floorShadow.addColorStop(0, 'rgba(59, 40, 32, 0.16)');
   floorShadow.addColorStop(1, 'rgba(59, 40, 32, 0)');
   ctx.fillStyle = floorShadow;
-  ctx.fillRect(0, COUNTER_END_Y + 1, WIDTH, 32);
+  ctx.fillRect(0, COUNTER_END_Y + 1, WIDTH, 28);
 
-  // Full-width cozy pastel floor runner framing dynamic guest queue cleanly across lower floor
-  const matX = 22;
-  const matY = COUNTER_END_Y + 4;
-  const matW = 676;
-  const matH = 184;
+  const matX = LOBBY_MAT_X;
+  const matY = LOBBY_MAT_TOP_Y;
+  const matW = LOBBY_MAT_W;
+  const matH = LOBBY_MAT_H;
 
   // Ground drop shadow
-  roundedRectPath(ctx, matX + 2, matY + 4, matW, matH, 24);
-  ctx.fillStyle = 'rgba(181, 115, 120, 0.13)';
+  roundedRectPath(ctx, matX + 2, matY + 4, matW, matH, LOBBY_MAT_RADIUS);
+  ctx.fillStyle = 'rgba(181, 115, 120, 0.16)';
   ctx.fill();
 
-  // Soft pastel cream-rose runner body
-  const matGrad = ctx.createLinearGradient(matX, matY, matX, matY + matH);
+  // Cream-rose base
+  const matGrad = ctx.createLinearGradient(0, matY, 0, matY + matH);
   matGrad.addColorStop(0, '#FFF9FB');
-  matGrad.addColorStop(0.55, '#FDF0F5');
-  matGrad.addColorStop(1, '#F9E1EA');
-  roundedRectPath(ctx, matX, matY, matW, matH, 24);
+  matGrad.addColorStop(1, '#FDEAF1');
+  roundedRectPath(ctx, matX, matY, matW, matH, LOBBY_MAT_RADIUS);
   ctx.fillStyle = matGrad;
   ctx.fill();
-  ctx.lineWidth = 2.0;
-  ctx.strokeStyle = 'rgba(196, 130, 133, 0.55)';
+
+  // Pink gingham: translucent stripes both ways (crossings read darker, like woven picnic cloth)
+  ctx.save();
+  roundedRectPath(ctx, matX, matY, matW, matH, LOBBY_MAT_RADIUS);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(247, 168, 191, 0.16)';
+  for (let x = matX + 6; x < matX + matW; x += LOBBY_GINGHAM_STEP * 2) {
+    ctx.fillRect(x, matY, LOBBY_GINGHAM_STEP, matH);
+  }
+  for (let y = matY + 8; y < matY + matH; y += LOBBY_GINGHAM_STEP * 2) {
+    ctx.fillRect(matX, y, matW, LOBBY_GINGHAM_STEP);
+  }
+  ctx.restore();
+
+  // Rim
+  roundedRectPath(ctx, matX, matY, matW, matH, LOBBY_MAT_RADIUS);
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#E7A3B8';
   ctx.stroke();
 
-  // Inner stitched border
+  // White lace scallops hanging just inside the top edge
+  ctx.beginPath();
+  const laceY = matY + 1.5;
+  const laceStart = matX + LOBBY_MAT_RADIUS - 6;
+  const laceEnd = matX + matW - LOBBY_MAT_RADIUS + 6;
+  for (let x = laceStart; x + LOBBY_LACE_STEP <= laceEnd; x += LOBBY_LACE_STEP) {
+    ctx.moveTo(x, laceY);
+    ctx.arc(x + LOBBY_LACE_STEP * 0.5, laceY, LOBBY_LACE_STEP * 0.5, Math.PI, 0, true);
+  }
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fill();
+  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = 'rgba(231, 163, 184, 0.85)';
+  ctx.stroke();
+
+  // White running stitch
   ctx.save();
-  ctx.setLineDash([6, 5]);
-  roundedRectPath(ctx, matX + 9, matY + 9, matW - 18, matH - 18, 17);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(212, 146, 157, 0.48)';
+  ctx.setLineDash([7, 5]);
+  ctx.lineCap = 'round';
+  roundedRectPath(ctx, matX + 9, matY + 13, matW - 18, matH - 21, LOBBY_MAT_RADIUS - 9);
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
   ctx.stroke();
   ctx.restore();
 
-  // Dual symmetric pastel lane guides (Lane 0 x=248, Lane 1 x=472): only drawn when guests exist!
+  // Corner charms: pink hearts bottom, butter-yellow sparkles top
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.beginPath();
+  traceHeart(ctx, matX + 26, matY + matH - 20, 11);
+  traceHeart(ctx, matX + matW - 26, matY + matH - 20, 11);
+  ctx.fillStyle = '#F7A8BF';
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  traceSparkle(ctx, matX + 30, matY + 26, 6.5);
+  traceSparkle(ctx, matX + matW - 30, matY + 26, 6.5);
+  ctx.fillStyle = '#FCE397';
+  ctx.fill();
+  ctx.stroke();
+
+  // Paw-print trails walking up each waiting lane toward the counter (only with guests)
   if (hasQueuedGuests) {
-    for (let i = 0; i < CUSTOMER_LANE_CENTERS.length; i += 1) {
-      const lx = CUSTOMER_LANE_CENTERS[i];
-      roundedRectPath(ctx, lx - 58, matY + 15, 116, matH - 30, 16);
-      ctx.fillStyle = 'rgba(244, 166, 190, 0.12)';
-      ctx.fill();
-
-      // Subtle upward chevron hinting queue direction toward counter
-      ctx.strokeStyle = 'rgba(196, 130, 133, 0.36)';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(lx - 8, matY + 32);
-      ctx.lineTo(lx, matY + 25);
-      ctx.lineTo(lx + 8, matY + 32);
-      ctx.stroke();
-
-      // Soft standing-spot pad for back guest
-      ctx.fillStyle = 'rgba(217, 155, 156, 0.22)';
-      ctx.beginPath();
-      ctx.ellipse(lx, matY + matH - 22, 44, 9.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+    ctx.beginPath();
+    for (const laneX of CUSTOMER_LANE_CENTERS) {
+      for (let i = 0; i < PAW_TRAIL_STEPS; i += 1) {
+        const side = i % 2 === 0 ? -1 : 1;
+        tracePawPrint(ctx, laneX + side * 10, matY + matH - 24 - i * 30, 6.5);
+      }
     }
+    ctx.fillStyle = 'rgba(231, 140, 166, 0.30)';
+    ctx.fill();
   }
 
-  // Gentle floor-to-chat transition tint below y=956 so bottom TikTok chat zone stays open & balanced
-  const chatFloorFade = ctx.createLinearGradient(0, 956, 0, 1020);
+  // Gentle floor-to-chat tint below the mat so the TikTok chat zone stays open & balanced
+  const chatFloorFade = ctx.createLinearGradient(0, SAFE_CHAT_START_Y - 4, 0, SAFE_CHAT_START_Y + 60);
   chatFloorFade.addColorStop(0, 'rgba(247, 213, 224, 0)');
   chatFloorFade.addColorStop(1, 'rgba(244, 198, 214, 0.22)');
   ctx.fillStyle = chatFloorFade;
-  ctx.fillRect(0, 956, WIDTH, 64);
+  ctx.fillRect(0, SAFE_CHAT_START_Y - 4, WIDTH, 64);
+
+  ctx.restore();
 }
 
 const JUICER_FRUIT_VISIBLE_END = 0.44;

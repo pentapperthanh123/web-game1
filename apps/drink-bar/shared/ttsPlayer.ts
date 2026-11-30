@@ -53,14 +53,19 @@ export function selectPreferredSpeechVoice(
   return exactMatch ?? langMatches[0];
 }
 
+interface ActiveHtmlAudioHandle {
+  audio: HTMLAudioElement;
+  blobUrl: string;
+}
+
 class SharedGoogleTtsPlayer {
   private readonly bufferCache = new Map<string, ArrayBuffer>();
   private readonly inFlightFetches = new Map<string, Promise<ArrayBuffer | null>>();
-  private activeSeq = 0;
+  private stopEpoch = 0;
+  private activePlaybackCount = 0;
   private hasSucceededGoogleTts = false;
-  private activeHtmlAudio: HTMLAudioElement | null = null;
-  private activeBlobUrl: string | null = null;
-  private activeWatchdog: ReturnType<typeof setTimeout> | null = null;
+  private readonly activeHtmlAudios = new Set<ActiveHtmlAudioHandle>();
+  private readonly activeWatchdogs = new Set<ReturnType<typeof setTimeout>>();
   private cachedVoices: SpeechSynthesisVoice[] = [];
   private voicesBound = false;
   private pendingSpeakOnUnlock: TtsSpeakRequest | null = null;
@@ -107,11 +112,15 @@ class SharedGoogleTtsPlayer {
   }
 
   public stopAll(): void {
-    this.activeSeq += 1;
+    this.stopEpoch += 1;
+    this.activePlaybackCount = 0;
     this.pendingSpeakOnUnlock = null;
-    this.clearWatchdog();
+    for (const timer of this.activeWatchdogs) {
+      clearTimeout(timer);
+    }
+    this.activeWatchdogs.clear();
     sharedSoundEngine.stopVoiceAudio();
-    this.cleanupHtmlAudio();
+    this.cleanupAllHtmlAudios();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -123,7 +132,7 @@ class SharedGoogleTtsPlayer {
   }
 
   public async speak(req: TtsSpeakRequest): Promise<void> {
-    const seq = ++this.activeSeq;
+    const epoch = this.stopEpoch;
     const text = req.text.trim();
     if (!text) {
       req.onFinish();
@@ -131,30 +140,48 @@ class SharedGoogleTtsPlayer {
     }
 
     let finished = false;
+    let countedActive = false;
+    let localWatchdog: ReturnType<typeof setTimeout> | null = null;
+
+    const clearLocalWatchdog = () => {
+      if (!localWatchdog) return;
+      clearTimeout(localWatchdog);
+      this.activeWatchdogs.delete(localWatchdog);
+      localWatchdog = null;
+    };
+
+    const markPlaybackStarted = () => {
+      if (countedActive || finished) return;
+      countedActive = true;
+      this.activePlaybackCount += 1;
+      sharedSoundEngine.setTtsDucking(true);
+    };
+
     const finishOnce = () => {
       if (finished) return;
       finished = true;
-      this.clearWatchdog();
-      if (seq === this.activeSeq) {
-        sharedSoundEngine.setTtsDucking(false);
+      clearLocalWatchdog();
+      if (countedActive) {
+        this.activePlaybackCount = Math.max(0, this.activePlaybackCount - 1);
+        if (this.activePlaybackCount === 0) {
+          sharedSoundEngine.setTtsDucking(false);
+        }
       }
       req.onFinish();
     };
 
-    this.armWatchdog(GAMEPLAY_LIMITS.TTS_WATCHDOG_MS, () => {
-      if (seq === this.activeSeq) {
-        sharedSoundEngine.stopVoiceAudio();
-        this.cleanupHtmlAudio();
-      }
+    localWatchdog = setTimeout(() => {
+      localWatchdog = null;
       finishOnce();
-    });
+    }, GAMEPLAY_LIMITS.TTS_WATCHDOG_MS);
+    this.activeWatchdogs.add(localWatchdog);
 
     const rate = req.rate ?? GAMEPLAY_LIMITS.TTS_RATE;
     const volume = Math.max(0.15, Math.min(1, req.volume ?? 0.85));
 
     // Try real Chị Google audio via `/api/tts?provider=google` first
     let audioBuf = await this.fetchGoogleTtsBuffer(text, req.language);
-    if (seq !== this.activeSeq) {
+    if (epoch !== this.stopEpoch) {
       finishOnce();
       return;
     }
@@ -166,7 +193,7 @@ class SharedGoogleTtsPlayer {
         const cleanFallback = fallbackText.trim();
         if (!cleanFallback) continue;
         audioBuf = await this.fetchGoogleTtsBuffer(cleanFallback, req.language);
-        if (seq !== this.activeSeq) {
+        if (epoch !== this.stopEpoch) {
           finishOnce();
           return;
         }
@@ -177,18 +204,20 @@ class SharedGoogleTtsPlayer {
     if (audioBuf) {
       this.hasSucceededGoogleTts = true;
       if (req.allowIframeRelay && !sharedSoundEngine.isUnlocked() && req.onBlockedRelay?.()) {
+        clearLocalWatchdog();
         return;
       }
 
-      sharedSoundEngine.setTtsDucking(true);
+      markPlaybackStarted();
       req.onStart?.();
 
       const playedViaWebAudio = await sharedSoundEngine.playVoiceAudioBuffer(
         audioBuf,
         rate,
-        finishOnce
+        finishOnce,
+        GAMEPLAY_LIMITS.TTS_MAX_CONCURRENT_VOICES > 1
       );
-      if (seq !== this.activeSeq) {
+      if (epoch !== this.stopEpoch) {
         finishOnce();
         return;
       }
@@ -198,12 +227,19 @@ class SharedGoogleTtsPlayer {
 
       // If WebAudio failed inside Live Preview iframe, relay to Admin host cleanly
       if (req.allowIframeRelay && req.onBlockedRelay?.()) {
-        sharedSoundEngine.setTtsDucking(false);
+        clearLocalWatchdog();
+        if (countedActive) {
+          countedActive = false;
+          this.activePlaybackCount = Math.max(0, this.activePlaybackCount - 1);
+          if (this.activePlaybackCount === 0) {
+            sharedSoundEngine.setTtsDucking(false);
+          }
+        }
         return;
       }
 
       const playedViaHtmlAudio = await this.playViaHtmlAudio(audioBuf, rate, volume, finishOnce);
-      if (seq !== this.activeSeq) {
+      if (epoch !== this.stopEpoch) {
         finishOnce();
         return;
       }
@@ -227,10 +263,12 @@ class SharedGoogleTtsPlayer {
 
     // Fallback: If iframe lacks gesture, relay to Admin parent first before browser speechSynthesis
     if (req.allowIframeRelay && !sharedSoundEngine.isUnlocked() && req.onBlockedRelay?.()) {
+      clearLocalWatchdog();
       return;
     }
 
-    this.speakViaSpeechSynthesis(req, seq, finishOnce);
+    markPlaybackStarted();
+    this.speakViaSpeechSynthesis(req, epoch, finishOnce);
   }
 
   private async fetchGoogleTtsBuffer(
@@ -300,39 +338,39 @@ class SharedGoogleTtsPlayer {
   ): Promise<boolean> {
     if (typeof Audio === 'undefined' || typeof URL === 'undefined') return false;
     try {
-      this.cleanupHtmlAudio();
+      while (this.activeHtmlAudios.size >= GAMEPLAY_LIMITS.TTS_MAX_CONCURRENT_VOICES) {
+        const oldest = this.activeHtmlAudios.values().next().value;
+        if (!oldest) break;
+        this.cleanupSingleHtmlAudio(oldest);
+      }
       const blob = new Blob([arrayBuffer.slice(0)], { type: 'audio/mpeg' });
       const blobUrl = URL.createObjectURL(blob);
       const audio = new Audio(blobUrl);
+      audio.preservesPitch = true;
       audio.playbackRate = rate;
       audio.volume = volume;
-      this.activeHtmlAudio = audio;
-      this.activeBlobUrl = blobUrl;
+      const handle: ActiveHtmlAudioHandle = { audio, blobUrl };
+      this.activeHtmlAudios.add(handle);
 
       audio.onended = () => {
-        if (this.activeHtmlAudio === audio) {
-          this.cleanupHtmlAudio();
-        }
+        this.cleanupSingleHtmlAudio(handle);
         onDone();
       };
       audio.onerror = () => {
-        if (this.activeHtmlAudio === audio) {
-          this.cleanupHtmlAudio();
-        }
+        this.cleanupSingleHtmlAudio(handle);
         onDone();
       };
 
       await audio.play();
       return true;
     } catch {
-      this.cleanupHtmlAudio();
       return false;
     }
   }
 
   private speakViaSpeechSynthesis(
     req: TtsSpeakRequest,
-    seq: number,
+    epoch: number,
     finishOnce: () => void
   ): void {
     if (
@@ -362,16 +400,15 @@ class SharedGoogleTtsPlayer {
         utterance.voice = voice;
       }
 
-      sharedSoundEngine.setTtsDucking(true);
       req.onStart?.();
 
       utterance.onend = () => {
-        if (seq === this.activeSeq) {
+        if (epoch === this.stopEpoch) {
           finishOnce();
         }
       };
       utterance.onerror = (err) => {
-        if (seq !== this.activeSeq) return;
+        if (epoch !== this.stopEpoch) return;
         const reason = (err as SpeechSynthesisErrorEvent).error;
         if ((reason === 'not-allowed' || reason === 'audio-busy') && req.allowIframeRelay) {
           if (req.onBlockedRelay?.()) {
@@ -392,36 +429,25 @@ class SharedGoogleTtsPlayer {
     }
   }
 
-  private cleanupHtmlAudio(): void {
-    if (this.activeHtmlAudio) {
-      try {
-        this.activeHtmlAudio.onended = null;
-        this.activeHtmlAudio.onerror = null;
-        this.activeHtmlAudio.pause();
-      } catch {
-        // Ignore cleanup errors
-      }
-      this.activeHtmlAudio = null;
+  private cleanupSingleHtmlAudio(handle: ActiveHtmlAudioHandle): void {
+    this.activeHtmlAudios.delete(handle);
+    try {
+      handle.audio.onended = null;
+      handle.audio.onerror = null;
+      handle.audio.pause();
+    } catch {
+      // Ignore cleanup errors
     }
-    if (this.activeBlobUrl) {
-      try {
-        URL.revokeObjectURL(this.activeBlobUrl);
-      } catch {
-        // Ignore revoke errors
-      }
-      this.activeBlobUrl = null;
+    try {
+      URL.revokeObjectURL(handle.blobUrl);
+    } catch {
+      // Ignore revoke errors
     }
   }
 
-  private armWatchdog(ms: number, cb: () => void): void {
-    this.clearWatchdog();
-    this.activeWatchdog = setTimeout(cb, ms);
-  }
-
-  private clearWatchdog(): void {
-    if (this.activeWatchdog) {
-      clearTimeout(this.activeWatchdog);
-      this.activeWatchdog = null;
+  private cleanupAllHtmlAudios(): void {
+    for (const handle of Array.from(this.activeHtmlAudios)) {
+      this.cleanupSingleHtmlAudio(handle);
     }
   }
 }

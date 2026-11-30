@@ -73,6 +73,9 @@ export type ToppingId =
   | 'coffee_jelly'
   | 'egg_pudding';
 
+/** Fruit flavour shot mixed into a milky base (see shared/flavors.ts). */
+export type FlavorShotId = 'strawberry' | 'blueberry' | 'peach';
+
 export type SugarLevel = 'LESS' | 'NORMAL' | 'SWEET';
 
 export type IceLevel = 'NONE' | 'LESS' | 'NORMAL' | 'EXTRA';
@@ -174,6 +177,8 @@ export type SfxKind =
   | 'chat_pop'
   | 'like_pop'
   | 'wake_pop'
+  | 'yawn'
+  | 'startled'
   | 'dance_jingle';
 
 export type CoreEventType =
@@ -194,6 +199,8 @@ export interface ViewerProfile {
 
 export interface NormalizedLiveEvent {
   type: CoreEventType;
+  /** Same value on every instance that receives this event (dedupes gifts across synced stages). */
+  eventId?: string;
   platform?: string;
   source?: 'REAL' | 'SIMULATOR' | 'AUTOBOT';
   timestamp: number;
@@ -273,6 +280,10 @@ export interface DrinkOrder {
   isSignature: boolean;
   isGlowUpgraded: boolean;
   secretComboName?: string;
+  /** Fruit flavour mixed in ("matcha dâu"): purée layer at the cup bottom + special name. */
+  flavorShot?: FlavorShotId;
+  /** Viewer asked for a drink that normally has pearls "không trân châu". */
+  noBuiltInPearls?: boolean;
   createdAt: number;
   lastActiveAt?: number;
   /** Admin mishap test: this order always gets this mishap (bypasses rate & cooldown). */
@@ -297,6 +308,8 @@ export interface FinishedDrink {
   isVip: boolean;
   isSignature: boolean;
   secretComboName?: string;
+  flavorShot?: FlavorShotId;
+  noBuiltInPearls?: boolean;
   completedAt: number;
   mishapKind?: MishapKind;
   /** Gift glow upgrade (medium+ gift): golden aura behind the cup. */
@@ -344,6 +357,9 @@ export interface DrinkBarConfig {
   maxOrdersPerUser: number; // 0 = unlimited orders per viewer
   ordersPaused?: boolean;
   ordersPausedUpdatedAt?: number;
+  /** Auto-spawn a virtual guest order when the bar stays completely empty. */
+  idleAutoOrderEnabled?: boolean;
+  idleAutoOrderUpdatedAt?: number;
   /** Mishap chance per order in percent (0 = off); doubled during an order storm. */
   mishapRatePercent?: number;
 }
@@ -396,6 +412,11 @@ export interface DrinkBarLiveState {
   danceStyle: DanceStyle;
   pendingDances?: PendingDanceItem[];
   vipLeaderboard?: VipLeaderEntry[];
+  /**
+   * Gift events already applied (newest last). Travels with snapshots: an instance that adopted a peer's
+   * snapshot skips the same gift when its own copy of the event arrives later.
+   */
+  recentGiftEventIds?: string[];
   guestBubbles: GuestBubble[];
   unlockedToppingUserIds: string[];
   lastEventAt: number;
@@ -428,8 +449,8 @@ export type DrinkBarAdminActionName =
   | 'SET_AUTO_RESTOCK'
   | 'SET_UNLIMITED_INVENTORY'
   | 'SET_MAX_ORDERS_PER_USER'
-  | 'SET_MAX_ORDERS_PER_USER'
   | 'SET_ORDERS_PAUSED'
+  | 'SET_IDLE_AUTO_ORDER'
   | 'SPEAK_CUSTOM_TEXT'
   | 'UNLOCK_USER_TOPPINGS'
   | 'TEST_BARISTA_EXPRESSION'
@@ -462,6 +483,8 @@ export interface DrinkBarAdminActionPayload {
   maxOrdersPerUser?: number;
   ordersPaused?: boolean;
   ordersPausedUpdatedAt?: number;
+  idleAutoOrderEnabled?: boolean;
+  idleAutoOrderUpdatedAt?: number;
   speechText?: string;
   showSpeechBubble?: boolean;
   userId?: string;

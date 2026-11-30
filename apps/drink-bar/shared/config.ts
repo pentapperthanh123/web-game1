@@ -34,6 +34,7 @@ export const DRINK_BAR_STORAGE_KEYS = {
   MANUAL_TTS_HISTORY: 'drink_bar_manual_tts_history_v1',
   UNLOCKED_TOPPING_USERS: 'drink_bar_unlocked_topping_users_v1',
   MISHAP_RATE: 'drink_bar_mishap_rate',
+  IDLE_AUTO_ORDER: 'drink_bar_idle_auto_order_v1',
 } as const;
 
 export const DEFAULT_TIKTOK_USERNAME = 'bap.daily.lifestyle99' as const;
@@ -87,6 +88,10 @@ export const STAGE_METRICS = {
   GUESTS_END_X: 635,
   GUESTS_TOP_Y: 680,
   GUESTS_BOTTOM_Y: 956,
+  /** Lobby floor mat (waiting lane + empty-lobby CTA); its bottom stays above the TikTok chat zone. */
+  LOBBY_MAT_TOP_Y: 834,
+  LOBBY_MAT_BOTTOM_Y: 952,
+  /** TikTok LIVE chat overlays everything from here down: keep stage content above it. */
   SAFE_CHAT_START_Y: 960,
 } as const;
 
@@ -160,9 +165,12 @@ export const ORDER_STORM = {
   RECOVER_HAPPY_MS: 1200,
   /** Short panicked face when a storm starts or a new order interrupts the exhausted flop. */
   PANIC_BURST_MS: 700,
-  /** Level 1 alternates focused / panicked: panicked for PANIC_SLICE_MS of every PANIC_CYCLE_MS. */
-  LEVEL_1_PANIC_CYCLE_MS: 3000,
-  LEVEL_1_PANIC_SLICE_MS: 800,
+  /** Level 1 flashes panicked briefly every 10s instead of constantly. */
+  LEVEL_1_PANIC_CYCLE_MS: 10000,
+  LEVEL_1_PANIC_SLICE_MS: 1200,
+  /** Level 2 shows dizzy briefly every 12s (calm focused brewing in between) instead of non-stop shaking. */
+  LEVEL_2_DIZZY_CYCLE_MS: 12000,
+  LEVEL_2_DIZZY_SLICE_MS: 2200,
   /** Arm animation speed multiplier during level 1 (visual only; brew time is unchanged). */
   LEVEL_1_HAND_SPEED: 1.2,
   /** Admin "Test Bão Đơn" button pushes this many random orders. */
@@ -176,6 +184,9 @@ export const BARISTA_FACE_TIMING = {
   BLINK_MAX_INTERVAL_SEC: 5,
   BLINK_DURATION_SEC: 0.14,
   EXPRESSION_TEST_MS: 6000,
+  /** While brewing the face is mostly normal; the concentrating (tongue-out) face shows FOCUS_SLICE_MS of every FOCUS_CYCLE_MS. */
+  FOCUS_CYCLE_MS: 7000,
+  FOCUS_SLICE_MS: 1500,
 } as const;
 
 export interface IdleActionStep {
@@ -301,7 +312,7 @@ export const MISHAP_TEST_ORDERS: Readonly<
 > = {
   forgot_topping: { recipeId: 'peach_tea', iceLevel: 'NORMAL', sugarLevel: 'NORMAL', toppings: ['pudding_jelly'] },
   wrong_ice: { recipeId: 'lime_tea', iceLevel: 'NONE', sugarLevel: 'NORMAL', toppings: [] },
-  too_much_sugar: { recipeId: 'coffee_milk', iceLevel: 'NORMAL', sugarLevel: 'LESS', toppings: [] },
+  too_much_sugar: { recipeId: 'coffee_black', iceLevel: 'NORMAL', sugarLevel: 'LESS', toppings: [] },
   shaker_overflow: { recipeId: 'thai_tea', iceLevel: 'NORMAL', sugarLevel: 'NORMAL', toppings: [] },
   dropped_ice: { recipeId: 'strawberry_tea', iceLevel: 'NORMAL', sugarLevel: 'NORMAL', toppings: [] },
   bonus_topping: { recipeId: 'matcha', iceLevel: 'NORMAL', sugarLevel: 'NORMAL', toppings: [] },
@@ -382,14 +393,17 @@ export const GAMEPLAY_LIMITS = {
   LOW_STOCK_THRESHOLD_ML: 250,
   GIFT_RESUPPLY_ML: 500,
   AUTO_RESTOCK_DELAY_MS: 45000,
-  TTS_RATE: 1.15,
-  TURBO_TTS_RATE: 1.38,
+  TTS_RATE: 1.2,
+  TURBO_TTS_RATE: 1.2,
+  TTS_MAX_CONCURRENT_VOICES: 1,
   TTS_PITCH: 1.08,
   TTS_IDLE_INITIAL_MIN_MS: 350,
   TTS_IDLE_INITIAL_MAX_MS: 650,
   /** Random gap between empty-shop idle lines (measured from the end of the previous line). */
   IDLE_TTS_MIN_MS: 15000,
   IDLE_TTS_MAX_MS: 22000,
+  /** The sleepy line (spoken as the barista yawns into a doze) needs this much silence before it. */
+  SLEEPY_TTS_MIN_SILENCE_MS: 6000,
   TTS_LIKE_COOLDOWN_MS: 12000,
   TTS_DUCK_FACTOR: 0.28,
   TTS_SFX_DUCK_FACTOR: 0.85,
@@ -404,6 +418,8 @@ export const GAMEPLAY_LIMITS = {
   MAX_CHAT_TOPPINGS_PER_CUP: 2,
   TTS_FOLLOW_HINT_COOLDOWN_MS: 15000,
   UNLOCKED_USERS_MAX_TRACKED: 500,
+  /** Gift event ids remembered in the synced state, so a gift two stage instances both receive counts once. */
+  RECENT_GIFT_EVENT_IDS_MAX: 64,
   CAFE_BGM_URL: '/audio/cafe-bgm.mp3',
   // All tracks: Kevin MacLeod (incompetech.com), CC BY 4.0 — credits in admin/public/audio/CREDITS.md
   CAFE_BGM_PLAYLIST: [
@@ -423,6 +439,18 @@ export const GAMEPLAY_LIMITS = {
   CTA_SLIDE_INTERVAL_MS: 6500,
 } as const;
 
+/**
+ * Pre-rendered SFX files (scripts/render-sfx.mjs → admin/public/audio). Fetched and decoded once when the
+ * audio context starts, then replayed from memory; a kind with no loaded file falls back to its synth version
+ * (or stays silent). Drop in a real recording under the same file name to replace one.
+ */
+export const SFX_SAMPLES: Readonly<Partial<Record<SfxKind, { url: string; gain: number; minIntervalMs: number }>>> = {
+  // "Ting ting" when a drink is ready (unthrottled & clear over TTS/BGM)
+  chime: { url: '/audio/sfx-ready-bell.mp3', gain: 0.95, minIntervalMs: 0 },
+  yawn: { url: '/audio/sfx-yawn.mp3', gain: 0.75, minIntervalMs: 2000 },
+  startled: { url: '/audio/sfx-startled.mp3', gain: 0.7, minIntervalMs: 1500 },
+};
+
 export const GIFT_TIER_THRESHOLDS = {
   SMALL_MIN: 1,
   SMALL_MAX: 4,
@@ -434,6 +462,26 @@ export const GIFT_TIER_THRESHOLDS = {
 } as const;
 
 export const MAX_ORDERS_PER_USER_OPTIONS = [1, 2, 3, 5, 0] as const;
+
+export const IDLE_AUTO_ORDER_RULES = {
+  /** Short wait (seconds) right after toggling ON while the bar is already empty. */
+  INITIAL_TRIGGER_SEC: 2,
+  /** Random quiet duration (seconds) with empty bar before a virtual guest places 1 order. */
+  MIN_IDLE_SEC: 10,
+  MAX_IDLE_SEC: 15,
+  /** Chance to include an ice or sugar modifier in the virtual guest's chat order. */
+  MODIFIER_CHANCE: 0.35,
+  /** Chance to include a compatible topping in the virtual guest's chat order. */
+  TOPPING_CHANCE: 0.28,
+  /** Mirror preview defers to an active primary stage while external snapshots arrive within this window. */
+  EXTERNAL_PEER_TTL_MS: 6000,
+  /** User ID prefix identifying client-generated idle virtual guests. */
+  USER_ID_PREFIX: 'idle_guest_',
+  /** Avatar background palette for DiceBear virtual guest avatars. */
+  AVATAR_BG_LIST: 'ffd5dc,d1d4f9,c0aede,b6e3f4,ffdfbf',
+  /** Number of recent recipes remembered to avoid immediate back-to-back repeats. */
+  RECENT_RECIPE_MEMORY: 3,
+} as const;
 
 export const DEFAULT_DRINK_BAR_CONFIG: DrinkBarConfig = {
   language: 'VI',
@@ -452,6 +500,8 @@ export const DEFAULT_DRINK_BAR_CONFIG: DrinkBarConfig = {
   maxOrdersPerUser: 1,
   ordersPaused: false,
   ordersPausedUpdatedAt: 0,
+  idleAutoOrderEnabled: false,
+  idleAutoOrderUpdatedAt: 0,
   mishapRatePercent: DEFAULT_MISHAP_RATE,
 };
 

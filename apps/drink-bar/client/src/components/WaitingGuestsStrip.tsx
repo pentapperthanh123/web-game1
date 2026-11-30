@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Crown, Sparkles } from 'lucide-react';
-import { GAMEPLAY_LIMITS } from '@shared/config';
+import { Crown, Heart, Sparkles } from 'lucide-react';
+import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { normalizeUserId } from '@shared/queue';
-import type { DrinkOrder } from '@shared/types';
+import { getRecipeLabel } from '@shared/recipes';
+import type { DrinkOrder, FinishedDrink, Language, RecipeId } from '@shared/types';
+import { MiniDrinkSvg } from './MiniDrinkSvg';
 import type { CelebratingGuestState, GuestLaneIndex } from '../store/drinkBarStore';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 
@@ -38,44 +40,47 @@ const BLUSH_COLOR = '#F48BA3';
 const CHIBI_STROKE_WIDTH = 2.5;
 const MAX_PER_LANE = 12;
 
-// Symmetric non-crossing S-path lanes on left (lane 0) and right (lane 1):
-// Guests walk straight forward along their own lane toward the counter without criss-crossing left <-> right!
-const LEFT_LANE_SLOTS: readonly Omit<FloorSlotCoord, 'zIndex'>[] = [
-  { left: 248, top: 746, scale: 0.8 },
-  { left: 152, top: 746, scale: 0.78 },
-  { left: 56, top: 746, scale: 0.76 },
-  { left: 56, top: 824, scale: 0.62 },
-  { left: 152, top: 824, scale: 0.62 },
-  { left: 248, top: 824, scale: 0.62 },
-  { left: 248, top: 890, scale: 0.54 },
-  { left: 152, top: 890, scale: 0.54 },
-  { left: 56, top: 890, scale: 0.54 },
-  { left: 104, top: 916, scale: 0.48 },
-  { left: 200, top: 916, scale: 0.48 },
-  { left: 294, top: 916, scale: 0.48 },
+// Two waiting lanes (left = lane 0, right = lane 1), 4 rows x 3 guests, walking an S-path toward the counter.
+// Rows alternate their x by half a slot so back-row heads sit between front-row name tags, and the last
+// row (top 884, scale 0.48 -> ~60px tall) still ends above STAGE_METRICS.GUESTS_BOTTOM_Y, out of the chat zone.
+const LANE_ROWS: readonly { top: number; scale: number; xs: readonly number[] }[] = [
+  { top: 752, scale: 0.76, xs: [240, 144, 48] },
+  { top: 800, scale: 0.64, xs: [96, 192, 288] },
+  { top: 846, scale: 0.55, xs: [240, 144, 48] },
+  { top: 884, scale: 0.48, xs: [96, 192, 288] },
 ];
 
-const RIGHT_LANE_SLOTS: readonly Omit<FloorSlotCoord, 'zIndex'>[] = [
-  { left: 472, top: 746, scale: 0.8 },
-  { left: 568, top: 746, scale: 0.78 },
-  { left: 664, top: 746, scale: 0.76 },
-  { left: 664, top: 824, scale: 0.62 },
-  { left: 568, top: 824, scale: 0.62 },
-  { left: 472, top: 824, scale: 0.62 },
-  { left: 472, top: 890, scale: 0.54 },
-  { left: 568, top: 890, scale: 0.54 },
-  { left: 664, top: 890, scale: 0.54 },
-  { left: 616, top: 916, scale: 0.48 },
-  { left: 520, top: 916, scale: 0.48 },
-  { left: 426, top: 916, scale: 0.48 },
-];
+function buildLaneSlots(mirror: boolean): Omit<FloorSlotCoord, 'zIndex'>[] {
+  return LANE_ROWS.flatMap((row) =>
+    row.xs.map((x) => ({ left: mirror ? STAGE_METRICS.WIDTH - x : x, top: row.top, scale: row.scale }))
+  );
+}
 
-const EMPTY_LOBBY_MAT_METRICS = {
-  TOP_Y: 832,
-  LEFT_X: 22,
-  WIDTH: 676,
-  HEIGHT: 184,
-} as const;
+const LEFT_LANE_SLOTS = buildLaneSlots(false);
+const RIGHT_LANE_SLOTS = buildLaneSlots(true);
+
+/** Suggested drinks shown as chips on the empty-lobby card. */
+const LOBBY_SUGGESTED_RECIPES: readonly RecipeId[] = ['matcha', 'peach_tea', 'coffee_milk'];
+
+function buildSampleDrink(recipeId: RecipeId): FinishedDrink {
+  return {
+    orderId: `lobby_sample_${recipeId}`,
+    user: { id: 'lobby', nickname: 'Lobby' },
+    recipeId,
+    toppings: [],
+    isVip: false,
+    isSignature: false,
+    completedAt: 0,
+  };
+}
+
+const LOBBY_SAMPLE_DRINKS: Readonly<Record<RecipeId, FinishedDrink>> = Object.fromEntries(
+  LOBBY_SUGGESTED_RECIPES.map((id) => [id, buildSampleDrink(id)])
+) as Record<RecipeId, FinishedDrink>;
+/** Overflow chip shows this many stacked avatars before the "+N" count. */
+const OVERFLOW_CHIP_AVATARS = 3;
+/** Mid-mat, below the counter-pickup guest and between both lanes' back rows. */
+const OVERFLOW_CHIP_TOP_Y = 912;
 
 const GUEST_SHIRT_COLORS: readonly string[] = [
   '#F7C6D7',
@@ -104,7 +109,7 @@ function computeLaneFloorCoord(lane: GuestLaneIndex, row: number): FloorSlotCoor
     left: slot.left,
     top: slot.top,
     scale: slot.scale,
-    zIndex: 20 + Math.floor(clampedRow / 3) * 2,
+    zIndex: 20 + Math.floor(clampedRow / LANE_ROWS[0].xs.length) * 2,
   };
 }
 
@@ -1015,6 +1020,116 @@ function resolveGuestRingColor(isSignature: boolean, isVip: boolean): string {
   return OUTLINE_COLOR;
 }
 
+/** Pastel cat-ear card shown on the lobby mat while nobody is queuing (stays inside the mat, above the chat zone). */
+const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = ({ language, ordersPaused }) => {
+  const msg = getMessages(language);
+  const earFill = ordersPaused ? 'bg-[#F9C6D2]' : 'bg-[#FFD3E0]';
+  return (
+    <section
+      className="absolute pointer-events-none z-20 flex items-center justify-center"
+      style={{
+        top: STAGE_METRICS.LOBBY_MAT_TOP_Y,
+        left: 0,
+        width: STAGE_METRICS.WIDTH,
+        height: STAGE_METRICS.LOBBY_MAT_BOTTOM_Y - STAGE_METRICS.LOBBY_MAT_TOP_Y,
+      }}
+      aria-label="Empty lobby order guide"
+    >
+      <div className="relative mt-[6px] animate-lobby-card-float">
+        {/* Cat ears peeking over the card */}
+        <span className={`absolute -top-[10px] left-[30px] w-[24px] h-[24px] rotate-45 rounded-[7px] border-[2.4px] border-[#3B2820] ${earFill}`} />
+        <span className={`absolute -top-[10px] right-[30px] w-[24px] h-[24px] rotate-45 rounded-[7px] border-[2.4px] border-[#3B2820] ${earFill}`} />
+
+        <div
+          className={`relative flex items-center gap-3 rounded-[22px] border-[2.5px] border-[#3B2820] pl-2.5 pr-5 py-2 shadow-[0_3px_0_#3B2820] ${
+            ordersPaused ? 'bg-[#FFF1F3]' : 'bg-[#FFFDF9]'
+          }`}
+        >
+          <div
+            className={`w-[56px] h-[56px] shrink-0 rounded-[16px] border-[2px] border-[#3B2820] flex items-center justify-center ${
+              ordersPaused ? 'bg-[#FDE2E8]' : 'bg-[#FFE4EC]'
+            }`}
+          >
+            <MiniDrinkSvg drink={LOBBY_SAMPLE_DRINKS.matcha} sizeClassName="w-[44px] h-[46px]" />
+          </div>
+
+          <div className="flex flex-col items-start gap-[5px]">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border-[2px] border-[#3B2820] px-2.5 py-[2px] text-[10.5px] font-black uppercase tracking-wide text-white shadow-[0_1.5px_0_#3B2820] ${
+                ordersPaused ? 'bg-[#D9667F]' : 'bg-[#F48BA3]'
+              }`}
+            >
+              <Sparkles className="w-3 h-3" strokeWidth={2.6} />
+              {ordersPaused ? msg.ordersPausedLobbyBadge : msg.lobbyIdleBadge}
+            </span>
+            <p className={`text-[14.5px] font-black leading-tight tracking-tight ${ordersPaused ? 'text-[#881337]' : 'text-[#5C2A3A]'}`}>
+              {ordersPaused ? msg.ordersPausedLobbyHint : msg.lobbyIdleHint}
+            </p>
+            {!ordersPaused && (
+              <div className="flex items-center gap-1.5">
+                {LOBBY_SUGGESTED_RECIPES.map((recipeId) => (
+                  <span
+                    key={recipeId}
+                    className="inline-flex items-center gap-0.5 rounded-full border-[1.6px] border-[#F3B9CB] bg-[#FFF1F6] pl-0.5 pr-2 py-[1px] text-[10.5px] font-extrabold text-[#7A2340] leading-none"
+                  >
+                    <MiniDrinkSvg drink={LOBBY_SAMPLE_DRINKS[recipeId]} sizeClassName="w-[17px] h-[18px]" />
+                    {getRecipeLabel(recipeId, language, true)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Floating charms */}
+        <Heart
+          className="absolute -top-[14px] -right-[12px] w-[18px] h-[18px] text-[#3B2820] fill-[#F7A8BF] animate-lobby-charm"
+          strokeWidth={2.2}
+        />
+        <Sparkles
+          className="absolute -bottom-[10px] -left-[12px] w-[16px] h-[16px] text-[#3B2820] fill-[#FCE397] animate-lobby-charm [animation-delay:1.1s]"
+          strokeWidth={2.2}
+        />
+      </div>
+    </section>
+  );
+};
+
+/** Waiting viewers beyond the standing slots: a few stacked avatars + "+N", parked mid-mat between the lanes. */
+const OverflowGuestsChip: React.FC<{ groups: readonly GroupedWaitingOrder[] }> = ({ groups }) => {
+  const shown = groups.slice(0, OVERFLOW_CHIP_AVATARS);
+  return (
+    <div
+      className="absolute z-30 -translate-x-1/2 flex items-center rounded-full border-[2px] border-[#3B2820] bg-[#FFFDF9] pl-1 pr-2 py-[2px] shadow-[0_2px_0_#3B2820]"
+      style={{ left: STAGE_METRICS.WIDTH * 0.5, top: OVERFLOW_CHIP_TOP_Y }}
+      aria-label="Remaining queued customers"
+    >
+      {shown.map((group, i) => {
+        const styleIdx = hashOrderStyle(group.userKey);
+        const bgColor = GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length];
+        return (
+          <div
+            key={group.representativeOrder.orderId}
+            className="w-[20px] h-[20px] shrink-0 rounded-full overflow-hidden flex items-center justify-center"
+            style={{
+              border: `2px solid ${resolveGuestRingColor(group.isSignature, group.isVip)}`,
+              backgroundColor: bgColor,
+              marginLeft: i === 0 ? 0 : -7,
+            }}
+          >
+            <AvatarPortraitImg
+              nickname={group.representativeOrder.user.nickname}
+              avatarUrl={group.representativeOrder.user.avatarUrl}
+              bgColor={bgColor}
+            />
+          </div>
+        );
+      })}
+      <span className="ml-1 text-[11px] font-black text-[#7A2340] leading-none">+{groups.length}</span>
+    </div>
+  );
+};
+
 export const WaitingGuestsStrip: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
@@ -1056,41 +1171,7 @@ export const WaitingGuestsStrip: React.FC = () => {
   const overflowWaiting = groupedWaiting.slice(GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
 
   if (!hasActiveCounterCustomer && visibleWaiting.length === 0 && departingGuests.length === 0) {
-    const msg = getMessages(language);
-    return (
-      <section
-        className="absolute pointer-events-none z-20 flex items-center justify-center px-5"
-        style={{
-          top: EMPTY_LOBBY_MAT_METRICS.TOP_Y,
-          left: EMPTY_LOBBY_MAT_METRICS.LEFT_X,
-          width: EMPTY_LOBBY_MAT_METRICS.WIDTH,
-          height: EMPTY_LOBBY_MAT_METRICS.HEIGHT,
-        }}
-        aria-label="Empty lobby order guide"
-      >
-        <div
-          className={`w-full rounded-full border-[2.2px] border-[#3B2820] px-5 py-2 shadow-[0_2.5px_0_#3B2820] flex items-center justify-center gap-2 ${
-            ordersPaused ? 'bg-[#FDE2E6]/96' : 'bg-[#FFFDF9]/96'
-          }`}
-        >
-          <Sparkles
-            className={`w-3.5 h-3.5 shrink-0 ${ordersPaused ? 'text-[#C23B5A]' : 'text-[#F48BA3]'}`}
-            strokeWidth={2.5}
-          />
-          <span
-            className={`text-[12.5px] font-black tracking-tight uppercase select-none ${
-              ordersPaused ? 'text-[#9F1239]' : 'text-[#3B2820]'
-            }`}
-          >
-            {ordersPaused ? msg.ordersPausedLobbyOneLine : msg.lobbyIdleOneLine}
-          </span>
-          <Sparkles
-            className={`w-3.5 h-3.5 shrink-0 ${ordersPaused ? 'text-[#C23B5A]' : 'text-[#F7C95B]'}`}
-            strokeWidth={2.5}
-          />
-        </div>
-      </section>
-    );
+    return <EmptyLobbyCard language={language} ordersPaused={ordersPaused} />;
   }
 
   const laneRowCounts: [number, number] = [0, 0];
@@ -1295,49 +1376,8 @@ export const WaitingGuestsStrip: React.FC = () => {
         );
       })}
 
-      {/* Full avatar gallery for every waiting viewer beyond the 24 standing chibi slots */}
-      {overflowWaiting.length > 0 && (
-        <div
-          className="absolute top-[984px] left-[22px] right-[22px] flex flex-wrap items-center justify-center gap-1.5 z-30"
-          aria-label="Remaining queued customer avatars"
-        >
-          {overflowWaiting.map((group) => {
-            const order = group.representativeOrder;
-            const styleIdx = hashOrderStyle(group.userKey);
-            const bgColor = GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length];
-            const ringColor = resolveGuestRingColor(group.isSignature, group.isVip);
-            const avatarSizeClass = overflowWaiting.length > 20 ? 'w-[22px] h-[22px]' : 'w-[26px] h-[26px]';
-
-            return (
-              <div
-                key={`overflow_${order.orderId}`}
-                className="relative flex flex-col items-center"
-              >
-                <div
-                  className={`${avatarSizeClass} aspect-square shrink-0 rounded-full overflow-hidden shadow-[0_1.5px_0_rgba(59,40,32,0.3)] flex items-center justify-center`}
-                  style={{
-                    border: `2px solid ${ringColor}`,
-                    backgroundColor: bgColor,
-                    borderRadius: '9999px',
-                    aspectRatio: '1 / 1',
-                  }}
-                >
-                  <AvatarPortraitImg
-                    nickname={order.user.nickname}
-                    avatarUrl={order.user.avatarUrl}
-                    bgColor={bgColor}
-                  />
-                </div>
-                {group.cupCount > 1 && (
-                  <span className="absolute -top-1 -right-1 rounded-full bg-[#F7C95B] border border-[#3B2820] px-1 text-[8px] font-black text-[#2B1B15] leading-tight">
-                    x{group.cupCount}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {/* Viewers beyond the standing slots: compact chip between the lanes (above the chat zone) */}
+      {overflowWaiting.length > 0 && <OverflowGuestsChip groups={overflowWaiting} />}
     </section>
   );
 };

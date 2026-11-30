@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { GiftRule, GiftRulePayload } from '../constants/giftConfig.js';
 import { ActiveTeamsMap, TeamSlotKey } from '../constants/teams.js';
 import type { ParticipationRuleConfig } from '../types/serverState.js';
@@ -395,6 +396,8 @@ export class TikTokLivePipeline {
     const totalCoins = rawRepeatCount * unitCoins;
 
     this.deps.emit('game:gift', {
+      // One id per accepted gift tick: overlays with several synced instances use it to count a gift once
+      eventId: `gift_${randomUUID()}`,
       uniqueId: viewerKey,
       donorName: displayName,
       donorAvatarUrl: input.userAvatarUrl,
@@ -489,6 +492,8 @@ export class TikTokLivePipeline {
     const championName = this.deps.getRandomChampionName();
 
     this.deps.emit('game:follow', {
+      // Same viewer key as game:chat / game:gift so overlays can match the follower to their orders
+      uniqueId: viewerKey,
       userName: displayName,
       speechName,
       team,
@@ -531,6 +536,7 @@ export class TikTokLivePipeline {
     const { team, source, shouldRemind } = this.resolveViewerTeam(viewerKey, input.explicitTeam);
 
     this.deps.emit('game:share', {
+      uniqueId: viewerKey,
       userName: displayName,
       speechName,
       team,

@@ -1,4 +1,4 @@
-import { GAMEPLAY_LIMITS } from './config';
+import { GAMEPLAY_LIMITS, SFX_SAMPLES } from './config';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
 const MIC_DUCK_FACTOR = 0.25;
@@ -62,8 +62,8 @@ export class WebAudioSoundEngine {
   private bgmGain: GainNode | null = null;
   private voiceGain: GainNode | null = null;
   private activeTrackGain: GainNode | null = null;
-  private activeVoiceSource: AudioBufferSourceNode | null = null;
-  private voicePlaySeq = 0;
+  private readonly activeVoiceSources = new Set<AudioBufferSourceNode>();
+  private voiceStopEpoch = 0;
   private bgmAudioEl: HTMLAudioElement | null = null;
   private bgmMediaSource: MediaElementAudioSourceNode | null = null;
   private bgmConsecutiveFailures = 0;
@@ -82,6 +82,9 @@ export class WebAudioSoundEngine {
   private isMicMode = false;
   private isTtsDucking = false;
   private lastPlayedAt: Partial<Record<SfxKind, number>> = {};
+  /** Decoded SFX files, filled once per audio context by preloadSamples(). */
+  private readonly sampleBuffers = new Map<SfxKind, AudioBuffer>();
+  private samplesPreloadStarted = false;
   private activeMusicNodes: AudioNode[] = [];
   private activeSfxNodes: AudioNode[] = [];
   private unlockBound = false;
@@ -476,6 +479,7 @@ export class WebAudioSoundEngine {
         this.masterGain.connect(this.compressor);
         this.voiceGain.connect(this.compressor);
         this.compressor.connect(this.ctx.destination);
+        this.preloadSamples(this.ctx);
         this.ctx.onstatechange = () => {
           this.notifyUnlockListeners();
           if (this.ctx?.state === 'running') {
@@ -515,17 +519,23 @@ export class WebAudioSoundEngine {
     return ctx.state === 'running' ? ctx : null;
   }
 
-  public stopVoiceAudio(): void {
-    this.voicePlaySeq += 1;
-    if (!this.activeVoiceSource) return;
+  private stopSingleVoiceSource(source: AudioBufferSourceNode): void {
+    this.activeVoiceSources.delete(source);
     try {
-      this.activeVoiceSource.onended = null;
-      this.activeVoiceSource.stop();
-      this.activeVoiceSource.disconnect();
+      source.onended = null;
+      source.stop();
+      source.disconnect();
     } catch {
       // Ignore already stopped voice source
     }
-    this.activeVoiceSource = null;
+  }
+
+  public stopVoiceAudio(): void {
+    this.voiceStopEpoch += 1;
+    if (this.activeVoiceSources.size === 0) return;
+    for (const source of Array.from(this.activeVoiceSources)) {
+      this.stopSingleVoiceSource(source);
+    }
   }
 
   private async ensureRunningContextAsync(): Promise<AudioContext | null> {
@@ -549,13 +559,14 @@ export class WebAudioSoundEngine {
 
   public async playVoiceAudioBuffer(
     arrayBuffer: ArrayBuffer,
-    playbackRate = 1.18,
-    onEnded?: () => void
+    playbackRate: number = GAMEPLAY_LIMITS.TTS_RATE,
+    onEnded?: () => void,
+    allowConcurrent = false
   ): Promise<boolean> {
     if (this.hostAudioSuspended) return false;
-    const playSeq = ++this.voicePlaySeq;
+    const epoch = this.voiceStopEpoch;
     const ctx = await this.ensureRunningContextAsync();
-    if (!ctx || !this.voiceGain || playSeq !== this.voicePlaySeq || this.hostAudioSuspended) {
+    if (!ctx || !this.voiceGain || epoch !== this.voiceStopEpoch || this.hostAudioSuspended) {
       return false;
     }
     try {
@@ -563,31 +574,29 @@ export class WebAudioSoundEngine {
       if (
         ctx.state !== 'running' ||
         !this.voiceGain ||
-        playSeq !== this.voicePlaySeq ||
+        epoch !== this.voiceStopEpoch ||
         this.hostAudioSuspended
       ) {
         return false;
       }
-      // Stop previous AudioBufferSourceNode without invalidating current playSeq
-      if (this.activeVoiceSource) {
-        try {
-          this.activeVoiceSource.onended = null;
-          this.activeVoiceSource.stop();
-          this.activeVoiceSource.disconnect();
-        } catch {
-          // Ignore already stopped source
+      if (!allowConcurrent) {
+        for (const existing of Array.from(this.activeVoiceSources)) {
+          this.stopSingleVoiceSource(existing);
         }
-        this.activeVoiceSource = null;
+      } else {
+        while (this.activeVoiceSources.size >= GAMEPLAY_LIMITS.TTS_MAX_CONCURRENT_VOICES) {
+          const oldest = this.activeVoiceSources.values().next().value;
+          if (!oldest) break;
+          this.stopSingleVoiceSource(oldest);
+        }
       }
       const source = ctx.createBufferSource();
       source.buffer = decoded;
       source.playbackRate.value = playbackRate;
       source.connect(this.voiceGain);
-      this.activeVoiceSource = source;
+      this.activeVoiceSources.add(source);
       source.onended = () => {
-        if (this.activeVoiceSource === source) {
-          this.activeVoiceSource = null;
-        }
+        this.activeVoiceSources.delete(source);
         try {
           source.disconnect();
         } catch {
@@ -600,6 +609,44 @@ export class WebAudioSoundEngine {
     } catch {
       return false;
     }
+  }
+
+  /** Fetch + decode every SFX file once (decoding works while the context is still suspended). */
+  private preloadSamples(ctx: AudioContext): void {
+    if (this.samplesPreloadStarted || typeof fetch === 'undefined') return;
+    this.samplesPreloadStarted = true;
+    for (const [kind, sample] of Object.entries(SFX_SAMPLES) as [SfxKind, { url: string }][]) {
+      void fetch(sample.url)
+        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => {
+          this.sampleBuffers.set(kind, buffer);
+        })
+        .catch(() => {
+          // Missing file: this kind keeps its synth fallback
+        });
+    }
+  }
+
+  /** Plays a preloaded SFX file; false when it isn't loaded (caller falls back to synth). */
+  private playSample(ctx: AudioContext, kind: SfxKind, bypassDucking = false): boolean {
+    const buffer = this.sampleBuffers.get(kind);
+    const sample = SFX_SAMPLES[kind];
+    const targetBus = bypassDucking ? (this.voiceGain ?? this.masterGain) : this.masterGain;
+    if (!buffer || !sample || !targetBus) return false;
+    if (sample.minIntervalMs > 0 && this.shouldThrottle(kind, sample.minIntervalMs)) return true;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = buffer;
+    gain.gain.value = sample.gain;
+    source.connect(gain);
+    gain.connect(targetBus);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+    return true;
   }
 
   private shouldThrottle(kind: SfxKind, minIntervalMs: number): boolean {
@@ -638,7 +685,8 @@ export class WebAudioSoundEngine {
       }
       return played;
     }
-    if (!this.sfxEnabled) return true;
+    const isCompletionBell = kind === 'chime' || kind === 'signature';
+    if (!this.sfxEnabled && !isCompletionBell) return true;
 
     const ctx = this.ensureRunningContext();
     if (!ctx) {
@@ -690,9 +738,15 @@ export class WebAudioSoundEngine {
         this.playStrawInsert(ctx);
         break;
       case 'chime':
-        this.playCompletionChime(ctx);
+        if (!this.playSample(ctx, kind, true)) this.playCompletionChime(ctx);
+        break;
+      case 'yawn':
+      case 'startled':
+        // File-only character sounds: silent until their file has loaded
+        this.playSample(ctx, kind);
         break;
       case 'signature':
+        if (!this.playSample(ctx, 'chime', true)) this.playCompletionChime(ctx);
         this.playSignatureFanfare(ctx);
         break;
       case 'chat_pop':
@@ -1112,16 +1166,16 @@ export class WebAudioSoundEngine {
 
   private playCompletionChime(ctx: AudioContext): void {
     const now = ctx.currentTime;
-    // Rewarding sparkling completion chime
+    // Rewarding sparkling completion ting-ting chime (un-ducked over TTS)
     const notes = [659.25, 830.61, 987.77, 1318.5];
-    this.playArpeggioNotes(ctx, now, notes, 0.065, 0.26, 0.45);
+    this.playArpeggioNotes(ctx, now, notes, 0.065, 0.34, 0.45, true);
   }
 
   private playSignatureFanfare(ctx: AudioContext): void {
     const now = ctx.currentTime;
     // Grand VIP Signature fanfare
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-    this.playArpeggioNotes(ctx, now, notes, 0.065, 0.32, 0.52);
+    this.playArpeggioNotes(ctx, now, notes, 0.065, 0.36, 0.52, true);
   }
 
   private playChatPop(ctx: AudioContext): void {
@@ -1679,9 +1733,11 @@ export class WebAudioSoundEngine {
     notes: readonly number[],
     stepSec: number,
     peakGain: number,
-    tailSec: number
+    tailSec: number,
+    bypassDucking = false
   ): void {
-    if (!this.masterGain) return;
+    const targetBus = bypassDucking ? (this.voiceGain ?? this.masterGain) : this.masterGain;
+    if (!targetBus) return;
     notes.forEach((freq, idx) => {
       const start = now + idx * stepSec;
       const osc = ctx.createOscillator();
@@ -1694,7 +1750,7 @@ export class WebAudioSoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, start + tailSec);
 
       osc.connect(gain);
-      gain.connect(this.masterGain!);
+      gain.connect(targetBus);
       osc.start(start);
       osc.stop(start + tailSec + 0.02);
     });

@@ -1,5 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Coffee, Crown, Eye, EyeOff, PauseCircle, PlayCircle, Sparkles, Users } from 'lucide-react';
+import {
+  Coffee,
+  Crown,
+  Eye,
+  EyeOff,
+  PauseCircle,
+  PlayCircle,
+  Sparkles,
+  UserCheck,
+  UserX,
+  Users,
+} from 'lucide-react';
 import { DEFAULT_DRINK_BAR_CONFIG, DRINK_BAR_STORAGE_KEYS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { formatBrewStepBadge, getRecipeLabel } from '@shared/recipes';
@@ -16,14 +27,20 @@ import { AutoBotBarPanel } from './components/AutoBotBarPanel';
 import { LiveControlsPanel } from './components/LiveControlsPanel';
 import { LivePreviewPanel } from './components/LivePreviewPanel';
 import { ManualVoicePanel } from './components/ManualVoicePanel';
-import { drinkBarAdminBridge } from './services/adminBridge';
+import {
+  drinkBarAdminBridge,
+  loadStoredIdleAutoOrder,
+  saveStoredIdleAutoOrder,
+} from './services/adminBridge';
 import { autoBotBar } from './services/autoBotBar';
 
 export const App: React.FC = () => {
-  const [config, setConfig] = useState<DrinkBarConfig>({
+  const [config, setConfig] = useState<DrinkBarConfig>(() => ({
     ...DEFAULT_DRINK_BAR_CONFIG,
     showSafeZone: false,
-  });
+    idleAutoOrderEnabled: loadStoredIdleAutoOrder(),
+    idleAutoOrderUpdatedAt: 0,
+  }));
   const [liveSnapshot, setLiveSnapshot] = useState<DrinkBarLiveState | null>(null);
   const [tiktokStatus, setTiktokStatus] = useState<TikTokStatusPayload>({
     status: 'DISCONNECTED',
@@ -61,6 +78,12 @@ export const App: React.FC = () => {
     drinkBarAdminBridge.emitAdminAction('SET_UNLIMITED_INVENTORY', {
       unlimitedInventory: DEFAULT_DRINK_BAR_CONFIG.unlimitedInventory,
     });
+    if (loadStoredIdleAutoOrder()) {
+      drinkBarAdminBridge.emitAdminAction('SET_IDLE_AUTO_ORDER', {
+        idleAutoOrderEnabled: true,
+        idleAutoOrderUpdatedAt: 1,
+      });
+    }
     const offSnapshot = drinkBarAdminBridge.subscribeSnapshot(setLiveSnapshot);
     const offStatus = drinkBarAdminBridge.subscribeTikTokStatus(setTiktokStatus);
 
@@ -85,15 +108,33 @@ export const App: React.FC = () => {
     }));
   }, [liveSnapshot, config.ordersPausedUpdatedAt]);
 
-  // After an admin reload, adopt the overlay's current VIP board choice once instead of the default
-  const hasAdoptedVipBoardRef = useRef(false);
   useEffect(() => {
-    if (!liveSnapshot || hasAdoptedVipBoardRef.current) {
+    const snapTs = liveSnapshot?.config.idleAutoOrderUpdatedAt ?? 0;
+    const localTs = config.idleAutoOrderUpdatedAt ?? 0;
+    if (!liveSnapshot || snapTs <= localTs) {
       return;
     }
-    hasAdoptedVipBoardRef.current = true;
+    const nextEnabled = Boolean(liveSnapshot.config.idleAutoOrderEnabled);
+    saveStoredIdleAutoOrder(nextEnabled);
+    setConfig((prev) => ({
+      ...prev,
+      idleAutoOrderEnabled: nextEnabled,
+      idleAutoOrderUpdatedAt: snapTs,
+    }));
+  }, [liveSnapshot, config.idleAutoOrderUpdatedAt]);
+
+  // After an admin reload, adopt the overlay's current VIP board choice once instead of the default
+  const hasAdoptedOverlayPrefsRef = useRef(false);
+  useEffect(() => {
+    if (!liveSnapshot || hasAdoptedOverlayPrefsRef.current) {
+      return;
+    }
+    hasAdoptedOverlayPrefsRef.current = true;
     const showVipLeaderboard = liveSnapshot.config.showVipLeaderboard ?? true;
-    setConfig((prev) => ({ ...prev, showVipLeaderboard }));
+    setConfig((prev) => ({
+      ...prev,
+      showVipLeaderboard,
+    }));
   }, [liveSnapshot]);
 
   useEffect(() => {
@@ -207,6 +248,21 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleToggleIdleAutoOrder = () => {
+    const next = !Boolean(config.idleAutoOrderEnabled);
+    const idleAutoOrderUpdatedAt = Date.now();
+    saveStoredIdleAutoOrder(next);
+    setConfig((prev) => ({
+      ...prev,
+      idleAutoOrderEnabled: next,
+      idleAutoOrderUpdatedAt,
+    }));
+    drinkBarAdminBridge.emitAdminAction('SET_IDLE_AUTO_ORDER', {
+      idleAutoOrderEnabled: next,
+      idleAutoOrderUpdatedAt,
+    });
+  };
+
   const msg = getMessages(config.language);
   const vipCount = liveSnapshot?.vipQueue.length ?? 0;
   const totalQueue = vipCount + (liveSnapshot?.normalQueue.length ?? 0);
@@ -239,7 +295,30 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleIdleAutoOrder}
+                aria-pressed={Boolean(config.idleAutoOrderEnabled)}
+                title={msg.btnIdleAutoOrderTitle}
+                className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                  config.idleAutoOrderEnabled
+                    ? 'bg-[#CBEAD2] hover:bg-[#B6E0BF] text-[#245B3A]'
+                    : 'bg-[#FFFDF9] hover:bg-[#F5E8D8] text-[#7A5F52]'
+                }`}
+              >
+                {config.idleAutoOrderEnabled ? (
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <UserX className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {config.idleAutoOrderEnabled
+                    ? msg.btnIdleAutoOrderOn
+                    : msg.btnIdleAutoOrderOff}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleToggleOrdersPaused}

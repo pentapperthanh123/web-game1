@@ -216,20 +216,21 @@ export const LeftCtaGuidePanel: React.FC = () => {
             size="sm"
           >
             <div className="space-y-1">
-              <div className="flex flex-wrap justify-center gap-[4px]">
-                {TOPPING_LIST.map((topping) => (
-                  <div
-                    key={topping.id}
-                    title={language === 'VI' ? topping.nameVi : topping.nameEn}
-                    className="w-[32px] h-[32px] rounded-[9px] bg-[#FFF8FA] border-[1.4px] border-[#3B2820] shadow-[0_1.5px_0_rgba(59,40,32,0.18)] flex items-center justify-center p-[2px] overflow-hidden"
-                  >
-                    <ToppingProductThumb
-                      toppingId={topping.id}
-                      alt={language === 'VI' ? topping.nameVi : topping.nameEn}
-                      className="w-full h-full"
-                    />
-                  </div>
-                ))}
+              {/* Thumb + name (max 2 lines) so viewers know what to type */}
+              <div className="flex flex-wrap justify-center gap-x-[3px] gap-y-[3px]">
+                {TOPPING_LIST.map((topping) => {
+                  const toppingName = language === 'VI' ? topping.nameVi : topping.nameEn;
+                  return (
+                    <div key={topping.id} className="w-[40px] flex flex-col items-center gap-[2px]">
+                      <div className="w-[32px] h-[32px] rounded-[9px] bg-[#FFF8FA] border-[1.4px] border-[#3B2820] shadow-[0_1.5px_0_rgba(59,40,32,0.18)] flex items-center justify-center p-[2px] overflow-hidden">
+                        <ToppingProductThumb toppingId={topping.id} alt={toppingName} className="w-full h-full" />
+                      </div>
+                      <span className="w-full text-center font-display font-black text-[7.2px] leading-[1.05] tracking-tight text-[#3B2820] line-clamp-2 break-words">
+                        {toppingName}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="rounded-[7px] bg-[#FFF2F6] border-[1.2px] border-dashed border-[#E84A6F]/55 px-1 py-[3px] text-center">

@@ -57,6 +57,12 @@ import {
   drawPourLiquidEffect,
   drawRealisticBobaShaker,
   drawStainlessPitcherWithFrother,
+  drawHandheldFrother,
+  FROTHER_WHISK_OFFSET_Y,
+  isMilkFirstCoffeeGrabSubstep,
+  isMilkFirstMilkPourSubstep,
+  isStirSubstep,
+  MILK_FIRST_COFFEE_GRAB_END,
   LID_PICKUP_END_PROGRESS,
   hasTopToppingScoop,
   resolveLidPickupStartProgress,
@@ -212,7 +218,8 @@ export function isSugarButtonSubstep(drink: ActiveDrink | null): boolean {
 export function isBobaScoopSubstep(drink: ActiveDrink | null): boolean {
   if (!drink || drink.phase !== 'BREWING') return false;
   const recipe = RECIPE_MAP[drink.recipeId];
-  const hasPearls = Boolean(recipe.hasBoba) || drink.toppings.some((id) => PEARL_TOPPINGS.includes(id));
+  const hasPearls =
+    (Boolean(recipe.hasBoba) && !drink.noBuiltInPearls) || drink.toppings.some((id) => PEARL_TOPPINGS.includes(id));
   if (!hasPearls) return false;
   const startProgress = recipe.hasTigerStripe
     ? BROWN_SUGAR_BOBA_START_PROGRESS
@@ -585,6 +592,8 @@ export function resolveTargetBaristaX(
       if (recipe.syrupSlot === 3) return 394;
       return 370;
     }
+    // Cà phê sữa: the machine extracts on its own while the barista pours condensed milk into the cup
+    if (recipe.milkFirstWhisk) return BARISTA_CENTER_X;
     if (pipeline === 'coffee') return 508;
     if (pipeline === 'cacao') return 408;
     if (pipeline === 'soda') return recipe.syrupSlot === 5 ? 436 : 370;
@@ -596,6 +605,7 @@ export function resolveTargetBaristaX(
   }
 
   if (action === 'tool_prep') {
+    if (recipe.milkFirstWhisk) return BARISTA_CENTER_X;
     if (recipe.usesShaker) return 148;
     if (pipeline === 'juice_smoothie') return 296;
     return 408;
@@ -630,6 +640,10 @@ export function resolveTargetBaristaX(
     drink.progress >= 70 &&
     drink.progress < 73
   ) {
+    return 508;
+  }
+
+  if (isMilkFirstCoffeeGrabSubstep(drink.recipeId, drink.progress)) {
     return 508;
   }
 
@@ -1583,6 +1597,9 @@ function resolveActivePourVessel(drink: ActiveDrink): PourVesselKind {
   }
   if (recipe.id === 'coconut_coffee') {
     return drink.progress < 70 ? 'shaker' : 'steel_pitcher';
+  }
+  if (recipe.milkFirstWhisk) {
+    return 'measuring_jug';
   }
   if (pipeline === 'coffee' || pipeline === 'cacao') {
     return 'steel_pitcher';
@@ -4344,7 +4361,7 @@ function drawIdlePhaseArms(
     }
 
     if (isBobaScoopSubstep(drink)) {
-      const ladlePearls = resolveCupPearls(Boolean(recipe.hasBoba), drink.toppings);
+      const ladlePearls = resolveCupPearls(Boolean(recipe.hasBoba) && !drink.noBuiltInPearls, drink.toppings);
       const pearlBin = resolveToppingTraySlot(ladlePearls[0] ?? 'boba_pearls');
       const armEnd7 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, pearlBin.x - 10, pearlBin.y + 14, -1);
       drawHandCircle(ctx, armEnd7.x, armEnd7.y);
@@ -4548,6 +4565,18 @@ function drawIdlePhaseArms(
       return;
     }
 
+    // Cà phê sữa (20..23%): fetch the extracted coffee jug from the espresso machine
+    if (isMilkFirstCoffeeGrabSubstep(drink.recipeId, drink.progress)) {
+      const jugX = 500;
+      const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
+      drawGraduatedMeasuringCup(ctx, jugX, jugBottomY, recipe.layers.topColor ?? recipe.baseColor, 0.72);
+      const armEndGrabL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 16, jugBottomY - 14, -1);
+      drawHandCircle(ctx, armEndGrabL.x, armEndGrabL.y);
+      const armEndGrabR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, jugX + 12, jugBottomY - 16, 1);
+      drawHandCircle(ctx, armEndGrabR.x, armEndGrabR.y);
+      return;
+    }
+
     if (recipe.id === 'coconut_coffee' && drink.progress >= 70 && drink.progress < 73) {
       const jugX = 500;
       const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
@@ -4575,6 +4604,7 @@ function drawIdlePhaseArms(
 
     // Primary (left) hand tilts vessel smoothly downward (shaker, blender jar, measuring jug drain cleanly as cup fills!)
     let pourStartProg = pourVessel === 'shaker' ? SHAKER_LIFT_END_PROGRESS : 56;
+    if (recipe.milkFirstWhisk) pourStartProg = MILK_FIRST_COFFEE_GRAB_END;
     let pourEndProg = resolveMainPourEndProgress(drink.recipeId);
     if (recipe.id === 'coconut_coffee') {
       pourStartProg = pourVessel === 'shaker' ? SHAKER_LIFT_END_PROGRESS : 73;
@@ -5644,6 +5674,11 @@ function drawStep1DispenseAction(
     return;
   }
 
+  if (isMilkFirstMilkPourSubstep(drink.recipeId, drink.progress)) {
+    drawCondensedMilkPourAction(ctx, drink, fillLevel, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, elapsedSec);
+    return;
+  }
+
   if (pipeline === 'coffee') {
     const jugX = 500;
     const jugBottomY = STAGE_METRICS.COUNTER_TOP_Y + 12;
@@ -6188,6 +6223,10 @@ function drawStep2PrepAction(
   elapsedSec: number
 ): void {
   const recipe = RECIPE_MAP[drink.recipeId];
+  if (recipe.milkFirstWhisk) {
+    drawStirInCupAction(ctx, drink, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, elapsedSec, isFastBoost);
+    return;
+  }
   if (recipe.usesShaker) {
     const leftHandX = 112;
     const leftHandY = STAGE_METRICS.COUNTER_TOP_Y - 46;
@@ -6255,6 +6294,80 @@ function drawStep2PrepAction(
   );
   const armEnd55 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, grip.x, grip.y, 1);
   drawHandCircle(ctx, armEnd55.x, armEnd55.y);
+}
+
+/**
+ * Cà phê sữa step 1: the espresso machine fills the coffee jug on its own while the barista, at the cup,
+ * pours condensed milk into the bottom of the cup from a small jug.
+ */
+function drawCondensedMilkPourAction(
+  ctx: CanvasRenderingContext2D,
+  drink: ActiveDrink,
+  extractFill: number,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number,
+  elapsedSec: number
+): void {
+  const recipe = RECIPE_MAP[drink.recipeId];
+  drawGraduatedMeasuringCup(
+    ctx,
+    500,
+    STAGE_METRICS.COUNTER_TOP_Y + 12,
+    recipe.layers.topColor ?? recipe.baseColor,
+    extractFill * 0.65
+  );
+
+  const steadyHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, CUP1_CX + CUP_TOP_HALF_W + 2, CUP_TOP_Y + 12, 1);
+  drawHandCircle(ctx, steadyHand.x, steadyHand.y);
+
+  const handX = CUP1_CX - 32;
+  const handY = CUP_TOP_Y - 40 + Math.cos(elapsedSec * 4) * 1.5;
+  const surfaceY = computeLiquidFillSnapshot(drink.recipeId, drink.progress).surfaceY;
+  const pourHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, handX, handY, -1);
+  drawPourLiquidEffect(ctx, {
+    toolType: 'measuring_jug',
+    handX: pourHand.x,
+    handY: pourHand.y,
+    cupCx: CUP1_CX,
+    side: -1,
+    liquidColor: recipe.layers.bottomColor,
+    accentColor: recipe.layers.foamColor ?? recipe.secondaryColor,
+    targetSurfaceY: surfaceY,
+    isFastBoost: false,
+    isSodaFizz: false,
+    elapsedSec,
+    vesselFillRatio: 0.6,
+  });
+  drawHandCircle(ctx, pourHand.x, pourHand.y);
+}
+
+/** Left hand steadies the cup; right hand runs the handheld frother in small circles inside the drink. */
+function drawStirInCupAction(
+  ctx: CanvasRenderingContext2D,
+  drink: ActiveDrink,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number,
+  elapsedSec: number,
+  isFastBoost: boolean
+): void {
+  const steadyHand = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - CUP_TOP_HALF_W - 2, CUP_TOP_Y + 12, -1);
+  drawHandCircle(ctx, steadyHand.x, steadyHand.y);
+
+  const surfaceY = computeLiquidFillSnapshot(drink.recipeId, drink.progress).surfaceY;
+  const whiskY = surfaceY + (CUP_BOTTOM_Y - surfaceY) * 0.45;
+  const spin = elapsedSec * (isFastBoost ? 22 : 15);
+  const circleT = elapsedSec * (isFastBoost ? 7 : 5);
+  const tilt = 0.12;
+  // Whisk sits at gripX - sin(tilt) * offset, so shift the grip right to keep the whisk centred
+  const gripX = CUP1_CX + Math.sin(tilt) * FROTHER_WHISK_OFFSET_Y + Math.cos(circleT) * 5;
+  const gripY = whiskY - Math.cos(tilt) * FROTHER_WHISK_OFFSET_Y + Math.sin(circleT) * 1.2;
+  drawHandheldFrother(ctx, gripX, gripY, tilt, spin);
+  const frotherHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, gripX, gripY, 1);
+  drawHandCircle(ctx, frotherHand.x, frotherHand.y);
 }
 
 function drawBobaLadleScoopAction(

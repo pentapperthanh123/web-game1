@@ -642,7 +642,9 @@ export function createTikTokConnectionService(
               : isRose
                 ? 1
                 : 1;
-        console.log(`[TikTok Live] 🎁 Gift from @${uniqueId}: ${giftName} x${data.repeatCount || 1} (${resolvedDiamondCount} coins)`);
+        console.log(
+          `[TikTok Live] 🎁 Gift from @${uniqueId}: ${giftName} x${data.repeatCount || 1} (${resolvedDiamondCount} coins, giftType=${String(data.giftType)}, repeatEnd=${String(data.repeatEnd)})`
+        );
         tiktokPipeline.handleGift({
           uniqueId,
           nickname,

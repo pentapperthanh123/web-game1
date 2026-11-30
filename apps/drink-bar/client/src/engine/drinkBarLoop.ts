@@ -6,13 +6,19 @@ import type {
   ActiveDrink,
   DanceStyle,
   DrinkBarLiveState,
+  IdleBaristaPhase,
   RecipePipelineType,
   SfxKind,
   ToppingId,
 } from '@shared/types';
 import { drinkBarAudio } from '../services/audioManager';
+import {
+  dispatchIdleVirtualOrder,
+  hasLiveExternalStagePeer,
+} from '../services/coreReceiver';
 import { drinkBarTts } from '../services/ttsEngine';
 import { useDrinkBarStore } from '../store/drinkBarStore';
+import { IdleAutoOrderDirector, type IdleAutoOrderContext } from './idleAutoOrder';
 import { IDLE_DIRECTOR_RULES, LIKE_MILESTONES } from '@shared/config';
 import { isFlanFetching, resolveCupPearls, resolveFlanFetchT } from '@shared/toppings';
 import { getRecipeCreamSpec } from '@shared/ingredients';
@@ -29,6 +35,7 @@ import {
   resolveCreamApplyEndProgress,
   resolveCreamBeat,
   resolveMainPourEndProgress,
+  isMilkFirstCoffeeGrabSubstep,
   TOP_TOPPING_LAND_PROGRESS,
   STRAW_INSERT_START_PROGRESS,
 } from './brewEffects';
@@ -139,6 +146,7 @@ function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind |
     case 'add_ice':
       return drink.iceLevel === 'NONE' ? null : 'ice_clink';
     case 'pour_mix':
+      if (isMilkFirstCoffeeGrabSubstep(drink.recipeId, drink.progress)) return 'cup_place';
       if ((recipe.hasFruitGarnish || pipeline === 'juice_smoothie') && drink.progress >= 78) {
         return 'topping';
       }
@@ -186,6 +194,7 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   ) {
     return `${drink.orderId}:fruit_garnish`;
   }
+  if (isMilkFirstCoffeeGrabSubstep(drink.recipeId, drink.progress)) return `${drink.orderId}:coffee_grab`;
   if (isFlanFetching(drink)) return `${drink.orderId}:flan_fetch`;
   if (isTopToppingScoopSubstep(drink)) return `${drink.orderId}:top_topping_scoop`;
   if (isLidPickupSubstep(drink)) return `${drink.orderId}:lid_pickup`;
@@ -237,6 +246,18 @@ export class DrinkBarCanvasLoop {
   private baristaWalkVelocity = 0;
   /** Random idle actions while the shop is empty (reset each time idle starts). */
   private readonly idleDirector = new IdleDirector();
+  /** Quiet-bar virtual customer spawner (zero per-frame allocations). */
+  private readonly idleAutoOrder = new IdleAutoOrderDirector();
+  private readonly idleAutoOrderCtx: IdleAutoOrderContext = {
+    enabled: false,
+    ordersPaused: false,
+    isBarEmpty: true,
+    isDancing: false,
+    isDeferredToPeer: false,
+    language: 'VI',
+    inventory: useDrinkBarStore.getState().inventory,
+    unlimitedInventory: true,
+  };
   private wasIdle = false;
   private wakeUpUntil = 0;
   /** Face / order-storm state for the barista, mutated in place every frame. */
@@ -244,6 +265,8 @@ export class DrinkBarCanvasLoop {
   private readonly expressionDirector = new BaristaExpressionDirector();
   private lastExpressionTestAt = 0;
   private wasDozing = false;
+  private prevIdlePhase: IdleBaristaPhase | null = null;
+  private wasPanicked = false;
   private lastWipeSparkleSec = 0;
   private prevHasOrder = false;
   private prevSpeedBoostUntil = 0;
@@ -429,6 +452,22 @@ export class DrinkBarCanvasLoop {
     const primary = state.activeSlots[0];
     const hasOrder = Boolean(primary);
 
+    // Spawn 1 virtual guest order when the bar stays completely empty for 10–15s (opt-in via Admin)
+    this.idleAutoOrderCtx.enabled = Boolean(state.config.idleAutoOrderEnabled);
+    this.idleAutoOrderCtx.ordersPaused = Boolean(state.config.ordersPaused);
+    this.idleAutoOrderCtx.isBarEmpty =
+      !hasOrder && state.vipQueue.length === 0 && state.normalQueue.length === 0;
+    this.idleAutoOrderCtx.isDancing = isDancing;
+    this.idleAutoOrderCtx.isDeferredToPeer =
+      state.isMirrorPreview && hasLiveExternalStagePeer(nowEpoch);
+    this.idleAutoOrderCtx.language = state.config.language;
+    this.idleAutoOrderCtx.inventory = state.inventory;
+    this.idleAutoOrderCtx.unlimitedInventory = state.config.unlimitedInventory;
+    const virtualOrder = this.idleAutoOrder.step(dtSec, this.idleAutoOrderCtx);
+    if (virtualOrder) {
+      dispatchIdleVirtualOrder(virtualOrder.user, virtualOrder.text);
+    }
+
     const justGotOrder = !this.prevHasOrder && hasOrder;
     const justGotGift = !prevWasDancing && isDancing;
     const justGotLikes =
@@ -439,6 +478,7 @@ export class DrinkBarCanvasLoop {
       this.wakeUpUntil = nowEpoch + WAKE_UP_DURATION_MS;
       drinkParticles.emitBubblePop(this.baristaPosX + 4, BARISTA_DOZE_NOSE_Y);
       drinkBarAudio.play('wake_pop');
+      drinkBarAudio.play('startled');
       drinkBarTts.enqueueWakeUp(state.config.language);
     }
 
@@ -460,7 +500,19 @@ export class DrinkBarCanvasLoop {
       isWakingUp: this.wakeUpUntil > nowEpoch,
     });
 
-    let currentIdlePhase = null;
+    // Gasp when the barista starts panicking for real (mishap or a fresh storm), not on every
+    // level-1 storm panic slice, which repeats every few seconds
+    const isPanicked = this.baristaFx.expression === 'panicked';
+    if (
+      isPanicked &&
+      !this.wasPanicked &&
+      (this.baristaFx.mishapKind !== null || this.expressionDirector.isPanicBurstActive(nowEpoch))
+    ) {
+      drinkBarAudio.play('startled');
+    }
+    this.wasPanicked = isPanicked;
+
+    let currentIdlePhase: IdleBaristaPhase | null = null;
     if (!isDancing && !isWaving && !primary) {
       if (this.wasIdle) {
         this.idleDirector.advance(dtSec);
@@ -485,6 +537,15 @@ export class DrinkBarCanvasLoop {
     } else {
       this.wasIdle = false;
     }
+
+    // Yawn sound on the stretch, then the sleepy line once the barista nods off (so the two voices never overlap)
+    if (currentIdlePhase === 'STRETCH_YAWN' && this.prevIdlePhase !== 'STRETCH_YAWN') {
+      drinkBarAudio.play('yawn');
+    }
+    if (currentIdlePhase === 'DOZE' && this.prevIdlePhase === 'STRETCH_YAWN') {
+      drinkBarTts.enqueueSleepyIdle(state.config.language);
+    }
+    this.prevIdlePhase = currentIdlePhase;
 
     const nextIsDozing = currentIdlePhase === 'DOZE';
     if (nextIsDozing !== this.wasDozing) {
@@ -616,6 +677,7 @@ export class DrinkBarCanvasLoop {
         (isFrotherToolPrep ||
           (step.action === 'pour_mix' &&
             isCoffeeOrCacao &&
+            !primaryRecipe.milkFirstWhisk &&
             primary.progress < coffeeCacaoPourEnd));
       this.equipmentState.isScoopingBoba = !isPausedForDance && isBobaScoopSubstep(primary);
       const isCoconutIceSubstep =
@@ -641,7 +703,8 @@ export class DrinkBarCanvasLoop {
       // Topping-tray compartment in use: pearls during the pearl scoop, jellies during the top scoop
       let trayTopping: ToppingId | null = null;
       if (!isPausedForDance && isBobaScoopSubstep(primary)) {
-        trayTopping = resolveCupPearls(Boolean(primaryRecipe.hasBoba), primary.toppings)[0] ?? null;
+        trayTopping =
+          resolveCupPearls(Boolean(primaryRecipe.hasBoba) && !primary.noBuiltInPearls, primary.toppings)[0] ?? null;
       } else if (!isPausedForDance && isTopToppingScoopSubstep(primary)) {
         const beatTopping = resolveTopScoopBeat(primary).topping;
         trayTopping = beatTopping === 'egg_pudding' ? null : beatTopping;
@@ -819,6 +882,8 @@ export class DrinkBarCanvasLoop {
     if (getRecipeCreamSpec(drink.recipeId) && drink.progress >= resolveMainPourEndProgress(drink.recipeId)) {
       return;
     }
+    // Cà phê sữa: no stream while fetching the coffee jug
+    if (isMilkFirstCoffeeGrabSubstep(drink.recipeId, drink.progress)) return;
     if (
       (drinkRecipe.hasFruitGarnish || drinkRecipe.recipeType === 'juice_smoothie') &&
       drink.progress >= 78
@@ -1078,6 +1143,7 @@ export class DrinkBarCanvasLoop {
       drinkBarAudio.play('ice_clink');
     } else if (
       step.action === 'pour_mix' &&
+      !isMilkFirstCoffeeGrabSubstep(drink.recipeId, drink.progress) &&
       !isShakerLiftSubstep(drink) &&
       !isSilentCreamBeat(drink) &&
       !((stepRecipe.hasFruitGarnish || stepRecipe.recipeType === 'juice_smoothie') && drink.progress >= 78) &&

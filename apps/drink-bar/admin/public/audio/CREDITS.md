@@ -20,3 +20,10 @@ Attribution line for the stream description:
 > Music: "Jingle Bells", "Up on a Housetop", "Deck the Halls B", "Dance of the Sugar Plum Fairy",
 > "Angels We Have Heard", "Bossa Antigua", "Carefree", "Easy Lemon", "Lobby Time" — Kevin MacLeod
 > (incompetech.com), licensed under CC BY 4.0
+
+# Character sound effects
+
+`sfx-ready-bell.mp3`, `sfx-yawn.mp3` and `sfx-startled.mp3` (an anime-style "!" cue) are synthesized in-house by
+`apps/drink-bar/scripts/render-sfx.mjs` (no third-party recordings, no attribution needed). Re-render with
+`node apps/drink-bar/scripts/render-sfx.mjs`. To use a real recording instead, replace the file under the same
+name (mp3); if you do, add its source and license here.

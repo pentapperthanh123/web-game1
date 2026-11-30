@@ -5,9 +5,10 @@ import {
   DRINK_BAR_SOCKET_EVENTS,
   DRINK_BAR_SYNC_CHANNEL,
   GAMEPLAY_LIMITS,
+  IDLE_AUTO_ORDER_RULES,
 } from '@shared/config';
 import { normalizeUserId } from '@shared/queue';
-import type { DrinkBarSyncMessage, NormalizedLiveEvent } from '@shared/types';
+import type { DrinkBarSyncMessage, NormalizedLiveEvent, ViewerProfile } from '@shared/types';
 import { requestBaristaForceSleep } from '../engine/drinkBarLoop';
 import { drinkBarTts } from './ttsEngine';
 import { useDrinkBarStore } from '../store/drinkBarStore';
@@ -22,6 +23,8 @@ interface ServerChatPayload {
 }
 
 interface ServerGiftPayload {
+  /** Unique per accepted gift tick; every connected stage gets the same id. */
+  eventId?: string;
   uniqueId?: string;
   donorName?: string;
   userName?: string;
@@ -45,6 +48,12 @@ interface ServerLikePayload {
   userName?: string;
 }
 
+/** game:follow / game:share from the core server. */
+interface ServerSocialPayload {
+  uniqueId?: string;
+  userName?: string;
+}
+
 interface ServerJoinPayload {
   uniqueId?: string;
   userName?: string;
@@ -57,8 +66,13 @@ const SNAPSHOT_PUSH_INTERVAL_MS = 850;
 const SNAPSHOT_IMMEDIATE_THROTTLE_MS = 120;
 const SNAPSHOT_HEARTBEAT_MAX_IDLE_MS = 3500;
 
+const PRIMARY_RECEIVER_ID_PREFIX = 'rx_primary_';
+const MIRROR_RECEIVER_ID_PREFIX = 'rx_mirror_';
+
 function createReceiverInstanceId(): string {
-  return `rx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const isMirror = useDrinkBarStore.getState().isMirrorPreview;
+  const prefix = isMirror ? MIRROR_RECEIVER_ID_PREFIX : PRIMARY_RECEIVER_ID_PREFIX;
+  return `${prefix}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function computeSnapshotFingerprint(s: {
@@ -76,16 +90,33 @@ function computeSnapshotFingerprint(s: {
     language: string;
     brewDurationSec: number;
     ordersPaused?: boolean;
+    idleAutoOrderEnabled?: boolean;
     unlimitedInventory: boolean;
   };
 }): string {
   const act = s.activeDrink;
   const pctBucket = act ? Math.floor(act.progress / 3) : -1;
-  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pctBucket}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.pendingDances?.length ?? 0}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.danceUntil}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${s.config.unlimitedInventory}`;
+  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pctBucket}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.pendingDances?.length ?? 0}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.danceUntil}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.unlimitedInventory}`;
+}
+
+let activeCoreReceiver: DrinkBarCoreReceiver | null = null;
+let localVirtualOrderSeq = 0;
+
+export function hasLiveExternalStagePeer(now = Date.now()): boolean {
+  return activeCoreReceiver ? activeCoreReceiver.hasLiveExternalPeer(now) : false;
+}
+
+export function dispatchIdleVirtualOrder(user: ViewerProfile, text: string): void {
+  if (activeCoreReceiver) {
+    activeCoreReceiver.emitLocalVirtualOrder(user, text);
+    return;
+  }
+  useDrinkBarStore.getState().processChat(user, text);
 }
 
 export class DrinkBarCoreReceiver {
   private readonly instanceId = createReceiverInstanceId();
+  private lastExternalSnapshotAt = 0;
   private socket: Socket | null = null;
   private channel: BroadcastChannel | null = null;
   private eventSource: EventSource | null = null;
@@ -102,6 +133,7 @@ export class DrinkBarCoreReceiver {
   private readonly seenEventIds = new Set<string>();
 
   public start(): void {
+    activeCoreReceiver = this;
     // 1. Direct postMessage listener (Admin :8071 -> Live Preview iframe :8070?mirror=1)
     if (typeof window !== 'undefined') {
       this.messageHandler = (event: MessageEvent<unknown>) => {
@@ -151,7 +183,9 @@ export class DrinkBarCoreReceiver {
         next.vipQueue.length !== prev.vipQueue.length ||
         next.normalQueue.length !== prev.normalQueue.length ||
         Boolean(next.config.ordersPaused) !== Boolean(prev.config.ordersPaused) ||
-        (next.config.ordersPausedUpdatedAt ?? 0) !== (prev.config.ordersPausedUpdatedAt ?? 0);
+        (next.config.ordersPausedUpdatedAt ?? 0) !== (prev.config.ordersPausedUpdatedAt ?? 0) ||
+        Boolean(next.config.idleAutoOrderEnabled) !== Boolean(prev.config.idleAutoOrderEnabled) ||
+        (next.config.idleAutoOrderUpdatedAt ?? 0) !== (prev.config.idleAutoOrderUpdatedAt ?? 0);
       if (didImportantFieldChange) {
         this.scheduleImmediateSnapshot();
       }
@@ -169,6 +203,9 @@ export class DrinkBarCoreReceiver {
   }
 
   public stop(): void {
+    if (activeCoreReceiver === this) {
+      activeCoreReceiver = null;
+    }
     if (this.unsubscribeStore) {
       this.unsubscribeStore();
       this.unsubscribeStore = null;
@@ -200,6 +237,56 @@ export class DrinkBarCoreReceiver {
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;
+    }
+  }
+
+  public hasLiveExternalPeer(now = Date.now()): boolean {
+    return (
+      this.lastExternalSnapshotAt > 0 &&
+      now - this.lastExternalSnapshotAt < IDLE_AUTO_ORDER_RULES.EXTERNAL_PEER_TTL_MS
+    );
+  }
+
+  public emitLocalVirtualOrder(user: ViewerProfile, text: string): void {
+    localVirtualOrderSeq += 1;
+    const now = Date.now();
+    const eventId = `idle_vorder_${this.instanceId}_${now}_${localVirtualOrderSeq}`;
+    const event: NormalizedLiveEvent = {
+      type: 'CHAT',
+      source: 'AUTOBOT',
+      eventId,
+      timestamp: now,
+      user,
+      text,
+      cleanText: text,
+    };
+    const message: DrinkBarSyncMessage = {
+      type: 'LIVE_EVENT',
+      eventId,
+      event,
+      timestamp: now,
+    };
+
+    this.rememberEventId(eventId);
+    this.processNormalizedEvent(event);
+    this.scheduleImmediateSnapshot();
+
+    if (this.channel) {
+      try {
+        this.channel.postMessage(message);
+      } catch {
+        // Ignore closed BroadcastChannel
+      }
+    }
+    if (this.socket?.connected) {
+      this.socket.emit(DRINK_BAR_SOCKET_EVENTS.SYNC, message);
+    }
+    if (typeof fetch !== 'undefined') {
+      void fetch(DRINK_BAR_LOCAL_SYNC_ENDPOINTS.EMIT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(message),
+      }).catch(() => {});
     }
   }
 
@@ -235,6 +322,13 @@ export class DrinkBarCoreReceiver {
       if (msg.senderId && msg.senderId === this.instanceId) {
         return;
       }
+      const isFromExternalPrimary =
+        origin !== 'POST_MESSAGE' &&
+        Boolean(msg.senderId?.startsWith(PRIMARY_RECEIVER_ID_PREFIX)) &&
+        Boolean(msg.snapshot.config.idleAutoOrderEnabled);
+      if (isFromExternalPrimary) {
+        this.lastExternalSnapshotAt = Date.now();
+      }
       useDrinkBarStore.getState().applyExternalSnapshot(msg.snapshot);
       return;
     }
@@ -259,7 +353,7 @@ export class DrinkBarCoreReceiver {
     }
 
     if (msg.type === 'LIVE_EVENT') {
-      this.processNormalizedEvent(msg.event);
+      this.processNormalizedEvent({ ...msg.event, eventId: msg.event.eventId ?? msg.eventId });
       this.scheduleImmediateSnapshot();
       return;
     }
@@ -390,6 +484,14 @@ export class DrinkBarCoreReceiver {
       case 'SET_ORDERS_PAUSED':
         if (typeof payload.ordersPaused === 'boolean') {
           store.setOrdersPaused(payload.ordersPaused, payload.ordersPausedUpdatedAt, isSilentInit);
+        }
+        break;
+      case 'SET_IDLE_AUTO_ORDER':
+        if (typeof payload.idleAutoOrderEnabled === 'boolean') {
+          store.setIdleAutoOrderEnabled(
+            payload.idleAutoOrderEnabled,
+            payload.idleAutoOrderUpdatedAt
+          );
         }
         break;
       case 'SPEAK_CUSTOM_TEXT':
@@ -564,6 +666,7 @@ export class DrinkBarCoreReceiver {
         const coinValue = Math.max(1, Number(data.coins ?? data.diamonds ?? 1) || 1);
         this.processNormalizedEvent({
           type: 'GIFT',
+          eventId: data.eventId,
           source: 'REAL',
           timestamp: Date.now(),
           user: {
@@ -620,6 +723,21 @@ export class DrinkBarCoreReceiver {
           });
         }
       });
+
+      // Follow / share unlock that viewer's toppings (same user id as their chat orders)
+      const forwardSocialEvent = (type: 'FOLLOW' | 'SHARE') => (data: ServerSocialPayload) => {
+        if (!data.uniqueId && !data.userName) return;
+        const nickname = (data.userName || data.uniqueId || 'Guest').trim();
+        this.processNormalizedEvent({
+          type,
+          source: 'REAL',
+          timestamp: Date.now(),
+          user: { id: buildTikTokUserId(data.uniqueId, nickname), nickname },
+        });
+        this.scheduleImmediateSnapshot();
+      };
+      this.socket.on('game:follow', forwardSocialEvent('FOLLOW'));
+      this.socket.on('game:share', forwardSocialEvent('SHARE'));
     } catch (err) {
       console.warn('[DrinkBarCoreReceiver] Socket init warning:', err);
     }
@@ -675,7 +793,7 @@ export class DrinkBarCoreReceiver {
       case 'GIFT': {
         const user = event.user ?? { id: `gift_${Date.now()}`, nickname: 'VIP' };
         const coins = Math.max(1, event.coinValue ?? 1);
-        store.processGift(user, coins);
+        store.processGift(user, coins, event.eventId);
         break;
       }
       default:
@@ -688,6 +806,8 @@ function isPristineInitialSnapshot(snapshot: {
   config?: {
     ordersPaused?: boolean;
     ordersPausedUpdatedAt?: number;
+    idleAutoOrderEnabled?: boolean;
+    idleAutoOrderUpdatedAt?: number;
   };
   resetEpoch?: number;
   activeDrink: unknown;
@@ -702,7 +822,9 @@ function isPristineInitialSnapshot(snapshot: {
     snapshot.normalQueue.length === 0 &&
     snapshot.todayDoneCount === 0 &&
     !snapshot.config?.ordersPaused &&
-    (snapshot.config?.ordersPausedUpdatedAt ?? 0) === 0
+    (snapshot.config?.ordersPausedUpdatedAt ?? 0) === 0 &&
+    !snapshot.config?.idleAutoOrderEnabled &&
+    (snapshot.config?.idleAutoOrderUpdatedAt ?? 0) === 0
   );
 }
 

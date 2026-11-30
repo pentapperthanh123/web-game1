@@ -10,8 +10,8 @@ import type { ActiveDrink, DrinkMishap, DrinkOrder, MishapKind, ToppingId } from
 /** Does this order actually allow the mishap? (Smart condition matching.) */
 export function isMishapEligible(kind: MishapKind, order: DrinkOrder): boolean {
   const recipe = RECIPE_MAP[order.recipeId];
-  // Coconut coffee scoops its ice in a special early step, so ice mishaps would not line up
-  const hasNormalIceStep = recipe.id !== 'coconut_coffee';
+  // Coconut coffee scoops its ice early and cà phê sữa adds it last (62–84%), so the 53% ice mishaps would not line up
+  const hasNormalIceStep = recipe.id !== 'coconut_coffee' && !recipe.milkFirstWhisk;
   switch (kind) {
     case 'forgot_topping':
       return order.toppings.length > 0;

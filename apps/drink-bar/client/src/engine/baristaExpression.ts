@@ -78,10 +78,34 @@ function smoothstep01(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+const DIZZY_SWAY_FREQ_X = 6;
+const DIZZY_SWAY_AMP_X = 0.55;
+const DIZZY_SWAY_FREQ_TILT = 4.5;
+const DIZZY_SWAY_AMP_TILT = 0.02;
+const DIZZY_SPIRAL_SPIN_SPEED = 3.5;
+const DIZZY_STAR_ORBIT_SPEED = 2.8;
+const DIZZY_ANGER_PULSE_SPEED = 5;
+
+function resolveStormLevel(orderCount: number): OrderStormLevel {
+  if (orderCount >= ORDER_STORM.LEVEL_2_ORDERS) return 2;
+  if (orderCount >= ORDER_STORM.LEVEL_1_ORDERS) return 1;
+  return 0;
+}
+
 function isShakingStep(drink: ActiveDrink): boolean {
   const recipe = RECIPE_MAP[drink.recipeId];
   const action = getBrewStep(drink.progress, drink.recipeId).action;
   return action === 'tool_prep' && (Boolean(recipe.usesShaker) || recipe.recipeType === 'juice_smoothie');
+}
+
+function resolveDefaultBrewExpression(activeDrink: ActiveDrink | null, now: number): BaristaExpression {
+  if (!activeDrink || activeDrink.phase !== 'BREWING') {
+    return 'normal';
+  }
+  if (isShakingStep(activeDrink)) return 'shaking';
+  // The concentrating face is a short beat now and then, not the whole brew
+  const inFocusSlice = now % BARISTA_FACE_TIMING.FOCUS_CYCLE_MS < BARISTA_FACE_TIMING.FOCUS_SLICE_MS;
+  return inFocusSlice ? 'focused' : 'normal';
 }
 
 /**
@@ -97,6 +121,11 @@ export class BaristaExpressionDirector {
   private panicBurstUntil = 0;
   private testExpression: BaristaExpression | null = null;
   private testUntil = 0;
+
+  /** True during a one-off panic burst (storm just started / order interrupted the flop), not the level-1 cycle. */
+  public isPanicBurstActive(now: number): boolean {
+    return now < this.panicBurstUntil;
+  }
 
   public startExpressionTest(expression: BaristaExpression, now: number): void {
     this.testExpression = expression;
@@ -117,8 +146,7 @@ export class BaristaExpressionDirector {
   ): void {
     const { activeDrink } = input;
     const orderCount = input.waitingOrders + (activeDrink ? 1 : 0);
-    const stormLevel: OrderStormLevel =
-      orderCount >= ORDER_STORM.LEVEL_2_ORDERS ? 2 : orderCount >= ORDER_STORM.LEVEL_1_ORDERS ? 1 : 0;
+    const stormLevel = resolveStormLevel(orderCount);
 
     if (stormLevel > 0 && this.prevStormLevel === 0) {
       this.panicBurstUntil = now + ORDER_STORM.PANIC_BURST_MS;
@@ -182,13 +210,18 @@ export class BaristaExpressionDirector {
       return;
     }
     if (stormLevel === 2) {
-      fx.expression = 'dizzy';
-      return;
+      const inDizzySlice = now % ORDER_STORM.LEVEL_2_DIZZY_CYCLE_MS < ORDER_STORM.LEVEL_2_DIZZY_SLICE_MS;
+      if (inDizzySlice) {
+        fx.expression = 'dizzy';
+        return;
+      }
     }
     if (stormLevel === 1) {
       const inPanicSlice = now % ORDER_STORM.LEVEL_1_PANIC_CYCLE_MS < ORDER_STORM.LEVEL_1_PANIC_SLICE_MS;
-      fx.expression = inPanicSlice ? 'panicked' : activeDrink && isShakingStep(activeDrink) ? 'shaking' : 'focused';
-      return;
+      if (inPanicSlice) {
+        fx.expression = 'panicked';
+        return;
+      }
     }
 
     const isCelebrating =
@@ -198,17 +231,13 @@ export class BaristaExpressionDirector {
       fx.expression = 'happy';
       return;
     }
-    if (activeDrink && activeDrink.phase === 'BREWING') {
-      fx.expression = isShakingStep(activeDrink) ? 'shaking' : 'focused';
-      return;
-    }
-    fx.expression = 'normal';
+    fx.expression = resolveDefaultBrewExpression(activeDrink, now);
   }
 }
 
 const reusableMotion = { dx: 0, bob: 0, tilt: 0 };
 
-/** Body offsets for the current expression (dizzy overload shake, exhausted slump). Reuses one object. */
+/** Body offsets for the current expression (gentle dizzy sway, exhausted slump). Reuses one object. */
 export function computeExpressionMotion(
   fx: Readonly<BaristaFxFrame>,
   elapsedSec: number
@@ -217,8 +246,8 @@ export function computeExpressionMotion(
   reusableMotion.bob = 0;
   reusableMotion.tilt = 0;
   if (fx.expression === 'dizzy') {
-    reusableMotion.dx = Math.sin(elapsedSec * 38) * 1.8;
-    reusableMotion.tilt = Math.sin(elapsedSec * 24) * 0.045;
+    reusableMotion.dx = Math.sin(elapsedSec * DIZZY_SWAY_FREQ_X) * DIZZY_SWAY_AMP_X;
+    reusableMotion.tilt = Math.sin(elapsedSec * DIZZY_SWAY_FREQ_TILT) * DIZZY_SWAY_AMP_TILT;
   } else if (fx.slump > 0) {
     reusableMotion.bob = fx.slump * (10 + Math.sin(elapsedSec * 3) * 1.2);
     reusableMotion.tilt = fx.slump * 0.13;
@@ -405,7 +434,7 @@ export function drawExpressionFace(
       ctx.lineWidth = 1.9;
       for (let side = -1; side <= 1; side += 2) {
         const ex = side * 14;
-        const spin = elapsedSec * 6 * side;
+        const spin = elapsedSec * DIZZY_SPIRAL_SPIN_SPEED * side;
         ctx.beginPath();
         for (let k = 0; k <= 26; k += 1) {
           const angle = spin + k * 0.5 * side;
@@ -586,7 +615,7 @@ export function drawExpressionHeadIcons(
   if (fx.alertMark) {
     drawAlertMark(ctx, -36, -58, elapsedSec);
   }
-  if (expression === 'panicked' || (fx.stormLevel === 1 && expression !== 'dizzy')) {
+  if (expression === 'panicked') {
     const t = (elapsedSec * 0.9) % 1;
     const swing = Math.sin(elapsedSec * 7) * 1.4;
     drawSweatDrop(ctx, 29 + swing, -2 + t * 14, t > 0.8 ? (1 - t) / 0.2 : 1);
@@ -603,12 +632,12 @@ export function drawExpressionHeadIcons(
     ctx.stroke();
     ctx.restore();
     for (let i = 0; i < 3; i += 1) {
-      const angle = elapsedSec * 4.5 + (i * Math.PI * 2) / 3;
+      const angle = elapsedSec * DIZZY_STAR_ORBIT_SPEED + (i * Math.PI * 2) / 3;
       drawTinyStar(ctx, Math.cos(angle) * 30, orbitY + Math.sin(angle) * 7, 4.4);
     }
-    const pulse = 1 + Math.sin(elapsedSec * 10) * 0.15;
+    const pulse = 1 + Math.sin(elapsedSec * DIZZY_ANGER_PULSE_SPEED) * 0.12;
     drawAngerMark(ctx, -44, -30, pulse);
-    drawAngerMark(ctx, 44, -30, 1.15 - (pulse - 1));
+    drawAngerMark(ctx, 44, -30, 1.12 - (pulse - 1));
   }
 
   if (expression === 'exhausted') {

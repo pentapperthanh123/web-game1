@@ -1,4 +1,10 @@
 import { GAMEPLAY_LIMITS } from './config';
+import {
+  canRecipeTakeFlavorShot,
+  matchExplicitFlavorClause,
+  matchFlavorOnlyClause,
+  matchLeadingFlavorShot,
+} from './flavors';
 import type {
   ActiveDrink,
   BrewStageNumber,
@@ -10,6 +16,7 @@ import type {
   RecipeId,
   RecipePipelineType,
   SugarLevel,
+  FlavorShotId,
   ToppingId,
 } from './types';
 import { applyToppingChatAliases, mergeUniqueToppings, parseToppingsFromSegment } from './toppings';
@@ -19,6 +26,8 @@ export interface DrinkLayers {
   topColor?: string;
   bottomRatio?: number;
   foamColor?: string;
+  /** Even colour once a milkFirstWhisk drink is whisked (foamColor = its froth head). */
+  whiskedColor?: string;
   prepLiquidColor?: string;
   prepFoamColor?: string;
 }
@@ -109,6 +118,11 @@ export interface DrinkRecipe {
   hasSteam?: boolean;
   syrupSlot?: 1 | 2 | 3 | 4 | 5;
   usesShaker?: boolean;
+  /**
+   * Vietnamese cà phê sữa order: condensed milk goes into the cup while the espresso extracts, the coffee is
+   * poured on top, whisked into one even colour, and the ice goes in last (MILK_FIRST_WHISK_BREW_PHASES).
+   */
+  milkFirstWhisk?: boolean;
   keywords: readonly string[];
 }
 
@@ -199,7 +213,9 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
       bottomColor: '#F5DFC2',
       topColor: '#6F4732',
       bottomRatio: 0.3,
-      foamColor: '#FFF4DF',
+      // Iced cà phê sữa after whisking: warm caramel body under a creamy froth head
+      whiskedColor: '#B07844',
+      foamColor: '#E2C29A',
       prepLiquidColor: '#6F4732',
       prepFoamColor: '#F5DFC2',
     },
@@ -207,6 +223,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'bean',
     hasCreamCap: false,
     hasSteam: true,
+    milkFirstWhisk: true,
     keywords: [
       'cà phê sữa đá',
       'ca phe sua da',
@@ -1320,6 +1337,8 @@ export function recipeUsesSugarButton(recipe: DrinkRecipe): boolean {
     pipeline !== 'cacao' &&
     recipe.id !== 'coconut_coffee' &&
     recipe.id !== 'strawberry_milk_tea' &&
+    // Condensed milk already sweetens cà phê sữa: no sugar step
+    !recipe.milkFirstWhisk &&
     !recipe.hasTigerStripe
   );
 }
@@ -1816,6 +1835,63 @@ const SMOOTHIE_BREW_PHASES: readonly BrewStepInfo[] = [
   },
 ];
 
+/**
+ * Cà phê sữa: condensed milk into the cup while the espresso extracts -> pour the coffee on top ->
+ * whisk it even in the cup -> ice last -> lid. Seal stays at 84% like every other drink.
+ */
+const MILK_FIRST_WHISK_BREW_PHASES: readonly BrewStepInfo[] = [
+  {
+    step: 1,
+    action: 'dispense',
+    minProgress: 0,
+    maxProgress: 20,
+    labelVi: 'Chiết xuất cà phê & rót sữa đặc vào ly',
+    labelEn: 'Brewing espresso & adding condensed milk',
+    shortVi: 'Sữa & cà phê',
+    shortEn: 'Milk & Coffee',
+  },
+  {
+    step: 2,
+    action: 'pour_mix',
+    minProgress: 20,
+    maxProgress: 40,
+    labelVi: 'Rót cà phê lên lớp sữa đặc',
+    labelEn: 'Pouring coffee over the milk',
+    shortVi: 'Rót cà phê',
+    shortEn: 'Pour Coffee',
+  },
+  {
+    step: 3,
+    action: 'tool_prep',
+    minProgress: 40,
+    maxProgress: 62,
+    labelVi: 'Đánh tơi cho sữa & cà phê hòa đều',
+    labelEn: 'Whisking milk & coffee smooth',
+    shortVi: 'Đánh tơi',
+    shortEn: 'Whisking',
+  },
+  {
+    step: 4,
+    action: 'add_ice',
+    minProgress: 62,
+    maxProgress: 84,
+    labelVi: 'Bỏ đá viên vào ly',
+    labelEn: 'Dropping ice cubes',
+    shortVi: 'Bỏ đá',
+    shortEn: 'Add Ice',
+  },
+  {
+    step: 5,
+    action: 'seal',
+    minProgress: 84,
+    maxProgress: 101,
+    labelVi: 'Đóng nắp & trả ly',
+    labelEn: 'Sealing & serving',
+    shortVi: 'Đóng nắp',
+    shortEn: 'Sealing',
+  },
+];
+
 const COCONUT_COFFEE_BREW_PHASES: readonly BrewStepInfo[] = [
   {
     step: 1,
@@ -1873,6 +1949,8 @@ export const RECIPE_BREW_PHASES: Record<RecipeId, readonly BrewStepInfo[]> = REC
   (acc, recipe) => {
     if (recipe.id === 'coconut_coffee') {
       acc[recipe.id] = COCONUT_COFFEE_BREW_PHASES;
+    } else if (recipe.milkFirstWhisk) {
+      acc[recipe.id] = MILK_FIRST_WHISK_BREW_PHASES;
     } else if (recipe.hasTigerStripe) {
       acc[recipe.id] = BROWN_SUGAR_BREW_PHASES;
     } else if (recipe.isSmoothie) {
@@ -1942,8 +2020,7 @@ export interface BrewBadgeDisplay {
 export function formatBrewStepBadge(
   drink: ActiveDrink,
   language: Language,
-  readyLabel: string,
-  dancingPauseLabel?: string
+  readyLabel: string
 ): BrewBadgeDisplay {
   const pct = Math.max(0, Math.min(100, Math.floor(drink.progress)));
   const stepInfo = getBrewStep(pct, drink.recipeId);
@@ -1955,8 +2032,6 @@ export function formatBrewStepBadge(
   let pillText = `[P${stepInfo.step}] ${stepShort} ${pct}%`;
   if (drink.phase === 'SHOWCASE') {
     pillText = `✨ ${readyLabel}`;
-  } else if (dancingPauseLabel) {
-    pillText = `${dancingPauseLabel} ${pct}%`;
   }
 
   return {
@@ -2333,6 +2408,8 @@ export interface ParsedDrinkOrderItem {
   hasChatSizeRequest?: boolean;
   hasChatToppingRequest?: boolean;
   toppings: ToppingId[];
+  flavorShot?: FlavorShotId;
+  noBuiltInPearls?: boolean;
 }
 
 export interface ParsedDrinkChat {
@@ -2349,6 +2426,8 @@ export interface ParsedDrinkChat {
   hasChatSizeRequest?: boolean;
   hasChatToppingRequest?: boolean;
   toppings: ToppingId[];
+  flavorShot?: FlavorShotId;
+  noBuiltInPearls?: boolean;
   hasFlavorModifier: boolean;
 }
 
@@ -2618,9 +2697,24 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
   const items: ParsedDrinkOrderItem[] = [];
   let pendingLeadingModifiers = createEmptyModifiers();
   let pendingLeadingToppings: ToppingId[] = [];
+  let pendingLeadingFlavor: FlavorShotId | undefined;
+  let pendingLeadingNoPearls = false;
 
   for (const segment of segments) {
     const { cleanedSegment, hasExtraBold } = extractBoldCoffeeModifier(segment);
+
+    // "vị việt quất" / "thêm dâu": a flavour request, even when the fruit word is also a drink keyword
+    const explicitFlavor = matchExplicitFlavorClause(cleanedSegment, rawLower);
+    if (explicitFlavor) {
+      const lastCup = items[items.length - 1];
+      if (lastCup) {
+        if (canRecipeTakeFlavorShot(lastCup.recipeId)) lastCup.flavorShot = explicitFlavor;
+      } else {
+        pendingLeadingFlavor = explicitFlavor;
+      }
+      continue;
+    }
+
     const matches = scanDrinkMatchesInSegment(cleanedSegment);
 
     if (matches.length === 0) {
@@ -2629,25 +2723,57 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
       if (hasExtraBold) {
         segModifiers.isExtraBold = true;
       }
-      const segToppings = parseToppingsFromSegment(segment).toppings;
+      const segToppingScan = parseToppingsFromSegment(segment);
+      const segToppings = segToppingScan.toppings;
+      const segFlavor = matchFlavorOnlyClause(segment, rawLower) ?? matchLeadingFlavorShot(segment, rawLower);
+      const segNoPearls = segToppingScan.negated.includes('boba_pearls');
       const previousItem = items[items.length - 1];
       if (previousItem) {
         mergeModifiersIntoTarget(previousItem, segModifiers);
         if (segToppings.length > 0) {
           previousItem.toppings = mergeCappedChatToppings(previousItem.toppings, segToppings);
         }
+        if (segFlavor && canRecipeTakeFlavorShot(previousItem.recipeId)) {
+          previousItem.flavorShot = segFlavor;
+        }
+        if (segNoPearls) previousItem.noBuiltInPearls = true;
       } else {
         mergeModifiersIntoTarget(pendingLeadingModifiers, segModifiers);
         if (segToppings.length > 0) {
           pendingLeadingToppings = mergeCappedChatToppings(pendingLeadingToppings, segToppings);
         }
+        if (segFlavor) pendingLeadingFlavor = segFlavor;
+        if (segNoPearls) pendingLeadingNoPearls = true;
       }
+      continue;
+    }
+
+    // "matcha + việt quất": a clause that is only a flavour word flavours the previous cup (not a 2nd drink)
+    const clauseFlavor = matchFlavorOnlyClause(cleanedSegment, rawLower);
+    const previousCup = items[items.length - 1];
+    if (clauseFlavor && matches.length === 1 && previousCup && canRecipeTakeFlavorShot(previousCup.recipeId)) {
+      previousCup.flavorShot = clauseFlavor;
       continue;
     }
 
     const seenRecipeInSegment = new Set<RecipeId>();
     for (let i = 0; i < matches.length; i += 1) {
       const current = matches[i];
+      // "matcha việt quất": a bare flavour word right after a mixable base flavours it instead of ordering a 2nd drink
+      if (i > 0) {
+        const lastItem = items[items.length - 1];
+        const joined = cleanedSegment.slice(matches[i - 1].kwEnd, current.kwEnd);
+        const inlineFlavor = matchFlavorOnlyClause(joined, rawLower);
+        if (
+          inlineFlavor &&
+          lastItem &&
+          lastItem.recipeId === matches[i - 1].recipeId &&
+          canRecipeTakeFlavorShot(lastItem.recipeId)
+        ) {
+          lastItem.flavorShot = inlineFlavor;
+          continue;
+        }
+      }
       const spanStart = i === 0 ? 0 : matches[i - 1].kwEnd;
       const spanEnd = i + 1 < matches.length ? matches[i + 1].kwStart : cleanedSegment.length;
       const beforeText = cleanedSegment.slice(spanStart, current.kwStart);
@@ -2665,7 +2791,12 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
       if (hasExtraBold || current.extraBoldFollowing) {
         itemModifiers.isExtraBold = true;
       }
-      const itemToppings = parseToppingsFromSegment(ownedToppingText).toppings;
+      const itemToppingScan = parseToppingsFromSegment(ownedToppingText);
+      const itemToppings = itemToppingScan.toppings;
+      const itemFlavor = canRecipeTakeFlavorShot(current.recipeId)
+        ? (matchLeadingFlavorShot(afterText, rawLower) ?? undefined)
+        : undefined;
+      const itemNoPearls = itemToppingScan.negated.includes('boba_pearls');
 
       // Collapse redundant alias in the same clause (e.g. "1 cf cà phê" -> 1 Coffee, not 2)
       if (!seenRecipeInSegment.has(current.recipeId) || hasExplicitQty) {
@@ -2682,6 +2813,8 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
           hasChatSizeRequest: itemModifiers.hasChatSizeRequest,
           hasChatToppingRequest: itemModifiers.hasChatToppingRequest,
           toppings: [...itemToppings],
+          ...(itemFlavor ? { flavorShot: itemFlavor } : {}),
+          ...(itemNoPearls ? { noBuiltInPearls: true } : {}),
         };
 
         if (items.length === 0) {
@@ -2689,8 +2822,14 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
           if (pendingLeadingToppings.length > 0) {
             newItem.toppings = mergeCappedChatToppings(pendingLeadingToppings, newItem.toppings);
           }
+          if (!newItem.flavorShot && pendingLeadingFlavor && canRecipeTakeFlavorShot(newItem.recipeId)) {
+            newItem.flavorShot = pendingLeadingFlavor;
+          }
+          if (pendingLeadingNoPearls) newItem.noBuiltInPearls = true;
           pendingLeadingModifiers = createEmptyModifiers();
           pendingLeadingToppings = [];
+          pendingLeadingFlavor = undefined;
+          pendingLeadingNoPearls = false;
         }
 
         items.push(newItem);
@@ -2701,6 +2840,8 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
           if (itemToppings.length > 0) {
             previousItem.toppings = mergeCappedChatToppings(previousItem.toppings, itemToppings);
           }
+          if (itemFlavor) previousItem.flavorShot = itemFlavor;
+          if (itemNoPearls) previousItem.noBuiltInPearls = true;
         }
       }
     }
@@ -2723,6 +2864,8 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
   const hasChatSizeRequest = false;
   const hasChatToppingRequest = false;
   const toppings = firstItem ? [...firstItem.toppings] : [...pendingLeadingToppings];
+  const flavorShot = firstItem ? firstItem.flavorShot : pendingLeadingFlavor;
+  const noBuiltInPearls = firstItem ? Boolean(firstItem.noBuiltInPearls) : pendingLeadingNoPearls;
 
   const hasOrderWord = matchAnyKeyword(normalized, rawLower, ORDER_TRIGGER_KEYWORDS);
   const hasFlavorModifier = Boolean(
@@ -2733,7 +2876,9 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
     isSeparateIce ||
     isExtraBold ||
     isExtraCreamy ||
-    toppings.length > 0
+    toppings.length > 0 ||
+    flavorShot ||
+    noBuiltInPearls
   );
   const isRecruitmentChat =
     items.length === 0 && matchAnyKeyword(normalized, rawLower, RECRUITMENT_CHAT_KEYWORDS);
@@ -2753,6 +2898,8 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
     hasChatSizeRequest,
     hasChatToppingRequest,
     toppings,
+    flavorShot,
+    noBuiltInPearls,
     hasFlavorModifier,
   };
 }

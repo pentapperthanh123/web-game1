@@ -1,8 +1,10 @@
+import { canRecipeTakeFlavorShot, formatFlavorMixName } from './flavors';
 import {
   DEFAULT_DRINK_BAR_CONFIG,
   GAMEPLAY_LIMITS,
   DEFAULT_MISHAP_RATE,
   FLAN_FETCH,
+  IDLE_AUTO_ORDER_RULES,
   LIKE_CYCLE_MAX,
   LIKE_MILESTONES,
   MISHAP_KINDS,
@@ -49,7 +51,6 @@ import {
   mergeUniqueToppings,
   pickNextMissingTopping,
   resolveGiftTier,
-  resolveSecretCombo,
   resolveSecretComboName,
   SIGNATURE_TOPPINGS,
 } from './toppings';
@@ -63,8 +64,10 @@ import type {
   FinishedDrink,
   GiftTier,
   DrinkMishap,
+  FlavorShotId,
   GuestBubble,
   IceLevel,
+  Language,
   MishapKind,
   PendingDanceItem,
   RecipeId,
@@ -216,6 +219,20 @@ function toActiveDrink(order: DrinkOrder, now: number, mishap: DrinkMishap | nul
   };
 }
 
+/**
+ * Name shown / spoken for a cup: a flavour mix names the drink ("Matcha Dâu"), since it changes the drink itself;
+ * otherwise a secret topping combo ("Trà Sữa Full Topping").
+ */
+function resolveOrderSpecialName(
+  recipeId: RecipeId,
+  toppings: readonly ToppingId[],
+  flavorShot: FlavorShotId | undefined,
+  language: Language
+): string | undefined {
+  if (flavorShot) return formatFlavorMixName(recipeId, flavorShot, language);
+  return resolveSecretComboName(recipeId, toppings, language) ?? undefined;
+}
+
 function toFinishedDrink(drink: ActiveDrink, now: number): FinishedDrink {
   return {
     ...(drink.mishap?.startedAt !== undefined ? { mishapKind: drink.mishap.kind } : {}),
@@ -225,6 +242,8 @@ function toFinishedDrink(drink: ActiveDrink, now: number): FinishedDrink {
     recipeId: drink.recipeId,
     toppings: [...drink.toppings],
     secretComboName: drink.secretComboName,
+    ...(drink.flavorShot ? { flavorShot: drink.flavorShot } : {}),
+    ...(drink.noBuiltInPearls ? { noBuiltInPearls: true } : {}),
     isVip: drink.isVip,
     isSignature: drink.isSignature,
     completedAt: now,
@@ -761,6 +780,8 @@ function resolveUpdatedOrderPreferences(
   isExtraBold: boolean;
   isExtraCreamy: boolean;
   toppings: ToppingId[];
+  flavorShot: FlavorShotId | undefined;
+  noBuiltInPearls: boolean;
   requestedLockedTopping: boolean;
   isRecipeChanged: boolean;
   hasAnyChange: boolean;
@@ -824,6 +845,11 @@ function resolveUpdatedOrderPreferences(
     toppings.length !== targetOrder.toppings.length ||
     toppings.some((topping, idx) => topping !== targetOrder.toppings[idx]);
 
+  // A new drink drops the old flavour unless this chat names one; flavours only fit milky bases
+  const requestedFlavor = parsed.flavorShot ?? (isRecipeChanged ? undefined : targetOrder.flavorShot);
+  const flavorShot = requestedFlavor && canRecipeTakeFlavorShot(recipeId) ? requestedFlavor : undefined;
+  const noBuiltInPearls = Boolean(parsed.noBuiltInPearls || (!isRecipeChanged && targetOrder.noBuiltInPearls));
+
   const hasAnyChange =
     isRecipeChanged ||
     toppingsChanged ||
@@ -832,7 +858,9 @@ function resolveUpdatedOrderPreferences(
     isHot !== Boolean(targetOrder.isHot) ||
     isSeparateIce !== Boolean(targetOrder.isSeparateIce) ||
     isExtraBold !== Boolean(targetOrder.isExtraBold) ||
-    isExtraCreamy !== Boolean(targetOrder.isExtraCreamy);
+    isExtraCreamy !== Boolean(targetOrder.isExtraCreamy) ||
+    flavorShot !== targetOrder.flavorShot ||
+    noBuiltInPearls !== Boolean(targetOrder.noBuiltInPearls);
 
   return {
     recipeId,
@@ -843,6 +871,8 @@ function resolveUpdatedOrderPreferences(
     isExtraBold,
     isExtraCreamy,
     toppings,
+    flavorShot,
+    noBuiltInPearls,
     requestedLockedTopping,
     isRecipeChanged,
     hasAnyChange,
@@ -958,7 +988,9 @@ export function applyChatToState(
     remainingStageSpace
   );
 
-  const isUserUnlocked = (nextState.unlockedToppingUserIds ?? []).includes(userId);
+  const isVirtualIdleGuest = userId.startsWith(IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX);
+  const isUserUnlocked =
+    isVirtualIdleGuest || (nextState.unlockedToppingUserIds ?? []).includes(userId);
 
   const isPureModifierUpdate =
     isAlreadyQueued &&
@@ -970,7 +1002,9 @@ export function applyChatToState(
         parsed.isSeparateIce ||
         parsed.isExtraBold ||
         parsed.isExtraCreamy ||
-        parsed.toppings.length > 0
+        parsed.toppings.length > 0 ||
+        parsed.flavorShot ||
+        parsed.noBuiltInPearls
     );
 
   // Order cooldown: 1.2s when queue is free to allow continuous ordering, 5s when other people are queued
@@ -1022,6 +1056,8 @@ export function applyChatToState(
               hasChatSizeRequest: Boolean(item.hasChatSizeRequest),
               hasChatToppingRequest: Boolean(item.hasChatToppingRequest),
               toppings: [...item.toppings],
+              flavorShot: item.flavorShot,
+              noBuiltInPearls: Boolean(item.noBuiltInPearls),
             }))
           )
         : [
@@ -1038,6 +1074,8 @@ export function applyChatToState(
               hasChatSizeRequest: parsed.hasChatSizeRequest ?? false,
               hasChatToppingRequest: parsed.hasChatToppingRequest ?? false,
               toppings: [...(parsed.toppings ?? [])],
+              flavorShot: undefined as FlavorShotId | undefined,
+              noBuiltInPearls: false,
             },
           ];
 
@@ -1142,10 +1180,14 @@ export function applyChatToState(
           now
         );
       }
-      const secretCombo = resolveSecretCombo(spec.recipeId, spec.toppings);
-      const secretComboName = secretCombo
-        ? resolveSecretComboName(spec.recipeId, spec.toppings, nextState.config.language) ?? undefined
-        : undefined;
+      const flavorShot =
+        spec.flavorShot && canRecipeTakeFlavorShot(spec.recipeId) ? spec.flavorShot : undefined;
+      const secretComboName = resolveOrderSpecialName(
+        spec.recipeId,
+        spec.toppings,
+        flavorShot,
+        nextState.config.language
+      );
       const isColdOnlyHotRequest = Boolean(spec.isHot && isColdOnlyRecipe(spec.recipeId));
       const orderIceLevel: IceLevel = isColdOnlyHotRequest ? 'NORMAL' : spec.iceLevel;
       const orderIsHot = isColdOnlyHotRequest ? false : spec.isHot;
@@ -1156,6 +1198,8 @@ export function applyChatToState(
         recipeId: spec.recipeId,
         toppings: spec.toppings,
         secretComboName,
+        ...(flavorShot ? { flavorShot } : {}),
+        ...(spec.noBuiltInPearls ? { noBuiltInPearls: true } : {}),
         sugarLevel: spec.sugarLevel,
         iceLevel: orderIceLevel,
         isHot: orderIsHot,
@@ -1406,11 +1450,12 @@ export function applyChatToState(
       }
       spamRecord.lastModifierAt = now;
 
-      const nextSecretCombo = resolveSecretCombo(targetOrder.recipeId, resolved.toppings);
-      const nextSecretComboName = nextSecretCombo
-        ? resolveSecretComboName(targetOrder.recipeId, resolved.toppings, nextState.config.language) ??
-          undefined
-        : undefined;
+      const nextSecretComboName = resolveOrderSpecialName(
+        targetOrder.recipeId,
+        resolved.toppings,
+        resolved.flavorShot,
+        nextState.config.language
+      );
 
       const updateOrder = (order: DrinkOrder): DrinkOrder => {
         if (order.orderId !== targetOrderId) return order;
@@ -1418,6 +1463,8 @@ export function applyChatToState(
           ...order,
           toppings: resolved.toppings,
           secretComboName: nextSecretComboName,
+          flavorShot: resolved.flavorShot,
+          noBuiltInPearls: resolved.noBuiltInPearls || undefined,
           sugarLevel: resolved.sugarLevel,
           iceLevel: resolved.iceLevel,
           isHot: resolved.isHot,
@@ -1514,16 +1561,20 @@ export function applyChatToState(
         );
       }
       const nextToppings = resolved.toppings;
-      const nextSecretCombo = resolveSecretCombo(nextRecipeId, nextToppings);
-      const nextSecretComboName = nextSecretCombo
-        ? resolveSecretComboName(nextRecipeId, nextToppings, nextState.config.language) ?? undefined
-        : undefined;
+      const nextSecretComboName = resolveOrderSpecialName(
+        nextRecipeId,
+        nextToppings,
+        resolved.flavorShot,
+        nextState.config.language
+      );
 
       return {
         ...order,
         recipeId: nextRecipeId,
         toppings: nextToppings,
         secretComboName: nextSecretComboName,
+        flavorShot: resolved.flavorShot,
+        noBuiltInPearls: resolved.noBuiltInPearls || undefined,
         sugarLevel: resolved.sugarLevel,
         iceLevel: resolved.iceLevel,
         isHot: resolved.isHot,
@@ -1794,14 +1845,29 @@ export function applyGiftToState(
   state: DrinkBarLiveState,
   user: ViewerProfile,
   coins: number,
-  now: number
+  now: number,
+  eventId?: string
 ): QueueTransitionResult {
+  // Every stage instance (OBS + admin preview) receives the same gift and they sync snapshots;
+  // skip a gift whose id is already in this state so a peer's snapshot plus our own copy count it once
+  if (eventId && state.recentGiftEventIds?.includes(eventId)) {
+    return { state, effects: {} };
+  }
+
   const tier = resolveGiftTier(coins);
   const userId = normalizeUserId(user);
   const normalizedUser: ViewerProfile = { ...user, id: userId };
 
-  // Step 0: Unlock toppings for donor
+  // Step 0: Unlock toppings for donor; remember the gift id
   state = unlockUserToppingsInState(state, userId, true);
+  if (eventId) {
+    state = {
+      ...state,
+      recentGiftEventIds: [...(state.recentGiftEventIds ?? []), eventId].slice(
+        -GAMEPLAY_LIMITS.RECENT_GIFT_EVENT_IDS_MAX
+      ),
+    };
+  }
 
   // Step 1: Upgrade active drink without resetting progress
   const nextActive = upgradeActiveDrinkOnGift(state.activeDrink, userId, tier, now);
@@ -2268,11 +2334,9 @@ export function addToppingToActiveDrink(
       return { state, effects: {} };
     }
     const mergedToppings = mergeUniqueToppings(nextActive.toppings, [nextTopping]);
-    const nextSecretCombo = resolveSecretCombo(nextActive.recipeId, mergedToppings);
-    const nextSecretComboName = nextSecretCombo
-      ? resolveSecretComboName(nextActive.recipeId, mergedToppings, state.config.language) ??
-        undefined
-      : nextActive.secretComboName;
+    const nextSecretComboName =
+      resolveOrderSpecialName(nextActive.recipeId, mergedToppings, nextActive.flavorShot, state.config.language) ??
+      nextActive.secretComboName;
     nextActive = {
       ...nextActive,
       toppings: mergedToppings,

@@ -80,6 +80,10 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
       ordersPaused: Boolean(config.ordersPaused),
       ordersPausedUpdatedAt: config.ordersPausedUpdatedAt ?? 0,
     });
+    drinkBarAdminBridge.syncConfigToPreviewOnly('SET_IDLE_AUTO_ORDER', {
+      idleAutoOrderEnabled: Boolean(config.idleAutoOrderEnabled),
+      idleAutoOrderUpdatedAt: config.idleAutoOrderUpdatedAt ?? 0,
+    });
   };
 
   return (

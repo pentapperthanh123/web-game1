@@ -135,6 +135,29 @@ export function computeLiquidFillSnapshot(
     };
   }
 
+  if (recipe.milkFirstWhisk) {
+    // Condensed milk first (while the espresso extracts), then the coffee on top
+    const milkRatio = clamp01((progress - MILK_FIRST_MILK_POUR_START) / (MILK_FIRST_MILK_POUR_END - MILK_FIRST_MILK_POUR_START));
+    if (milkRatio <= 0) {
+      return {
+        surfaceY: CUP_BOTTOM_Y - 6,
+        layer1BottomY: CUP_BOTTOM_Y + 4,
+        layer1TopY: CUP_BOTTOM_Y,
+        layer2TopY: null,
+      };
+    }
+    const totalH = usableHeight * MILK_FIRST_MAX_FILL;
+    const milkH = milkRatio * totalH * (recipe.layers.bottomRatio ?? 0.3);
+    const layer1TopY = CUP_BOTTOM_Y - milkH;
+    const coffeeEnd = pourPhase?.maxProgress ?? MILK_FIRST_COFFEE_GRAB_END;
+    const coffeeRatio = clamp01((progress - MILK_FIRST_COFFEE_GRAB_END) / Math.max(4, coffeeEnd - MILK_FIRST_COFFEE_GRAB_END));
+    if (coffeeRatio <= 0) {
+      return { surfaceY: layer1TopY, layer1BottomY: CUP_BOTTOM_Y + 4, layer1TopY, layer2TopY: null };
+    }
+    const layer2TopY = layer1TopY - coffeeRatio * (totalH - milkH);
+    return { surfaceY: layer2TopY, layer1BottomY: CUP_BOTTOM_Y + 4, layer1TopY, layer2TopY };
+  }
+
   if (recipeId === 'coconut_coffee') {
     const coconutStart = 60;
     const coconutEnd = 70;
@@ -278,8 +301,46 @@ export function resolveMainPourEndProgress(recipeId: RecipeId): number {
   if (getRecipeCreamSpec(recipeId)) return CREAM_POUR_END_PROGRESS;
   const pipeline = RECIPE_MAP[recipeId].recipeType;
   if (pipeline === 'milktea_boba') return THAI_TEA_POUR_END_PROGRESS;
+  if (RECIPE_MAP[recipeId].milkFirstWhisk) return resolvePhaseRange(recipeId, 'pour_mix')[1];
   if (pipeline === 'coffee' || pipeline === 'cacao') return 82;
   return 78;
+}
+
+// Cà phê sữa (milkFirstWhisk) choreography inside its own phases (see MILK_FIRST_WHISK_BREW_PHASES):
+// 7..20% pour condensed milk into the cup while the espresso extracts (no sugar step: the milk is the sweetener),
+// 20..23% fetch the coffee jug from the machine, 23..40% pour it over the milk, 40..62% whisk in the cup, 62..84% ice.
+export const MILK_FIRST_MILK_POUR_START = 7;
+export const MILK_FIRST_MILK_POUR_END = 20;
+export const MILK_FIRST_COFFEE_GRAB_END = 23;
+const MILK_FIRST_MAX_FILL = 0.86;
+
+function resolvePhaseRange(recipeId: RecipeId, action: string): [number, number] {
+  const phase = RECIPE_BREW_PHASES[recipeId].find((p) => p.action === action);
+  return [phase?.minProgress ?? 0, phase?.maxProgress ?? 0];
+}
+
+export function isMilkFirstMilkPourSubstep(recipeId: RecipeId, progress: number): boolean {
+  return Boolean(RECIPE_MAP[recipeId].milkFirstWhisk) && progress >= MILK_FIRST_MILK_POUR_START && progress < MILK_FIRST_MILK_POUR_END;
+}
+
+export function isMilkFirstCoffeeGrabSubstep(recipeId: RecipeId, progress: number): boolean {
+  const [pourStart] = resolvePhaseRange(recipeId, 'pour_mix');
+  return Boolean(RECIPE_MAP[recipeId].milkFirstWhisk) && progress >= pourStart && progress < MILK_FIRST_COFFEE_GRAB_END;
+}
+
+/** Whisk step of a milkFirstWhisk drink: the frother is in the cup while milk and coffee blend. */
+export function isStirSubstep(recipeId: RecipeId, progress: number): boolean {
+  if (!RECIPE_MAP[recipeId].milkFirstWhisk) return false;
+  const [start, end] = resolvePhaseRange(recipeId, 'tool_prep');
+  return progress >= start && progress < end;
+}
+
+/** 0 = still layered, 1 = fully blended (eased; done a little before the whisk ends so the last beat shows the result). */
+export function resolveStirBlend(recipeId: RecipeId, progress: number): number {
+  if (!RECIPE_MAP[recipeId].milkFirstWhisk) return 0;
+  const [start, end] = resolvePhaseRange(recipeId, 'tool_prep');
+  const t = clamp01((progress - start) / ((end - start) * 0.8));
+  return t * t * (3 - 2 * t);
 }
 
 export type CreamBeat = 'fetch' | 'apply';
@@ -1010,22 +1071,41 @@ export function drawStainlessPitcherWithFrother(
   ctx.arc(cx + Math.sin(spin * 0.8) * 4, topY + 1, 2.8, 0, Math.PI * 2);
   ctx.fill();
 
-  // Handheld electric milk frother (white ergonomic body + terracotta collar + steel shaft & spiral whisk)
+  // Handheld electric milk frother held over the pitcher foam
   const vibX = Math.sin(spin * 1.6) * 2.2;
   const vibY = Math.cos(spin * 1.6) * 1.4;
   const gripX = cx + 11 + vibX;
   const gripY = topY - 28 + vibY;
+  drawHandheldFrother(ctx, gripX, gripY, 0.28, spin);
+  ctx.restore();
 
+  return { x: gripX, y: gripY };
+}
+
+/** Distance from the frother grip point down to the centre of its whisk head (local, before tilt). */
+export const FROTHER_WHISK_OFFSET_Y = 31;
+
+/**
+ * Handheld electric frother (máy đánh tơi cầm tay): white body, terracotta collar, steel shaft, spinning whisk.
+ * (gripX, gripY) is the handle point the barista's hand holds; `spin` drives the whisk and vibration arcs.
+ */
+export function drawHandheldFrother(
+  ctx: CanvasRenderingContext2D,
+  gripX: number,
+  gripY: number,
+  tilt: number,
+  spin: number
+): void {
   ctx.save();
   ctx.translate(gripX, gripY);
-  ctx.rotate(0.28);
+  ctx.rotate(tilt);
 
-  // Stainless steel shaft dipping into pitcher foam
+  // Stainless steel shaft down to the whisk head
   ctx.strokeStyle = '#9BA7B4';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(0, 14);
-  ctx.lineTo(0, 31);
+  ctx.lineTo(0, FROTHER_WHISK_OFFSET_Y);
   ctx.stroke();
 
   // Spinning spiral ring whisk head at shaft tip
@@ -1033,7 +1113,7 @@ export function drawStainlessPitcherWithFrother(
   ctx.strokeStyle = '#7E8C9B';
   ctx.lineWidth = 1.9;
   ctx.beginPath();
-  ctx.ellipse(0, 31, 5.2 * whiskSquash, 2.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, FROTHER_WHISK_OFFSET_Y, 5.2 * whiskSquash, 2.2, 0, 0, Math.PI * 2);
   ctx.stroke();
 
   // Tapered terracotta/copper neck collar
@@ -1092,9 +1172,6 @@ export function drawStainlessPitcherWithFrother(
   ctx.stroke();
 
   ctx.restore();
-  ctx.restore();
-
-  return { x: gripX, y: gripY };
 }
 
 /**

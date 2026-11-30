@@ -231,9 +231,12 @@ const COMPILED_TOPPING_KEYWORDS: readonly CompiledToppingKeyword[] = (() => {
 
 export function parseToppingsFromSegment(normalizedText: string): {
   toppings: ToppingId[];
+  /** Toppings the viewer explicitly refused ("không trân châu"). */
+  negated: ToppingId[];
   strippedText: string;
 } {
   const found: ToppingId[] = [];
+  const negated: ToppingId[] = [];
   let workingText = normalizedText;
 
   for (const item of COMPILED_TOPPING_KEYWORDS) {
@@ -243,6 +246,7 @@ export function parseToppingsFromSegment(normalizedText: string): {
       'gi'
     );
     if (negatedPattern.test(workingText)) {
+      if (!negated.includes(item.toppingId)) negated.push(item.toppingId);
       workingText = workingText.replace(negatedPattern, '$1 ').replace(/\s+/g, ' ');
     }
 
@@ -261,6 +265,7 @@ export function parseToppingsFromSegment(normalizedText: string): {
 
   return {
     toppings: found,
+    negated,
     strippedText: workingText.trim(),
   };
 }
@@ -279,6 +284,8 @@ const TOPPING_CHAT_ALIASES: readonly (readonly [RegExp, string])[] = [
   [/\b(?:tran chau|tc) den\b/g, 'black pearl'],
   // "thach ca phe" / "coffee jelly" must stay a topping, not start a coffee order
   [/\b(?:thach (?:ca phe|cafe|cf)|coffee jelly)\b/g, 'thachcafe'],
+  // "full topping" = black pearls + flan (the max 2 per cup; milk tea gets its "Full Topping" combo name)
+  [/\b(?:full|day du|du|all) (?:topping|toping|top)\b/g, 'black pearl flan'],
 ];
 
 export function applyToppingChatAliases(normalizedText: string): string {

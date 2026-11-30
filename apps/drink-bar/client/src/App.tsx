@@ -147,10 +147,10 @@ const DrinkBarStage: React.FC = () => {
       {/* Zone 2 (x: 12 -> 154, y: 176 -> 410): Left Order & Donate-to-Dance CTA Guide */}
       <LeftCtaGuidePanel />
 
-      {/* Zone 3 Front Floor (x: 310 -> 630, y: 722 -> 952): 2-Column Standing Waiting Guests */}
+      {/* Zone 3 Lobby (y: 746 -> 952): waiting lanes on the pastel mat, or the empty-lobby card */}
       <WaitingGuestsStrip />
 
-      {/* Zone 4 (y: 960 -> 1280): TikTok LIVE Chat Safe Zone (Guide only in Preview/Host Toggle) */}
+      {/* Zone 4 (y: 960 -> 1080): TikTok LIVE chat overlay area, kept clear (guide only in Preview/Host toggle) */}
       <SafeZoneGuide />
 
       {/* Subtle standalone Stage audio-unlock pill tucked cleanly at bottom center (never clipped on right edge) */}

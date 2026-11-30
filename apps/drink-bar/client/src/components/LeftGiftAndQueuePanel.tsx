@@ -8,10 +8,12 @@ import { useDrinkBarStore } from '../store/drinkBarStore';
 const CompactActiveBrewBar: React.FC<{
   nickname: string;
   recipeId: RecipeId;
+  /** Flavour mix / secret combo name ("Matcha Dâu"), shown instead of the plain drink name. */
+  specialName?: string;
   pct: number;
   language: Language;
-}> = React.memo(({ nickname, recipeId, pct, language }) => {
-  const recipeShort = getRecipeLabel(recipeId, language, true);
+}> = React.memo(({ nickname, recipeId, specialName, pct, language }) => {
+  const recipeShort = specialName || getRecipeLabel(recipeId, language, true);
   const barColor = RECIPE_MAP[recipeId].baseColor;
 
   return (
@@ -111,6 +113,7 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
   const hasActiveDrink = useDrinkBarStore((s) => s.activeDrink !== null);
   const activeNickname = useDrinkBarStore((s) => s.activeDrink?.user.nickname ?? '');
   const activeRecipeId = useDrinkBarStore((s) => s.activeDrink?.recipeId ?? 'matcha');
+  const activeSpecialName = useDrinkBarStore((s) => s.activeDrink?.secretComboName);
   const activePct = useDrinkBarStore((s) => {
     const d = s.activeDrink;
     if (!d) return 0;
@@ -134,6 +137,7 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
             <CompactActiveBrewBar
               nickname={activeNickname}
               recipeId={activeRecipeId}
+              specialName={activeSpecialName}
               pct={activePct}
               language={language}
             />

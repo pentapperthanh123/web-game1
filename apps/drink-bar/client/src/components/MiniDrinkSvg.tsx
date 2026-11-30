@@ -1,5 +1,6 @@
 import React from 'react';
 import { DRINK_BAR_PALETTE } from '@shared/config';
+import { FLAVOR_SHOT_MAP } from '@shared/flavors';
 import { RECIPE_MAP } from '@shared/recipes';
 import { resolveCupPearls, TOPPING_SWATCH } from '@shared/toppings';
 import type { FinishedDrink, ToppingId } from '@shared/types';
@@ -15,21 +16,25 @@ const MINI_JELLY_SLOTS_WITH_FLAN: readonly (readonly [number, number])[] = [
 
 interface MiniDrinkSvgProps {
   drink: FinishedDrink;
+  /** Tailwind size classes for the svg box (default shelf size). */
+  sizeClassName?: string;
 }
 
-export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
+export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink, sizeClassName = 'w-[74px] h-[76px]' }) => {
   const recipe = RECIPE_MAP[drink.recipeId];
   const { layers } = recipe;
-  const hasTwoLayers = Boolean(layers.topColor);
+  // Whisked cà phê sữa is served one even colour, not layered
+  const hasTwoLayers = Boolean(layers.topColor) && !recipe.milkFirstWhisk;
+  const singleBodyColor = layers.whiskedColor ?? layers.bottomColor;
   const bottomFrac = layers.bottomRatio ?? 0.45;
   const liquidTopY = 28;
   const liquidBottomY = 89;
   const splitY = liquidBottomY - (liquidBottomY - liquidTopY) * bottomFrac;
 
-  const pearls = resolveCupPearls(Boolean(recipe.hasBoba), drink.toppings);
+  const pearls = resolveCupPearls(Boolean(recipe.hasBoba) && !drink.noBuiltInPearls, drink.toppings);
   const hasBoba = pearls.length > 0;
   const pearlFill = hasBoba ? TOPPING_SWATCH[pearls[0]].fill : TOPPING_SWATCH.boba_pearls.fill;
-  const hasInnerFoam = Boolean(recipe.hasCreamCap);
+  const hasInnerFoam = Boolean(recipe.hasCreamCap || recipe.milkFirstWhisk);
   const hasFruit = Boolean(recipe.hasFruitGarnish);
   // Jelly cubes & flan sit on top of the drink (same as the big cup)
   const topJellies = MINI_JELLY_TOPPINGS.filter((id) => drink.toppings.includes(id));
@@ -41,7 +46,7 @@ export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
   return (
     <svg
       viewBox="0 0 88 92"
-      className="w-[74px] h-[76px] overflow-visible shrink-0"
+      className={`${sizeClassName} overflow-visible shrink-0`}
       aria-hidden="true"
     >
       <defs>
@@ -84,9 +89,13 @@ export const MiniDrinkSvg: React.FC<MiniDrinkSvgProps> = ({ drink }) => {
           </>
         ) : (
           <>
-            <rect x="18" y={liquidTopY} width="52" height={liquidBottomY - liquidTopY} fill={layers.bottomColor} />
+            <rect x="18" y={liquidTopY} width="52" height={liquidBottomY - liquidTopY} fill={singleBodyColor} />
             <rect x="18" y="66" width="52" height="23" fill={recipe.accentColor} fillOpacity="0.25" />
           </>
+        )}
+
+        {drink.flavorShot && (
+          <rect x="18" y="72" width="52" height="17" fill={FLAVOR_SHOT_MAP[drink.flavorShot].pureeColor} />
         )}
 
         {hasInnerFoam && (

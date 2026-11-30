@@ -145,7 +145,7 @@ Sàn quán (`720×1080`) bố trí tối đa **24 vị trí khách đứng lưng
 ### 7.1. Bậc Ưu Tiên Giọng Nói (Priority Scheduler)
 ```plaintext
 Cấp 1: DONATE      (Cảm ơn người tặng quà & hô tên điệu nhảy) -> Ưu tiên tuyệt đối, ngắt lời idle
-Cấp 2: READY       (Ting ting! Ly [món] của [bạn] đã xong!)
+Cấp 2: READY       (chuông "ting ting" + Ly [món] của [bạn] đã xong!)
 Cấp 3: START_BREW  (Bắt đầu pha [món] cho [bạn])
 Cấp 4: ORDER       (Chốt đơn ly [món] cho [bạn])
 Cấp 5: IDLE        (Câu mời gọi tương tác định kỳ 5.5s - 7.5s khi quán vắng)

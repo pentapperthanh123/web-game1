@@ -162,3 +162,34 @@
 .animate-order-slide {
   animation: order-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+/* Empty-lobby card: gentle float + bobbing charms (transform / opacity only) */
+@keyframes lobby-card-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.animate-lobby-card-float {
+  animation: lobby-card-float 3.2s ease-in-out infinite;
+}
+
+@keyframes lobby-charm {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-8deg) scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(-4px) rotate(8deg) scale(1.12);
+    opacity: 1;
+  }
+}
+
+.animate-lobby-charm {
+  animation: lobby-charm 2.2s ease-in-out infinite;
+}

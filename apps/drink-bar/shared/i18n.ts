@@ -42,10 +42,11 @@ export interface DrinkBarMessages {
   nowLabel: string;
   waitingIdle: string;
   queueEmptyHint: string;
-  lobbyIdleTitle: string;
-  lobbyIdleDesc: string;
-  lobbyIdleOneLine: string;
-  ordersPausedLobbyOneLine: string;
+  /** Empty-lobby card: small tag + one guide line (open / orders paused). */
+  lobbyIdleBadge: string;
+  lobbyIdleHint: string;
+  ordersPausedLobbyBadge: string;
+  ordersPausedLobbyHint: string;
   counterOrderBadge: string;
   counterOrderText: string;
   nextUpLabel: string;
@@ -74,7 +75,6 @@ export interface DrinkBarMessages {
   btnDanceMedium: string;
   btnDanceLarge: string;
   btnDanceSuper: string;
-  dancingPauseLabel: string;
   soldOutBadge: string;
   soldOutSpeech: string;
   station1Label: string;
@@ -145,6 +145,9 @@ export interface DrinkBarMessages {
   mishapTags: Readonly<Record<MishapKind, string>>;
   btnPauseOrders: string;
   btnResumeOrders: string;
+  btnIdleAutoOrderOn: string;
+  btnIdleAutoOrderOff: string;
+  btnIdleAutoOrderTitle: string;
   ordersPausedBadge: string;
   ordersPausedIdleShort: string;
   ordersPausedQueueEmptyHint: string;
@@ -165,6 +168,8 @@ export interface DrinkBarMessages {
   danceNameHype: string;
   danceNameSuper: string;
   ttsIdlePhrases: readonly string[];
+  /** Spoken only as the idle barista nods off after a yawn, so the words match the animation. */
+  ttsSleepyIdlePhrase: string;
   masterVolumeLabel: string;
   btnTestAudio: string;
   btnEnableAudioStage: string;
@@ -250,7 +255,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   ctaDanceMedium: 'VIP + Groove Wave',
   ctaDanceLarge: 'Top 1 + Party Hype',
   ctaToppingTitle: '+ TOPPING (Follow / Share)',
-  ctaToppingUnlockHint: 'Follow or Share to unlock free toppings!',
+  ctaToppingUnlockHint: '✨ Special Topping Menu ✨',
   toppingFollowHintSpeech: 'Follow or Share to unlock toppings!',
   toppingFollowWelcomeSpeech: 'Thanks for following! Free toppings unlocked!',
   btnTestFollow: '+ Follow',
@@ -260,14 +265,14 @@ const EN_MESSAGES: DrinkBarMessages = {
   nowLabel: 'NOW',
   waitingIdle: 'Type a drink keyword!',
   queueEmptyHint: 'Type matcha / tradao / cafe...',
-  lobbyIdleTitle: 'LOBBY IS OPEN — PLACE YOUR ORDER!',
-  lobbyIdleDesc: 'Type a drink (matcha, tradao, cafe, soda...) in chat to join • Gift to dance!',
-  lobbyIdleOneLine: 'LOBBY IS OPEN — TYPE A DRINK NAME TO QUEUE UP!',
-  ordersPausedLobbyOneLine: 'ORDERS PAUSED — PREPARING TO WRAP UP LIVE!',
+  lobbyIdleBadge: 'LOBBY IS OPEN',
+  lobbyIdleHint: 'Type a drink name in chat to join the queue!',
+  ordersPausedLobbyBadge: 'ORDERS PAUSED',
+  ordersPausedLobbyHint: 'Finishing the last cups before we wrap up the live!',
   counterOrderBadge: 'ORDER',
   counterOrderText: 'Type drink name (matcha, peach tea, cafe...) to queue',
   nextUpLabel: 'NEXT UP',
-  safeZoneLabel: 'TikTok LIVE Chat Safe Zone (960–1280)',
+  safeZoneLabel: 'TikTok LIVE Chat Safe Zone (960–1080)',
   thanksPrefix: 'Thanks',
   flavorUpdatedPrefix: 'Switched:',
   maxSwitchesReachedSpeech: 'Drink locked! No more switches 🙏',
@@ -292,7 +297,6 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnDanceMedium: 'Dance 2: Groove Wave',
   btnDanceLarge: 'Dance 3: Party Hype',
   btnDanceSuper: 'Dance 4: Idol Spin',
-  dancingPauseLabel: 'Dancing ✨',
   soldOutBadge: 'Sold Out',
   soldOutSpeech: 'Sold out! Pick another!',
   station1Label: 'NV1',
@@ -381,6 +385,9 @@ const EN_MESSAGES: DrinkBarMessages = {
   },
   btnPauseOrders: 'Stop New Orders (End Live)',
   btnResumeOrders: 'Orders Paused · Resume',
+  btnIdleAutoOrderOn: 'Idle Guest: ON',
+  btnIdleAutoOrderOff: 'Idle Guest: OFF',
+  btnIdleAutoOrderTitle: 'Auto-spawn 1 virtual guest order after 10–15s when the bar is empty',
   ordersPausedBadge: 'Last Orders Closed',
   ordersPausedIdleShort: 'Orders closed · Finishing up before ending live!',
   ordersPausedQueueEmptyHint: 'New orders paused',
@@ -403,11 +410,11 @@ const EN_MESSAGES: DrinkBarMessages = {
   ttsIdlePhrases: [
     'The lobby is quiet right now, comment a drink name and I will make it for you!',
     'What are you craving today, milk tea, matcha or salted coffee?',
-    'Just nodding off waiting for guests, type a drink from the menu to wake me up!',
     'We have every refreshing drink you like, comment your favorite one!',
     'Tap some hearts so the bar brews faster and we can all party together!',
     'Do not be shy, order away, my hands are free to make yours right now!',
   ],
+  ttsSleepyIdlePhrase: 'So sleepy... I will nod off for a bit, type a drink from the menu to wake me up!',
   masterVolumeLabel: 'Master Volume',
   btnTestAudio: 'Test Audio',
   btnEnableAudioStage: 'Click to Enable Sound',
@@ -493,7 +500,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   ctaDanceMedium: 'VIP + Nhảy Sóng Tay',
   ctaDanceLarge: 'Top 1 + Quẩy Nhiệt',
   ctaToppingTitle: '+ TOPPING (Follow / Share)',
-  ctaToppingUnlockHint: 'Follow hoặc Share để mở khóa topping!',
+  ctaToppingUnlockHint: '✨ Menu Topping Đặc Biệt ✨',
   toppingFollowHintSpeech: 'Follow hoặc Share để nhận topping nhé!',
   toppingFollowWelcomeSpeech: 'Cảm ơn bạn đã follow nha! Đã mở khóa topping rồi nè!',
   btnTestFollow: '+ Follow',
@@ -503,19 +510,19 @@ const VI_MESSAGES: DrinkBarMessages = {
   nowLabel: 'NOW',
   waitingIdle: 'Gõ tên món trên Menu!',
   queueEmptyHint: 'Gõ matcha / trà đào / cà phê...',
-  lobbyIdleTitle: 'SẢNH CHỜ ĐANG MỞ — MỜI BẠN ORDER!',
-  lobbyIdleDesc: 'Gõ tên món (matcha, tradao, cafe, soda...) vào chat để xếp hàng • Tặng quà Barista nhảy TikTok!',
-  lobbyIdleOneLine: 'SẢNH CHỜ ĐANG MỞ — GÕ TÊN MÓN ĐỂ XẾP HÀNG!',
-  ordersPausedLobbyOneLine: 'QUÁN ĐÃ NGƯNG ORDER — CHUẨN BỊ NGHỈ LIVE!',
+  lobbyIdleBadge: 'SẢNH CHỜ ĐANG MỞ',
+  lobbyIdleHint: 'Gõ tên món vào chat để xếp hàng nha!',
+  ordersPausedLobbyBadge: 'QUÁN NGƯNG ORDER',
+  ordersPausedLobbyHint: 'Làm nốt ly đang chờ rồi nghỉ live nha cả nhà!',
   counterOrderBadge: 'GỌI MÓN',
   counterOrderText: 'Gõ tên món (matcha, trà đào, cafe...) để xếp hàng',
   nextUpLabel: 'TIẾP THEO',
-  safeZoneLabel: 'Vùng an toàn Chat TikTok LIVE (960–1280)',
+  safeZoneLabel: 'Vùng an toàn Chat TikTok LIVE (960–1080)',
   thanksPrefix: 'Cảm ơn',
   flavorUpdatedPrefix: 'Đổi món:',
   maxSwitchesReachedSpeech: 'Đã khóa món! Không đổi nữa nha 🙏',
   maxModifiersReachedSpeech: 'Đã khóa vị! Không chỉnh nữa nha 🙏',
-  readyLabel: 'XONG LY!',
+  readyLabel: 'XONG RỒI!',
   sugarLess: 'Ít đường',
   sugarSweet: 'Thêm ngọt',
   iceExtra: 'Nhiều đá',
@@ -535,7 +542,6 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnDanceMedium: 'Nhảy 2: Sóng Tay',
   btnDanceLarge: 'Nhảy 3: Quẩy Nhiệt',
   btnDanceSuper: 'Nhảy 4: Vũ Đạo Idol',
-  dancingPauseLabel: 'Đang nhảy ✨',
   soldOutBadge: 'Hết hàng',
   soldOutSpeech: 'Tạm hết món này nha!',
   station1Label: 'NV1',
@@ -624,6 +630,9 @@ const VI_MESSAGES: DrinkBarMessages = {
   },
   btnPauseOrders: 'Ngưng nhận đơn (Nghỉ Live)',
   btnResumeOrders: 'Đang ngưng đơn · Mở lại',
+  btnIdleAutoOrderOn: 'Khách ảo: BẬT',
+  btnIdleAutoOrderOff: 'Khách ảo: TẮT',
+  btnIdleAutoOrderTitle: 'Tự gọi 1 món khi quầy trống hẳn 10–15 giây (tôn trọng nút Ngưng đơn)',
   ordersPausedBadge: 'Ngưng nhận đơn',
   ordersPausedIdleShort: 'Đang ngưng nhận đơn · Chờ nghỉ live!',
   ordersPausedQueueEmptyHint: 'Đã khóa order mới',
@@ -646,11 +655,11 @@ const VI_MESSAGES: DrinkBarMessages = {
   ttsIdlePhrases: [
     'Sảnh chờ đang vắng nè, mọi người comment tên món để mình pha nha!',
     'Hôm nay bạn muốn uống trà sữa, matcha hay cà phê muối nè?',
-    'Ngồi gật gù chờ khách nè, gõ tên nước trên menu để gọi mình dậy nha!',
     'Quán có đủ món giải khát, comment tên món yêu thích của bạn đi nào!',
     'Thả tim nhẹ để quán tăng tốc pha chế và quẩy cùng nhau nhé cả nhà!',
     'Đừng ngại gọi món nha, mình đang rảnh tay pha liền cho bạn luôn!',
   ],
+  ttsSleepyIdlePhrase: 'Buồn ngủ quá à… mình gật gù xíu, gõ tên nước trên menu để gọi mình dậy nha!',
   masterVolumeLabel: 'Âm lượng tổng',
   btnTestAudio: 'Thử âm thanh',
   btnEnableAudioStage: 'Chạm để bật âm thanh',
@@ -1633,14 +1642,14 @@ export function formatTtsOrderMessage(
       `Yay! Got a fresh ${drinkLabel} order for ${cleanName}!`,
       `Ooh, mixing a yummy ${drinkLabel} for ${cleanName} right away!`,
       `Order up for ${cleanName}! One delicious ${drinkLabel} coming right up!`,
-      `Ting ting! ${cleanName} ordered ${drinkLabel}, barista is on it!`,
+      `${cleanName} ordered ${drinkLabel}, barista is on it!`,
     ]);
   }
   return pickRandomVariant([
     `Okila ${cleanName} ơi, có ngay một ly ${drinkLabel} mát rượi nè!`,
     `Chốt đơn cho ${cleanName} nha, đợi xíu mình pha ly ${drinkLabel} ngon xỉu luôn!`,
     `Hello ${cleanName} nè, nhận đơn ${drinkLabel} liền tay cho bạn yêu nha!`,
-    `Ting ting, lên đơn ly ${drinkLabel} siêu xinh cho ${cleanName} rồi á!`,
+    `Lên đơn ly ${drinkLabel} siêu xinh cho ${cleanName} rồi á!`,
     `Dạ có liền! Một ly ${drinkLabel} thơm ngon chuẩn bị phục vụ ${cleanName} nè!`,
   ]);
 }
@@ -1790,7 +1799,7 @@ export function formatTtsMultiDrinkOrderMessage(
     return pickRandomVariant([
       `Cảm ơn ${cleanName} nha, mà một mình bạn quất ${summary} luôn á, uống ít thôi coi chừng tiểu đường nha!`,
       `Trời ơi ${cleanName} ơi, uống gì dữ vậy chèn! Lên đơn ${summary} nè, nhớ uống từ từ thôi nha!`,
-      `Ting ting! Lên đơn ${summary} cho ${cleanName} rồi nè, uống ít ít thôi nha không là no căng bụng đó!`,
+      `Lên đơn ${summary} cho ${cleanName} rồi nè, uống ít ít thôi nha không là no căng bụng đó!`,
       `${cleanName} bao trọn quán luôn rồi nè! ${summary} tới liền, mà uống vừa vừa thôi nha bạn yêu!`,
     ]);
   }
@@ -1870,7 +1879,7 @@ export function formatTtsGroupedReadyMessage(
     return `Ting! Ready for pickup: ${summary}! Enjoy everyone!`;
   }
   return pickRandomVariant([
-    `Ting ting! Xong mẻ nước ngon lành: ${summary}! Mời cả nhà nhận nước nha!`,
+    `Xong mẻ nước ngon lành: ${summary}! Mời cả nhà nhận nước nha!`,
     `Đã hoàn thành các món: ${summary}! Nhận nước liền tay thôi các bạn yêu ơi!`,
   ]);
 }
@@ -1909,8 +1918,8 @@ export function formatTtsShortReadyWithNameFallback(
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
   return language === 'EN'
-    ? `Ding! ${cleanName}, drink's ready!`
-    : `Ting ting! ${cleanName} nhận ly nè!`;
+    ? `${cleanName}, drink's ready!`
+    : `${cleanName} nhận ly nè!`;
 }
 
 export function formatTtsReadyMessage(
@@ -1925,7 +1934,7 @@ export function formatTtsReadyMessage(
   if (language === 'EN') {
     if (batchCupsCount > 1 && isFinalBatchCup) {
       return pickDeterministicVariant([
-        `Ding ding! All ${batchCupsCount} drinks for ${cleanName} are ready on the tray! Enjoy!`,
+        `All ${batchCupsCount} drinks for ${cleanName} are ready on the tray! Enjoy!`,
         `${cleanName}'s full order of ${batchCupsCount} drinks is done! Pick up your tray!`,
       ], seedKey);
     }
@@ -1936,14 +1945,14 @@ export function formatTtsReadyMessage(
       ], seedKey);
     }
     return pickDeterministicVariant([
-      `Ding! ${cleanName}, your ${drinkLabel} is ready!`,
+      `${cleanName}, your ${drinkLabel} is ready!`,
       `${cleanName}'s fresh ${drinkLabel} is done!`,
     ], seedKey);
   }
 
   if (batchCupsCount > 1 && isFinalBatchCup) {
     return pickDeterministicVariant([
-      `Ting ting! Xong đủ ${batchCupsCount} ly cho ${cleanName} rồi nè, mời bạn yêu nhận nguyên khay nha!`,
+      `Xong đủ ${batchCupsCount} ly cho ${cleanName} rồi nè, mời bạn yêu nhận nguyên khay nha!`,
       `Đã xong trọn vẹn ${batchCupsCount} ly của ${cleanName} rồi á, nhận cả khay nước ngon lành liền tay nha!`,
       `Xong đủ các món cho ${cleanName} rồi nè, xách khay về uống từ từ thôi nha bạn ơi!`,
     ], seedKey);
@@ -1955,7 +1964,7 @@ export function formatTtsReadyMessage(
     ], seedKey);
   }
   return pickDeterministicVariant([
-    `Ting ting! Ly ${drinkLabel} cho ${cleanName} xong rồi nè!`,
+    `Ly ${drinkLabel} cho ${cleanName} xong rồi nè!`,
     `Xong ngay ly ${drinkLabel} của ${cleanName} rồi á!`,
     `Mời ${cleanName} nhận ly ${drinkLabel} mát lạnh nè!`,
   ], seedKey);

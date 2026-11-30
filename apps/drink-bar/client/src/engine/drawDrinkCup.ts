@@ -1,5 +1,6 @@
 import { DRINK_BAR_PALETTE, GAMEPLAY_LIMITS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
+import { FLAVOR_SHOT_MAP } from '@shared/flavors';
 import { getRecipeCreamSpec } from '@shared/ingredients';
 import { isMishapHolding } from '@shared/mishaps';
 import { resolveCupPearls, TOPPING_SWATCH } from '@shared/toppings';
@@ -10,11 +11,15 @@ import {
   RECIPE_MAP,
 } from '@shared/recipes';
 import type { ActiveDrink, FruitGarnishType, IceLevel, Language, RecipeId, ToppingId } from '@shared/types';
+import type { DrinkRecipe } from '@shared/recipes';
 import {
   BOBA_SCOOP_END_PROGRESS,
+  BROWN_SUGAR_COAT_END_PROGRESS,
+  BROWN_SUGAR_COAT_START_PROGRESS,
   BOBA_SCOOP_START_PROGRESS,
   clamp01,
   computeLiquidFillSnapshot,
+  type LiquidFillSnapshot,
   CUP1_CX,
   CUP2_CX,
   CUP_BOTTOM_HALF_W,
@@ -29,6 +34,7 @@ import {
   drawRisingSteamWisps,
   resolveCreamApplyEndProgress,
   resolveCreamGrowRatio,
+  resolveStirBlend,
   LID_PICKUP_END_PROGRESS,
   LID_SNAP_END_PROGRESS,
   LID_SNAP_MOMENT_PROGRESS,
@@ -227,7 +233,7 @@ function drawDrinkCupAtStation(
   // Sub-step 0..CUP_PICKUP_END_PROGRESS: Cup is being carried from Cup Stack onto center coaster by barista
   if (drink.phase === 'BREWING' && drink.progress < CUP_PICKUP_END_PROGRESS) {
     ctx.restore();
-    drawCupProgressPill(ctx, cupCx, drink, language, isDancing);
+    drawUnderCupLabels(ctx, cupCx, drink, language);
     ctx.restore();
     return;
   }
@@ -259,9 +265,16 @@ function drawDrinkCupAtStation(
     elapsedSec
   );
 
+  // Flavour mix ("matcha dâu"): fruit purée settled at the bottom of the drink
+  if (drink.flavorShot) {
+    drawFlavorPureeLayer(ctx, cupCx, liquidSurfaceY, FLAVOR_SHOT_MAP[drink.flavorShot].pureeColor, elapsedSec);
+  }
+
   // Pearls sink to the cup floor (43%+). Jelly & flan go on top of the drink later (see TOP_TOPPING_ADD_PROGRESS).
   const toppingsVisible = progress >= BOBA_SCOOP_START_PROGRESS + 1;
-  const pearls = toppingsVisible ? resolveCupPearls(Boolean(recipe.hasBoba), drink.toppings) : [];
+  const pearls = toppingsVisible
+    ? resolveCupPearls(Boolean(recipe.hasBoba) && !drink.noBuiltInPearls, drink.toppings)
+    : [];
   const reserveBottomForToppings = pearls.length > 0;
 
   // Keep ice cubes floating cleanly through P3 -> P4 -> P5 -> SHOWCASE (whenever iceLevel !== 'NONE')
@@ -282,6 +295,15 @@ function drawDrinkCupAtStation(
   const toppingAlpha = clamp01((progress - (BOBA_SCOOP_START_PROGRESS + 1)) / 4);
   if (toppingAlpha > 0.05 && pearls.length > 0) {
     drawBobaPearls(ctx, cupCx, liquidSurfaceY, elapsedSec, toppingAlpha, hasLiquidYet, pearls);
+  }
+
+  // Brown-sugar coat sits on the cup wall, so it reads in front of the milk and pearls
+  if (recipe.hasTigerStripe) {
+    drawBrownSugarWallCoat(
+      ctx,
+      cupCx,
+      clamp01((progress - BROWN_SUGAR_COAT_START_PROGRESS) / (BROWN_SUGAR_COAT_END_PROGRESS - BROWN_SUGAR_COAT_START_PROGRESS))
+    );
   }
 
   // Fridge creams (scoop / pour / swirl) land only after the barista brings the container back (>= 75%);
@@ -388,10 +410,16 @@ function drawDrinkCupAtStation(
   ctx.stroke();
 
   const isHotOrder = isHotDrinkOrder(drink);
-  // Warm aromatic steam wisps for hot drinks (stays visible after sealing) or during coffee/cacao pour
+  // Warm aromatic steam wisps for hot drinks (stays visible after sealing) or while hot coffee/cacao is in the
+  // cup; cà phê sữa gets its ice at the end, so its steam stops when the ice goes in
+  const phases = RECIPE_BREW_PHASES[drink.recipeId];
+  const steamStart = phases.find((p) => p.action === 'pour_mix')?.minProgress ?? 56;
+  const steamEnd = recipe.milkFirstWhisk
+    ? (phases.find((p) => p.action === 'add_ice')?.minProgress ?? LID_PICKUP_END_PROGRESS)
+    : LID_PICKUP_END_PROGRESS;
   if (
-    (isHotOrder && progress >= 56) ||
-    (recipe.hasSteam && progress >= 56 && progress < LID_PICKUP_END_PROGRESS)
+    (isHotOrder && progress >= steamStart) ||
+    (recipe.hasSteam && progress >= steamStart && progress < steamEnd)
   ) {
     drawRisingSteamWisps(ctx, cupCx, CUP_TOP_Y - (isHotOrder ? 10 : 2), elapsedSec);
   }
@@ -427,17 +455,12 @@ function drawDrinkCupAtStation(
     drawOpenCupRim(ctx, cupCx);
   }
 
-  // 10. Subtle Signature gold emblem on cup front if Signature
-  if (drink.isSignature) {
-    drawSignatureCupBadge(ctx, cupCx);
-  }
-
   // Restore cup handover transform so progress pill remains cleanly anchored above waiting guests
   ctx.restore();
 
-  // 11. Neat phase progress pill below coaster on counter top (same activeSlots source)
+  // 11. Labels under the coaster: "done" pill, VIP tag, mishap tag (anchored, not moving with the cup handover)
   if (!hideProgressPill) {
-    drawCupProgressPill(ctx, cupCx, drink, language, isDancing);
+    drawUnderCupLabels(ctx, cupCx, drink, language);
   }
 
   ctx.restore();
@@ -623,37 +646,85 @@ function resolveIceCubeCount(iceLevel: IceLevel): number {
   }
 }
 
-function drawBrownSugarTigerStripes(
+const FLAVOR_PUREE_HEIGHT = 20;
+const FLAVOR_PUREE_BLEED = 22;
+
+/** Fruit purée layer at the cup bottom with a soft bleed up into the drink (only once there is liquid). */
+function drawFlavorPureeLayer(
   ctx: CanvasRenderingContext2D,
   cupCx: number,
-  topY: number
+  liquidSurfaceY: number,
+  pureeColor: string,
+  elapsedSec: number
 ): void {
-  const leftX = cupCx - CUP_BOTTOM_HALF_W + 4;
-  const rightX = cupCx + CUP_BOTTOM_HALF_W - 4;
-  const startY = Math.max(CUP_TOP_Y + 14, topY + 3);
-  const bottomY = CUP_BOTTOM_Y - 10;
-
+  const depth = CUP_BOTTOM_Y - liquidSurfaceY;
+  if (depth < 4) return;
+  const pureeTopY = CUP_BOTTOM_Y - Math.min(depth, FLAVOR_PUREE_HEIGHT);
+  drawWavyLiquidBand(ctx, cupCx, pureeTopY, CUP_BOTTOM_Y + 4, pureeColor, elapsedSec, 1.4, 0.8);
+  const bleedTopY = Math.max(liquidSurfaceY, pureeTopY - FLAVOR_PUREE_BLEED);
+  if (bleedTopY >= pureeTopY) return;
   ctx.save();
-  ctx.strokeStyle = 'rgba(109, 62, 32, 0.78)';
-  ctx.lineWidth = 3.2;
+  ctx.globalAlpha = 0.5;
+  const bleed = ctx.createLinearGradient(0, bleedTopY, 0, pureeTopY + 2);
+  bleed.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  bleed.addColorStop(1, pureeColor);
+  ctx.fillStyle = bleed;
+  ctx.fillRect(cupCx - CUP_TOP_HALF_W, bleedTopY, CUP_TOP_HALF_W * 2, pureeTopY + 2 - bleedTopY);
+  ctx.restore();
+}
+
+/** Brown-sugar streaks on the cup wall: [x as fraction of the half width, length factor, wobble phase]. */
+const BROWN_SUGAR_STREAKS: readonly (readonly [number, number, number])[] = [
+  [-0.84, 1, 0.3],
+  [-0.46, 0.86, 1.9],
+  [-0.06, 0.95, 3.4],
+  [0.36, 0.8, 4.6],
+  [0.76, 1, 5.8],
+];
+const BROWN_SUGAR_SEGMENTS = 6;
+
+function cupHalfWidthAt(y: number): number {
+  const t = clamp01((y - CUP_TOP_Y) / CUP_HEIGHT);
+  return CUP_TOP_HALF_W + (CUP_BOTTOM_HALF_W - CUP_TOP_HALF_W) * t;
+}
+
+/**
+ * "Tiger" brown-sugar syrup brushed onto the inside of the cup wall: streaks run down from the rim while the
+ * barista coats the cup (coatT 0..1), then stay on the wall in front of the milk and pearls.
+ */
+function drawBrownSugarWallCoat(ctx: CanvasRenderingContext2D, cupCx: number, coatT: number): void {
+  if (coatT <= 0) return;
+  const topY = CUP_TOP_Y + 4;
+  const floorY = CUP_BOTTOM_Y - 5;
+  ctx.save();
   ctx.lineCap = 'round';
-
+  ctx.lineJoin = 'round';
+  for (let pass = 0; pass < 2; pass += 1) {
+    // Pass 0: thick caramel body, pass 1: glossy amber core
+    ctx.lineWidth = pass === 0 ? 4.6 : 1.8;
+    ctx.strokeStyle = pass === 0 ? 'rgba(110, 58, 24, 0.82)' : 'rgba(196, 128, 62, 0.75)';
+    ctx.beginPath();
+    for (const [xFrac, lengthFactor, phase] of BROWN_SUGAR_STREAKS) {
+      const endY = topY + (floorY - topY) * Math.min(1, coatT * 1.15) * lengthFactor;
+      for (let i = 0; i <= BROWN_SUGAR_SEGMENTS; i += 1) {
+        const y = topY + ((endY - topY) * i) / BROWN_SUGAR_SEGMENTS;
+        const x = cupCx + xFrac * cupHalfWidthAt(y) + Math.sin(phase + i * 1.1) * 1.8;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+  }
+  // Syrup drop gathering at the tip of each streak
+  ctx.fillStyle = 'rgba(110, 58, 24, 0.85)';
   ctx.beginPath();
-  ctx.moveTo(leftX, startY);
-  ctx.bezierCurveTo(leftX + 10, startY + 14, leftX - 2, startY + 28, leftX + 8, bottomY);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(rightX, startY + 5);
-  ctx.bezierCurveTo(rightX - 11, startY + 18, rightX + 1, startY + 32, rightX - 7, bottomY);
-  ctx.stroke();
-
-  ctx.lineWidth = 2.0;
-  ctx.strokeStyle = 'rgba(142, 82, 38, 0.55)';
-  ctx.beginPath();
-  ctx.moveTo(cupCx - 3, startY + 8);
-  ctx.quadraticCurveTo(cupCx + 6, startY + 24, cupCx - 4, bottomY - 4);
-  ctx.stroke();
+  for (const [xFrac, lengthFactor, phase] of BROWN_SUGAR_STREAKS) {
+    const endY = topY + (floorY - topY) * Math.min(1, coatT * 1.15) * lengthFactor;
+    const x = cupCx + xFrac * cupHalfWidthAt(endY) + Math.sin(phase + BROWN_SUGAR_SEGMENTS * 1.1) * 1.8;
+    ctx.moveTo(x + 2.8, endY);
+    ctx.arc(x, endY, 2.8, 0, Math.PI * 2);
+  }
+  ctx.fill();
   ctx.restore();
 }
 
@@ -752,6 +823,11 @@ function drawLiquidLayersByRecipe(
     return fill.surfaceY;
   }
 
+  if (recipe.milkFirstWhisk) {
+    drawMilkFirstWhiskLayers(ctx, cupCx, recipe, fill, progress, elapsedSec);
+    return fill.surfaceY;
+  }
+
   if (recipe.recipeType === 'coffee' || recipe.recipeType === 'cacao') {
     if (fill.layer1TopY < CUP_BOTTOM_Y - 1) {
       if (recipe.layers.topColor && recipe.layers.bottomRatio) {
@@ -820,9 +896,7 @@ function drawLiquidLayersByRecipe(
       1.8,
       0.6
     );
-    if (recipe.hasTigerStripe) {
-      drawBrownSugarTigerStripes(ctx, cupCx, fill.layer1TopY);
-    } else if (recipeId === 'thai_tea') {
+    if (recipeId === 'thai_tea') {
       const sugarGrad = ctx.createLinearGradient(0, CUP_BOTTOM_Y - 24, 0, CUP_BOTTOM_Y + 2);
       sugarGrad.addColorStop(0, 'rgba(116, 66, 36, 0)');
       sugarGrad.addColorStop(1, 'rgba(116, 66, 36, 0.34)');
@@ -838,6 +912,119 @@ function drawLiquidLayersByRecipe(
     }
   }
   return fill.surfaceY;
+}
+
+const STIR_COLOR_STEPS = 24;
+
+interface StirColors {
+  /** Index k = blend k / STIR_COLOR_STEPS (precomputed so the stir never builds colour strings per frame). */
+  top: string[];
+  bottom: string[];
+  mixed: string;
+  /** Milk streaks drawn while stirring. */
+  swirl: string;
+}
+
+const stirColorCache = new Map<RecipeId, StirColors>();
+
+function parseHexColor(hex: string): [number, number, number] {
+  const value = Number.parseInt(hex.replace('#', ''), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function mixRgb(a: readonly number[], b: readonly number[], t: number): [number, number, number] {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+function toRgbString(rgb: readonly number[]): string {
+  return `rgb(${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])})`;
+}
+
+/** Layer colours for a stirred drink: each layer fades to the volume-weighted mix of milk and coffee. */
+function getStirColors(recipe: DrinkRecipe): StirColors {
+  const cached = stirColorCache.get(recipe.id);
+  if (cached) return cached;
+  const top = parseHexColor(recipe.layers.topColor ?? recipe.baseColor);
+  const bottom = parseHexColor(recipe.layers.bottomColor);
+  const mixed = recipe.layers.whiskedColor
+    ? parseHexColor(recipe.layers.whiskedColor)
+    : mixRgb(top, bottom, recipe.layers.bottomRatio ?? 0.3);
+  const colors: StirColors = { top: [], bottom: [], mixed: toRgbString(mixed), swirl: toRgbString(mixRgb(mixed, bottom, 0.55)) };
+  for (let k = 0; k <= STIR_COLOR_STEPS; k += 1) {
+    colors.top.push(toRgbString(mixRgb(top, mixed, k / STIR_COLOR_STEPS)));
+    colors.bottom.push(toRgbString(mixRgb(bottom, mixed, k / STIR_COLOR_STEPS)));
+  }
+  stirColorCache.set(recipe.id, colors);
+  return colors;
+}
+
+/**
+ * Cà phê sữa in the cup: condensed milk at the bottom, coffee poured on top, both fading to one even
+ * brown while the frother whisks (resolveStirBlend), then a single blended colour.
+ */
+function drawMilkFirstWhiskLayers(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  recipe: DrinkRecipe,
+  fill: LiquidFillSnapshot,
+  progress: number,
+  elapsedSec: number
+): void {
+  if (fill.surfaceY >= CUP_BOTTOM_Y - 1 || fill.layer1TopY >= CUP_BOTTOM_Y - 1) return;
+  const stirBlend = resolveStirBlend(recipe.id, progress);
+  const colors = getStirColors(recipe);
+  if (stirBlend >= 1) {
+    drawWavyLiquidBand(ctx, cupCx, fill.surfaceY, fill.layer1BottomY, colors.mixed, elapsedSec, 1.5, 1.2);
+    // Lighter just under the froth, deeper caramel toward the bottom (like a real iced glass)
+    const depthGrad = ctx.createLinearGradient(0, fill.surfaceY, 0, CUP_BOTTOM_Y);
+    depthGrad.addColorStop(0, 'rgba(255, 236, 210, 0.14)');
+    depthGrad.addColorStop(1, 'rgba(88, 48, 20, 0.26)');
+    ctx.fillStyle = depthGrad;
+    ctx.fillRect(cupCx - CUP_TOP_HALF_W, fill.surfaceY, CUP_TOP_HALF_W * 2, CUP_BOTTOM_Y - fill.surfaceY + 2);
+    drawInnerFoamLayer(ctx, cupCx, fill.surfaceY, recipe.layers.foamColor ?? recipe.secondaryColor, 1);
+    return;
+  }
+  const colorStep = Math.round(stirBlend * STIR_COLOR_STEPS);
+  drawWavyLiquidBand(ctx, cupCx, fill.layer1TopY, fill.layer1BottomY, colors.bottom[colorStep], elapsedSec, 1.2, 0.4);
+  if (fill.layer2TopY !== null) {
+    drawWavyLiquidBand(ctx, cupCx, fill.layer2TopY, fill.layer1TopY + 6, colors.top[colorStep], elapsedSec, 1.5, 1.2);
+  }
+  if (stirBlend > 0) {
+    drawStirSwirl(ctx, cupCx, fill.surfaceY, colors.swirl, stirBlend, elapsedSec);
+    // Froth head builds up as the whisk works
+    const froth = clamp01((stirBlend - 0.35) / 0.65);
+    if (froth > 0) {
+      drawInnerFoamLayer(ctx, cupCx, fill.surfaceY, recipe.layers.foamColor ?? recipe.secondaryColor, froth);
+    }
+  }
+}
+
+/** Spinning milk streaks inside the coffee while the frother stirs; they fade out as the colour evens. */
+function drawStirSwirl(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  surfaceY: number,
+  swirlColor: string,
+  stirBlend: number,
+  elapsedSec: number
+): void {
+  const depth = CUP_BOTTOM_Y - surfaceY;
+  if (depth < 8) return;
+  ctx.save();
+  ctx.globalAlpha = 0.75 * (1 - stirBlend);
+  ctx.strokeStyle = swirlColor;
+  ctx.lineCap = 'round';
+  const spin = elapsedSec * 9;
+  for (let ring = 0; ring < 3; ring += 1) {
+    const ringY = surfaceY + depth * (0.28 + ring * 0.24);
+    const radiusX = 6 + ring * 4.5;
+    const start = spin + ring * 2.1;
+    ctx.lineWidth = 2.6 - ring * 0.5;
+    ctx.beginPath();
+    ctx.ellipse(cupCx, ringY, radiusX, 2.4 + ring * 0.6, 0, start, start + Math.PI * 1.1);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawFreshCitrusPulp(
@@ -1605,17 +1792,13 @@ function drawSparkleAura(
   ctx.fill();
 }
 
-/** VIP badge sits on the lower cup body, clear of the toppings on top. */
-const SIGNATURE_BADGE_BOTTOM_OFFSET_PX = 16;
+const VIP_BADGE_W = 46;
+const VIP_BADGE_H = 13;
 
-function drawSignatureCupBadge(ctx: CanvasRenderingContext2D, cupCx: number): void {
-  const bw = 46;
-  const bh = 13;
-  const bx = cupCx;
-  const by = CUP_BOTTOM_Y - SIGNATURE_BADGE_BOTTOM_OFFSET_PX;
-
+/** Gold "★ VIP" tag (top edge at topY), drawn under the cup so it never covers the drink. */
+function drawVipCupBadge(ctx: CanvasRenderingContext2D, cupCx: number, topY: number): void {
   ctx.save();
-  roundedRectPath(ctx, bx - bw * 0.5, by - bh * 0.5, bw, bh, 6.5);
+  roundedRectPath(ctx, cupCx - VIP_BADGE_W * 0.5, topY, VIP_BADGE_W, VIP_BADGE_H, VIP_BADGE_H * 0.5);
   ctx.fillStyle = '#FFF1C2';
   ctx.fill();
   ctx.lineWidth = 1.8;
@@ -1626,35 +1809,57 @@ function drawSignatureCupBadge(ctx: CanvasRenderingContext2D, cupCx: number): vo
   ctx.fillStyle = '#8A5200';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('★ VIP', bx, by + 0.5);
+  ctx.fillText('★ VIP', cupCx, topY + VIP_BADGE_H * 0.5 + 0.5);
   ctx.restore();
 }
 
-function drawCupProgressPill(
+/**
+ * Labels stacked under the cup, top to bottom: the "done" pill (served cups only: the stage shows no step / percent
+ * while brewing), the VIP tag, then the funny mishap tag. Stacking keeps them from covering the drink or each other.
+ */
+function drawUnderCupLabels(
   ctx: CanvasRenderingContext2D,
   cupCx: number,
   drink: ActiveDrink,
-  language: Language,
-  isDancing: boolean
+  language: Language
+): void {
+  let nextTopY = CUP_BOTTOM_Y + UNDER_CUP_FIRST_GAP_Y;
+  if (drink.phase === 'SHOWCASE') {
+    drawReadyPill(ctx, cupCx, nextTopY, drink, language);
+    nextTopY += READY_PILL_H + UNDER_CUP_STACK_GAP_Y;
+  }
+  if (drink.isSignature) {
+    drawVipCupBadge(ctx, cupCx, nextTopY);
+    nextTopY += VIP_BADGE_H + UNDER_CUP_STACK_GAP_Y;
+  }
+  // Funny mishap tag on the served cup (e.g. "✨ Quên topping -> Bù x2")
+  const servedMishap = drink.mishap;
+  if (drink.phase === 'SHOWCASE' && servedMishap?.startedAt !== undefined) {
+    const msg = getMessages(language);
+    drawMishapServeTag(ctx, cupCx, nextTopY, `✨ ${msg.mishapTags[servedMishap.kind]}`);
+  }
+}
+
+const UNDER_CUP_FIRST_GAP_Y = 7;
+const UNDER_CUP_STACK_GAP_Y = 4;
+const READY_PILL_W = 122;
+const READY_PILL_H = 22;
+
+function drawReadyPill(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  py: number,
+  drink: ActiveDrink,
+  language: Language
 ): void {
   const msg = getMessages(language);
-  const badge = formatBrewStepBadge(
-    drink,
-    language,
-    msg.readyLabel,
-    isDancing && drink.phase === 'BREWING' ? msg.dancingPauseLabel : undefined
-  );
-
-  const pillW = drink.phase === 'SHOWCASE' || isDancing ? 122 : 132;
-  const pillH = 22;
+  const badge = formatBrewStepBadge(drink, language, msg.readyLabel);
+  const pillW = READY_PILL_W;
+  const pillH = READY_PILL_H;
   const px = cupCx - pillW * 0.5;
-  const py = CUP_BOTTOM_Y + 7;
 
   roundedRectPath(ctx, px, py, pillW, pillH, 11);
-  let pillBg = '#FFFDF9';
-  if (drink.phase === 'SHOWCASE') pillBg = '#FFF1C2';
-  else if (isDancing) pillBg = '#FFE6EE';
-  ctx.fillStyle = pillBg;
+  ctx.fillStyle = '#FFF1C2';
   ctx.fill();
   ctx.lineWidth = 2.3;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
@@ -1665,15 +1870,8 @@ function drawCupProgressPill(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(badge.pillText, cupCx, py + pillH * 0.5 + 0.5);
-
-  // Funny mishap tag on the served cup (e.g. "✨ Quên topping -> Bù x2")
-  const servedMishap = drink.mishap;
-  if (drink.phase === 'SHOWCASE' && servedMishap?.startedAt !== undefined) {
-    drawMishapServeTag(ctx, cupCx, py + pillH + MISHAP_TAG_GAP_Y, `✨ ${msg.mishapTags[servedMishap.kind]}`);
-  }
 }
 
-const MISHAP_TAG_GAP_Y = 4;
 const MISHAP_TAG_HEIGHT = 18;
 const MISHAP_TAG_PAD_X = 9;
 const MISHAP_TAG_FILL = '#E3F6EC';

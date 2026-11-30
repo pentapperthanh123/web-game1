@@ -61,7 +61,7 @@ function randomGuestProfile(): ViewerProfile {
 function computeAdminSnapshotKey(s: DrinkBarLiveState): string {
   const act = s.activeDrink;
   const pct = act ? Math.floor(act.progress / 3) : -1;
-  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pct}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.finishedShelf.length}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${s.config.unlimitedInventory}|${s.config.maxOrdersPerUser}`;
+  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pct}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.finishedShelf.length}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.unlimitedInventory}|${s.config.maxOrdersPerUser}`;
 }
 
 class DrinkBarAdminBridge {
@@ -74,6 +74,7 @@ class DrinkBarAdminBridge {
   private latestSnapshot: DrinkBarLiveState | null = null;
   private latestSnapshotKey = '';
   private localOrdersPaused: { value: boolean; updatedAt: number } | null = null;
+  private localIdleAutoOrder: { value: boolean; updatedAt: number } | null = null;
   private lastStatus: TikTokStatusPayload = {
     status: 'DISCONNECTED',
     username: '',
@@ -252,6 +253,26 @@ class DrinkBarAdminBridge {
         updatedAt: incomingPausedTs,
       };
     }
+
+    const incomingIdleAutoTs = resolvedIncoming.config.idleAutoOrderUpdatedAt ?? 0;
+    if (this.localIdleAutoOrder && incomingIdleAutoTs < this.localIdleAutoOrder.updatedAt) {
+      resolvedIncoming = {
+        ...resolvedIncoming,
+        config: {
+          ...resolvedIncoming.config,
+          idleAutoOrderEnabled: this.localIdleAutoOrder.value,
+          idleAutoOrderUpdatedAt: this.localIdleAutoOrder.updatedAt,
+        },
+      };
+    } else if (
+      incomingIdleAutoTs > (this.localIdleAutoOrder?.updatedAt ?? 0) ||
+      (!this.localIdleAutoOrder && resolvedIncoming.config.idleAutoOrderEnabled)
+    ) {
+      this.localIdleAutoOrder = {
+        value: Boolean(resolvedIncoming.config.idleAutoOrderEnabled),
+        updatedAt: incomingIdleAutoTs,
+      };
+    }
     const nextKey = computeAdminSnapshotKey(resolvedIncoming);
     this.latestSnapshot = resolvedIncoming;
     if (nextKey === this.latestSnapshotKey) {
@@ -363,6 +384,23 @@ class DrinkBarAdminBridge {
         };
       }
     }
+    if (action === 'SET_IDLE_AUTO_ORDER' && typeof payload?.idleAutoOrderEnabled === 'boolean') {
+      const updatedAt = payload.idleAutoOrderUpdatedAt ?? Date.now();
+      this.localIdleAutoOrder = {
+        value: payload.idleAutoOrderEnabled,
+        updatedAt,
+      };
+      if (this.latestSnapshot) {
+        this.latestSnapshot = {
+          ...this.latestSnapshot,
+          config: {
+            ...this.latestSnapshot.config,
+            idleAutoOrderEnabled: payload.idleAutoOrderEnabled,
+            idleAutoOrderUpdatedAt: updatedAt,
+          },
+        };
+      }
+    }
     if (payload) {
       this.syncLocalAudioConfig(payload);
     }
@@ -439,8 +477,7 @@ function handleRelayedTts(
     return;
   }
   if (msg.action === 'DONE' || !msg.text) return;
-  // Interrupt any previous relayed speech immediately so Admin voice matches current live action at 0ms!
-  sharedTtsPlayer.stopAll();
+  // Allow overlapping voices so newly completed cups never chop off the tail of the previous sentence
   void sharedTtsPlayer.speak({
     text: msg.text,
     fallbackTexts: msg.fallbackTexts,
@@ -590,6 +627,22 @@ export function loadStoredMishapRate(): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   } catch {
     return null;
+  }
+}
+
+export function loadStoredIdleAutoOrder(): boolean {
+  try {
+    return window.localStorage.getItem(DRINK_BAR_STORAGE_KEYS.IDLE_AUTO_ORDER) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveStoredIdleAutoOrder(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(DRINK_BAR_STORAGE_KEYS.IDLE_AUTO_ORDER, String(enabled));
+  } catch {
+    // Ignore localStorage errors
   }
 }
 
