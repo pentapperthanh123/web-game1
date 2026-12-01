@@ -19,6 +19,7 @@ import {
   formatTtsBrewingActiveReminderMessage,
   formatTtsReadyMessage,
   formatTtsRecruitmentTeaseMessage,
+  formatTtsRoomJoinGreeting,
   formatTtsShortOrderWithNameFallback,
   formatTtsShortReadyWithNameFallback,
   formatTtsStartBrewMessage,
@@ -31,7 +32,7 @@ import {
   type GroupedOrderTtsEntry,
 } from '@shared/i18n';
 import { getRecipeLabel, MENU_RECIPE_LIST } from '@shared/recipes';
-import { BARISTA_TTS_CLIENT } from '@shared/baristaVoice';
+import { BARISTA_TTS_CLIENT, getBaristaPhrases } from '@shared/baristaVoice';
 import type { TtsEmotion } from '@shared/tts/types';
 import { sharedTtsPlayer, selectPreferredSpeechVoice } from '@shared/ttsPlayer';
 import type {
@@ -55,6 +56,7 @@ export type TtsSlotKind =
   | 'ready'
   | 'switch'
   | 'banter'
+  | 'join_greet'
   | 'idle'
   | 'wake'
   | 'manual';
@@ -416,12 +418,14 @@ class DrinkBarTtsEngine {
       orderedIds[0],
       language,
       toppings,
-      secretComboName
+      secretComboName,
+      Boolean(isHot),
+      false
     );
     const drinkLabels =
       orderedIds.length === 1
         ? [firstLabel]
-        : [firstLabel, ...orderedIds.slice(1).map((id) => getRecipeLabel(id, language, true))];
+        : [firstLabel, ...orderedIds.slice(1).map((id) => getRecipeLabel(id, language, true, Boolean(isHot)))];
     const summaryLabel = formatMultiDrinkLabel(drinkLabels, language);
     const shortNameFallback = formatTtsShortOrderWithNameFallback(nickname, language);
     const singleFallback = this.buildGenericOrderFallback(drinkLabels[0], language);
@@ -509,7 +513,8 @@ class DrinkBarTtsEngine {
     recipeId: RecipeId,
     language: Language = this.language,
     secretComboName?: string,
-    toppings?: readonly ToppingId[]
+    toppings?: readonly ToppingId[],
+    isHot = false
   ): void {
     if (!this.enabled || this.isOrderStormActive) return;
     // When queue is busy or orders are pending, skip start_brew announcements so they do not crowd out order/ready speeches
@@ -517,7 +522,7 @@ class DrinkBarTtsEngine {
       return;
     }
     this.isBaristaDozing = false;
-    const drinkLabel = formatDrinkOrderLabel(recipeId, toppings, language, secretComboName);
+    const drinkLabel = formatDrinkOrderLabel(recipeId, toppings, language, secretComboName, isHot, true);
     const text = formatTtsStartBrewMessage(nickname, drinkLabel, language);
     const fallbackTexts = [this.buildGenericOrderFallback(drinkLabel, language)];
     const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
@@ -535,9 +540,11 @@ class DrinkBarTtsEngine {
     recipeId: RecipeId,
     language: Language,
     toppings?: readonly ToppingId[],
-    secretComboName?: string
+    secretComboName?: string,
+    isHot = false,
+    includeHotWord = false
   ): string {
-    return formatDrinkOrderLabel(recipeId, toppings, language, secretComboName);
+    return formatDrinkOrderLabel(recipeId, toppings, language, secretComboName, isHot, includeHotWord);
   }
 
   public prewarmReady(
@@ -548,14 +555,17 @@ class DrinkBarTtsEngine {
     isFinalBatchCup: boolean = true,
     batchCupsCount: number = 1,
     secretComboName?: string,
-    toppings?: readonly ToppingId[]
+    toppings?: readonly ToppingId[],
+    isHot = false
   ): void {
     if (!this.enabled) return;
     const effectiveLabel = this.formatDrinkLabelWithToppings(
       recipeId,
       language,
       toppings,
-      secretComboName
+      secretComboName,
+      isHot,
+      true
     );
     const text = formatTtsReadyMessage(
       nickname,
@@ -577,14 +587,17 @@ class DrinkBarTtsEngine {
     batchCupsCount: number = 1,
     orderId?: string,
     secretComboName?: string,
-    toppings?: readonly ToppingId[]
+    toppings?: readonly ToppingId[],
+    isHot = false
   ): void {
     if (!this.enabled) return;
     const effectiveLabel = this.formatDrinkLabelWithToppings(
       recipeId,
       language,
       toppings,
-      secretComboName
+      secretComboName,
+      isHot,
+      true
     );
     const text = formatTtsReadyMessage(
       nickname,
@@ -647,6 +660,43 @@ class DrinkBarTtsEngine {
       text,
       language,
     });
+  }
+
+  /** Returns true when TTS is busy or overloaded so optional room-join greetings should skip. */
+  public isBusyForOptionalGreeting(): boolean {
+    return this.isSpeaking || this.queue.length > 0 || this.isOrderStormActive;
+  }
+
+  /** Greets a newly joined viewer (or returning follower) when the bar has an opening; pushes back idle chatter. */
+  public enqueueRoomJoinGreeting(
+    nickname: string,
+    language: Language = this.language,
+    isReturningFollower = false
+  ): boolean {
+    if (this.isBusyForOptionalGreeting()) {
+      return false;
+    }
+    const now = Date.now();
+    this.isBaristaDozing = false;
+    this.idleQuietUntil = Math.max(this.idleQuietUntil, now + GAMEPLAY_LIMITS.IDLE_TTS_MIN_MS);
+    this.nextIdleSpeakAt = Math.max(this.nextIdleSpeakAt, this.idleQuietUntil);
+    if (!this.enabled) {
+      return true;
+    }
+    const text = formatTtsRoomJoinGreeting(nickname, language, isReturningFollower);
+    const fallbackGroup = isReturningFollower
+      ? 'followerJoinWelcomeGeneric'
+      : 'joinWelcomeGeneric';
+    const fallbackTexts = getBaristaPhrases(language, fallbackGroup);
+    this.enqueue({
+      priority: PRIORITY_IDLE,
+      slotKind: 'join_greet',
+      text,
+      fallbackTexts,
+      language,
+      emotion: 'normal',
+    });
+    return true;
   }
 
   public enqueueLikeCheer(language: Language = this.language): void {

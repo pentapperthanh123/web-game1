@@ -239,6 +239,9 @@ export interface NormalizedLiveEvent {
   count?: number;
   viewerCount?: number;
   activeUserIds?: string[];
+  /** TikTok member join metadata: followRole >= 1 or subscriber/super-fan means returning follower. */
+  followRole?: number;
+  isFollower?: boolean;
 }
 
 export type TikTokConnectionState =
@@ -387,6 +390,9 @@ export interface DrinkBarConfig {
   /** Auto-spawn a virtual guest order when the bar stays completely empty. */
   idleAutoOrderEnabled?: boolean;
   idleAutoOrderUpdatedAt?: number;
+  /** Auto-greet newly joined viewers when the live room is quiet and the barista is free. */
+  joinGreetingEnabled?: boolean;
+  joinGreetingUpdatedAt?: number;
   /** Mishap chance per order in percent (0 = off); doubled during an order storm. */
   mishapRatePercent?: number;
 }
@@ -444,6 +450,9 @@ export interface DrinkBarLiveState {
    * snapshot skips the same gift when its own copy of the event arrives later.
    */
   recentGiftEventIds?: string[];
+  /** Last gift (time + tier): the sunflower frog mascot cheers for a few seconds after it (synced to every stage). */
+  giftCheerAt?: number;
+  giftCheerTier?: GiftTier;
   guestBubbles: GuestBubble[];
   unlockedToppingUserIds: string[];
   lastEventAt: number;
@@ -478,6 +487,7 @@ export type DrinkBarAdminActionName =
   | 'SET_MAX_ORDERS_PER_USER'
   | 'SET_ORDERS_PAUSED'
   | 'SET_IDLE_AUTO_ORDER'
+  | 'SET_JOIN_GREETING'
   | 'SPEAK_CUSTOM_TEXT'
   | 'UNLOCK_USER_TOPPINGS'
   | 'TEST_BARISTA_EXPRESSION'
@@ -515,6 +525,8 @@ export interface DrinkBarAdminActionPayload {
   ordersPausedUpdatedAt?: number;
   idleAutoOrderEnabled?: boolean;
   idleAutoOrderUpdatedAt?: number;
+  joinGreetingEnabled?: boolean;
+  joinGreetingUpdatedAt?: number;
   speechText?: string;
   showSpeechBubble?: boolean;
   /** Voice engine chain chosen in the Admin (SET_TTS_SETTINGS). */
@@ -522,7 +534,7 @@ export interface DrinkBarAdminActionPayload {
   /** Sunflower frog mascot on/off (SET_FROG_MASCOT). */
   frogMascotEnabled?: boolean;
   /** Frog animation to preview for a few seconds (TEST_FROG_MASCOT). */
-  frogMascotTestMode?: 'SHAKING' | 'FRANTIC';
+  frogMascotTestMode?: 'SHAKING' | 'FRANTIC' | 'CHEER';
   userId?: string;
   unlocked?: boolean;
 }

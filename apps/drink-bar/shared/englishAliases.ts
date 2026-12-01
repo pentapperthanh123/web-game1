@@ -53,12 +53,12 @@ export const ENGLISH_DRINK_ALIASES: Readonly<Partial<Record<RecipeId, readonly s
 
 /** English topping words (added to each topping's Vietnamese keywords). */
 export const ENGLISH_TOPPING_ALIASES: Readonly<Record<ToppingId, readonly string[]>> = {
-  boba_pearls: ['boba', 'tapioca', 'tapioca pearl', 'tapioca pearls', 'black pearl', 'black pearls', 'black boba'],
-  white_pearls: ['white pearl', 'white pearls', 'white boba', 'crystal boba', 'crystal pearl', 'agar boba'],
-  golden_pearls: ['golden boba', 'golden pearl', 'golden pearls', 'gold boba'],
-  pudding_jelly: ['pudding', 'egg pudding', 'pudding jelly'],
-  coffee_jelly: ['coffee jelly'],
-  egg_pudding: ['flan', 'caramel', 'caramel flan', 'creme caramel'],
+  boba_pearls: ['boba', 'tapioca', 'tapioca pearl', 'tapioca pearls', 'black pearl', 'black pearls', 'black boba', 'brown sugar boba', 'honey boba', 'pearls'],
+  white_pearls: ['white pearl', 'white pearls', 'white boba', 'crystal boba', 'crystal pearl', 'agar boba', 'konjac boba', 'popping boba'],
+  golden_pearls: ['golden boba', 'golden pearl', 'golden pearls', 'gold boba', 'amber boba'],
+  pudding_jelly: ['pudding', 'egg pudding', 'pudding jelly', 'coconut jelly', 'aloe vera', 'grass jelly', 'jelly', 'lychee jelly'],
+  coffee_jelly: ['coffee jelly', 'espresso jelly'],
+  egg_pudding: ['flan', 'caramel', 'caramel flan', 'creme caramel', 'custard', 'custard pudding'],
 };
 
 /** English ice / sugar words, merged into the parser's Vietnamese modifier lists. */

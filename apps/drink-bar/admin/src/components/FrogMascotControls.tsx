@@ -63,6 +63,14 @@ export const FrogMascotControls: React.FC<FrogMascotControlsProps> = ({ language
         >
           {msg.btnTestFrogFrantic}
         </button>
+        <button
+          type="button"
+          disabled={!enabled}
+          onClick={() => triggerFrogMascotTest('CHEER')}
+          className="col-span-2 bar-btn bg-[#FFE3EC] hover:bg-[#FFD0DF] px-2 py-2 text-[11.5px] font-black text-[#9E3A5A] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {msg.btnTestFrogCheer}
+        </button>
       </div>
     </div>
   );

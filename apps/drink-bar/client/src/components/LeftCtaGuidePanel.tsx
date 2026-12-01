@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Heart, MessageCircle, Music, Sparkles, Star, UserPlus, type LucideIcon } from 'lucide-react';
+import { MessageCircle, Music, UserPlus, type LucideIcon } from 'lucide-react';
 import { GIFT_TIER_THRESHOLDS, MENU_ORDER_SPOTLIGHT_MS, MENU_TAB_CYCLE_MS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getMessages } from '@shared/i18n';
@@ -8,21 +8,27 @@ import { ToppingProductThumb } from '@shared/ToppingProductThumb';
 import { TOPPING_LIST } from '@shared/toppings';
 import type { RecipeId } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
+// Real TikTok gift icons (1 / 5 / 10 / 20 coins), bundled so the stage never depends on TikTok's CDN
+import GIFT_IMAGE_ROSE from '@shared/assets/gifts/rose.webp';
+import GIFT_IMAGE_FINGER_HEART from '@shared/assets/gifts/finger-heart.webp';
+import GIFT_IMAGE_ROSA from '@shared/assets/gifts/rosa.webp';
+import GIFT_IMAGE_PERFUME from '@shared/assets/gifts/perfume.webp';
 
 interface DanceGuideRow {
   labelKey: 'btnDanceSmall' | 'btnDanceMedium' | 'btnDanceLarge' | 'btnDanceSuper';
-  /** Gift value that unlocks this dance — shown as a bare number, without any gift wording or icon. */
+  /** Coin value that unlocks this dance (the tier minimum). */
   minValue: number;
-  Icon: LucideIcon;
+  /** Real TikTok gift sold at exactly `minValue` coins, so viewers can picture what to send. */
+  giftImage: string;
+  giftNameKey: 'giftRoseName' | 'giftFingerHeartName' | 'giftRosaName' | 'giftPerfumeName';
   rowClass: string;
-  iconClass: string;
 }
 
 const DANCE_GUIDE_ROWS: readonly DanceGuideRow[] = [
-  { labelKey: 'btnDanceSmall', minValue: GIFT_TIER_THRESHOLDS.SMALL_MIN, Icon: Heart, rowClass: 'bg-[#FFF2F6] text-[#9E3A5A]', iconClass: 'text-[#E84A6F] fill-[#F4A6BE]' },
-  { labelKey: 'btnDanceMedium', minValue: GIFT_TIER_THRESHOLDS.MEDIUM_MIN, Icon: Sparkles, rowClass: 'bg-[#E8F6FA] text-[#1E6A7E]', iconClass: 'text-[#2E7E94]' },
-  { labelKey: 'btnDanceLarge', minValue: GIFT_TIER_THRESHOLDS.LARGE_MIN, Icon: Crown, rowClass: 'bg-[#FFF4C8] text-[#8A5200]', iconClass: 'text-[#C47C0E]' },
-  { labelKey: 'btnDanceSuper', minValue: GIFT_TIER_THRESHOLDS.SUPER_MIN, Icon: Star, rowClass: 'bg-[#F9ECFF] text-[#802078]', iconClass: 'text-[#C72BB8] fill-[#FAD02C]' },
+  { labelKey: 'btnDanceSmall', minValue: GIFT_TIER_THRESHOLDS.SMALL_MIN, giftImage: GIFT_IMAGE_ROSE, giftNameKey: 'giftRoseName', rowClass: 'bg-[#FFF2F6] text-[#9E3A5A]' },
+  { labelKey: 'btnDanceMedium', minValue: GIFT_TIER_THRESHOLDS.MEDIUM_MIN, giftImage: GIFT_IMAGE_FINGER_HEART, giftNameKey: 'giftFingerHeartName', rowClass: 'bg-[#E8F6FA] text-[#1E6A7E]' },
+  { labelKey: 'btnDanceLarge', minValue: GIFT_TIER_THRESHOLDS.LARGE_MIN, giftImage: GIFT_IMAGE_ROSA, giftNameKey: 'giftRosaName', rowClass: 'bg-[#FFF4C8] text-[#8A5200]' },
+  { labelKey: 'btnDanceSuper', minValue: GIFT_TIER_THRESHOLDS.SUPER_MIN, giftImage: GIFT_IMAGE_PERFUME, giftNameKey: 'giftPerfumeName', rowClass: 'bg-[#F9ECFF] text-[#802078]' },
 ];
 
 const BOARD_OUTLINE = '#3B2820';
@@ -89,11 +95,22 @@ interface CafeBoardProps {
   headerFrom: string;
   headerTo: string;
   size?: 'sm' | 'md';
+  /** Tight body: thinner padding and no stitched inner border (for boards whose rows carry their own outline). */
+  isCompactBody?: boolean;
   children: React.ReactNode;
 }
 
 /** Shared café wall-board look: cream body, colored header strip, stitched inner border, cartoon outline. */
-const CafeBoard: React.FC<CafeBoardProps> = ({ title, Icon, iconClass, headerFrom, headerTo, size = 'md', children }) => {
+const CafeBoard: React.FC<CafeBoardProps> = ({
+  title,
+  Icon,
+  iconClass,
+  headerFrom,
+  headerTo,
+  size = 'md',
+  isCompactBody = false,
+  children,
+}) => {
   const isSmall = size === 'sm';
   return (
     <div className="relative z-10 rounded-[14px] border-[2.2px] border-[#3B2820] bg-gradient-to-b from-[#FFFDF8] to-[#FFF4F7] shadow-[0_3px_0_#3B2820,0_8px_14px_rgba(181,115,120,0.22)] overflow-hidden">
@@ -120,8 +137,10 @@ const CafeBoard: React.FC<CafeBoardProps> = ({ title, Icon, iconClass, headerFro
         {/* Stitched seam along the header bottom */}
         <span className="pointer-events-none absolute left-1.5 right-1.5 bottom-[2px] border-b-[1.2px] border-dashed border-white/80" />
       </div>
-      <div className="relative p-[6px]">
-        <span className="pointer-events-none absolute inset-[2.5px] rounded-[10px] border-[1.2px] border-dashed border-[#F7C6D7]" />
+      <div className={`relative ${isCompactBody ? 'p-[4px]' : 'p-[6px]'}`}>
+        {!isCompactBody && (
+          <span className="pointer-events-none absolute inset-[2.5px] rounded-[10px] border-[1.2px] border-dashed border-[#F7C6D7]" />
+        )}
         <div className="relative">{children}</div>
       </div>
     </div>
@@ -164,7 +183,7 @@ export const LeftCtaGuidePanel: React.FC = () => {
     <div aria-label="Order menu and dance guide" className="pointer-events-none">
       {/* Left column: Menu board on a wall nail; Topping board hangs from the Menu board on two strings.
           Every category has the same pill count and pills have a fixed height, so the Topping board never jumps between slides. */}
-      <aside className="absolute top-[82px] left-[6px] w-[154px] z-10 flex flex-col items-center">
+      <aside className="absolute top-[82px] left-[6px] w-[200px] z-10 flex flex-col items-center">
         <WallSignHanger width={42} height={10} />
         <div className="w-full">
           <CafeBoard
@@ -181,7 +200,7 @@ export const LeftCtaGuidePanel: React.FC = () => {
                 style={{ backgroundColor: activeCategory.headerBg }}
               >
                 {/* Line height above 1: a clipped (truncate) line box would cut the Vietnamese marks off capitals */}
-                <span className="inline-flex items-center gap-1 min-w-0 text-[8.5px] font-black text-[#3B2820] leading-[1.45]">
+                <span className="inline-flex items-center gap-1 min-w-0 text-[11px] font-black text-[#3B2820] leading-[1.45]">
                   <span aria-hidden="true">{activeCategory.icon}</span>
                   <span className="truncate leading-[1.45]">{slideTitle}</span>
                 </span>
@@ -192,8 +211,8 @@ export const LeftCtaGuidePanel: React.FC = () => {
                     return (
                       <span
                         key={cat.id}
-                        className={`h-[4px] rounded-full border border-[#3B2820] transition-all duration-300 ${
-                          isActiveDot ? 'w-[8px] bg-[#F48BA3]' : 'w-[4px] bg-[#FFFDF9]'
+                        className={`h-[5px] rounded-full border border-[#3B2820] transition-all duration-300 ${
+                          isActiveDot ? 'w-[10px] bg-[#F48BA3]' : 'w-[5px] bg-[#FFFDF9]'
                         }`}
                       />
                     );
@@ -202,24 +221,24 @@ export const LeftCtaGuidePanel: React.FC = () => {
               </div>
 
               {/* Auto-sliding 2-column drink pills */}
-              <div key={activeCategory.id} className="grid grid-cols-2 gap-[3px] animate-order-slide">
+              <div key={activeCategory.id} className="grid grid-cols-2 gap-[4px] animate-order-slide">
                 {categoryRecipes.map((recipe) => {
                   const isSpotlit = recipe.id === spotlightRecipeId;
                   return (
                     <div
                       key={recipe.id}
-                      className={`flex items-center justify-start gap-1 px-1 rounded-[7px] overflow-hidden h-[26px] ${
+                      className={`flex items-center justify-start gap-1 px-1 rounded-[8px] overflow-hidden h-[36px] ${
                         isSpotlit
                           ? 'border-[1.6px] border-[#E84A6F] animate-menu-spotlight'
                           : 'border border-[#3B2820]/15'
                       }`}
                       style={{ backgroundColor: isSpotlit ? MENU_SPOTLIGHT_PILL_BG : activeCategory.pillBg }}
                     >
-                      <span className="w-[16px] h-[23px] shrink-0 flex items-center justify-center">
+                      <span className="w-[22px] h-[32px] shrink-0 flex items-center justify-center">
                         <DrinkProductThumb recipeId={recipe.id} alt={recipe.menuCommand} tight />
                       </span>
                       {/* Nunito: Fredoka has no Vietnamese glyphs, so accented names would lose their marks */}
-                      <span className="font-black text-[8.5px] tracking-tight text-[#3B2820] leading-[1.18] break-words line-clamp-2 min-w-0">
+                      <span className="font-black text-[11px] tracking-tight text-[#3B2820] leading-[1.15] break-words line-clamp-2 min-w-0">
                         {recipe.menuCommand}
                       </span>
                     </div>
@@ -230,7 +249,8 @@ export const LeftCtaGuidePanel: React.FC = () => {
           </CafeBoard>
         </div>
 
-        <div className="w-[146px]">
+        {/* Left-aligned under the wider Menu board so it stays clear of the tea dispensers on the shelf */}
+        <div className="w-[150px] self-start">
           <BoardLinkStrings insetPx={18} lengthPx={10} />
           <CafeBoard
             title={msg.ctaToppingTitle}
@@ -275,21 +295,25 @@ export const LeftCtaGuidePanel: React.FC = () => {
           iconClass="text-[#8A5200]"
           headerFrom="#FFF1BF"
           headerTo="#FAD878"
+          isCompactBody
         >
-          {/* Same names as the Admin dance buttons; no gift tiers listed (TikTok restricts gift-solicitation overlays) */}
-          <div className="space-y-[5px] leading-tight">
-            {DANCE_GUIDE_ROWS.map(({ labelKey, minValue, Icon, rowClass, iconClass }) => (
+          {/* Same names as the Admin dance buttons; each row pictures the real gift at that coin value */}
+          <div className="space-y-[3px] leading-tight">
+            {DANCE_GUIDE_ROWS.map(({ labelKey, minValue, giftImage, giftNameKey, rowClass }) => (
               <div
                 key={labelKey}
-                className={`rounded-full border-[1.6px] border-[#3B2820] pl-1 pr-[3px] py-[4px] shadow-[0_1.5px_0_rgba(59,40,32,0.18)] flex items-center justify-between gap-1 ${rowClass}`}
+                className={`rounded-full border border-[#3B2820]/35 pl-[2px] pr-[3px] py-[1px] flex items-center justify-between gap-1 ${rowClass}`}
               >
-                <span className="flex items-center gap-1 text-[10px] font-black tracking-tight min-w-0">
-                  <span className="w-[18px] h-[18px] rounded-full bg-[#FFFDF9] border-[1.4px] border-[#3B2820] flex items-center justify-center shrink-0">
-                    <Icon className={`w-[11px] h-[11px] ${iconClass}`} strokeWidth={2.6} />
-                  </span>
+                <span className="flex items-center gap-[3px] text-[11.5px] font-black tracking-tight min-w-0">
+                  <img
+                    src={giftImage}
+                    alt={msg[giftNameKey]}
+                    draggable={false}
+                    className="w-[26px] h-[26px] object-contain shrink-0 drop-shadow-[0_1px_1px_rgba(59,40,32,0.3)]"
+                  />
                   <span className="truncate">{msg[labelKey]}</span>
                 </span>
-                <span className="shrink-0 min-w-[22px] text-center rounded-full bg-gradient-to-b from-[#FFF1C2] to-[#F7C95B] border-[1.5px] border-[#3B2820] px-1 py-[2px] text-[9px] font-black text-[#3B2820] leading-none">
+                <span className="shrink-0 min-w-[24px] text-center rounded-full bg-gradient-to-b from-[#FFF1C2] to-[#F7C95B] border border-[#3B2820]/60 px-1 py-[3px] text-[11px] font-black text-[#3B2820] leading-none">
                   {minValue}
                 </span>
               </div>

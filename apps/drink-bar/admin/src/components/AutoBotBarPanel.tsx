@@ -4,6 +4,8 @@ import {
   Crown,
   Dices,
   Gift,
+  Hand,
+  Heart,
   MessageSquarePlus,
   Music,
   Play,
@@ -41,6 +43,7 @@ import {
   triggerGiftMediumSimulation,
   triggerGiftSmallSimulation,
   triggerGiftSuperSimulation,
+  triggerJoinSimulation,
   triggerOrderSimulation,
   triggerShareSimulation,
   triggerSpecificOrderSimulation,
@@ -382,6 +385,22 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
         </form>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => triggerJoinSimulation(viewerName, false)}
+            className="px-2.5 py-1 rounded-[8px] bg-[#FFF4D6] hover:bg-[#FCE6AE] border-[1.5px] border-[#C5834B] text-[10.5px] font-black text-[#7A4400] inline-flex items-center gap-1 cursor-pointer shadow-sm active:scale-95"
+          >
+            <Hand className="w-3.5 h-3.5" />
+            <span>{msg.btnTestJoin}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerJoinSimulation(viewerName, true)}
+            className="px-2.5 py-1 rounded-[8px] bg-[#FFEBC2] hover:bg-[#FDDD99] border-[1.5px] border-[#D9821E] text-[10.5px] font-black text-[#8A4B00] inline-flex items-center gap-1 cursor-pointer shadow-sm active:scale-95"
+          >
+            <Heart className="w-3.5 h-3.5 text-[#D9821E] fill-[#F7C95B]" />
+            <span>{msg.btnTestFollowerJoin}</span>
+          </button>
           <button
             type="button"
             onClick={() => triggerFollowSimulation(viewerName)}

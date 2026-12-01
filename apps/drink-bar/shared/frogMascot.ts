@@ -1,12 +1,15 @@
 import { DRINK_BAR_STORAGE_KEYS, FROG_MASCOT } from './config';
 
-/** IDLE: bar is quiet · SHAKING: a drink is being made · FRANTIC: turbo mode or a brewing mishap. */
-export type FrogMascotMode = 'IDLE' | 'SHAKING' | 'FRANTIC';
+/**
+ * IDLE: bar is quiet · SHAKING: a drink is being made · FRANTIC: turbo mode or a brewing mishap ·
+ * CHEER: a viewer just sent a gift (lets go of the shakers, waves both arms, hops, heart / star eyes).
+ */
+export type FrogMascotMode = 'IDLE' | 'SHAKING' | 'FRANTIC' | 'CHEER';
 
 /** Modes the Admin can preview with the test button. */
 export type FrogMascotTestMode = Exclude<FrogMascotMode, 'IDLE'>;
 
-export const FROG_MASCOT_TEST_MODES: readonly FrogMascotTestMode[] = ['SHAKING', 'FRANTIC'];
+export const FROG_MASCOT_TEST_MODES: readonly FrogMascotTestMode[] = ['SHAKING', 'FRANTIC', 'CHEER'];
 
 export function isFrogMascotTestMode(value: unknown): value is FrogMascotTestMode {
   return typeof value === 'string' && (FROG_MASCOT_TEST_MODES as readonly string[]).includes(value);

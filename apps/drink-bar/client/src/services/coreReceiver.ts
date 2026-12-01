@@ -10,6 +10,7 @@ import {
   DRINK_BAR_SYNC_CHANNEL,
   GAMEPLAY_LIMITS,
   IDLE_AUTO_ORDER_RULES,
+  ROOM_JOIN_GREETING_RULES,
 } from '@shared/config';
 import { normalizeUserId } from '@shared/queue';
 import type { DrinkBarSyncMessage, NormalizedLiveEvent, ViewerProfile } from '@shared/types';
@@ -63,6 +64,8 @@ interface ServerJoinPayload {
   userName?: string;
   viewerCount?: number;
   topViewerIds?: string[];
+  followRole?: number;
+  isFollower?: boolean;
 }
 
 const MAX_SEEN_EVENT_IDS = 600;
@@ -95,12 +98,13 @@ function computeSnapshotFingerprint(s: {
     brewDurationSec: number;
     ordersPaused?: boolean;
     idleAutoOrderEnabled?: boolean;
+    joinGreetingEnabled?: boolean;
     unlimitedInventory: boolean;
   };
 }): string {
   const act = s.activeDrink;
   const pctBucket = act ? Math.floor(act.progress / 3) : -1;
-  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pctBucket}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.pendingDances?.length ?? 0}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.danceUntil}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.unlimitedInventory}`;
+  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pctBucket}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.pendingDances?.length ?? 0}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.danceUntil}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED}|${s.config.unlimitedInventory}`;
 }
 
 let activeCoreReceiver: DrinkBarCoreReceiver | null = null;
@@ -189,7 +193,10 @@ export class DrinkBarCoreReceiver {
         Boolean(next.config.ordersPaused) !== Boolean(prev.config.ordersPaused) ||
         (next.config.ordersPausedUpdatedAt ?? 0) !== (prev.config.ordersPausedUpdatedAt ?? 0) ||
         Boolean(next.config.idleAutoOrderEnabled) !== Boolean(prev.config.idleAutoOrderEnabled) ||
-        (next.config.idleAutoOrderUpdatedAt ?? 0) !== (prev.config.idleAutoOrderUpdatedAt ?? 0);
+        (next.config.idleAutoOrderUpdatedAt ?? 0) !== (prev.config.idleAutoOrderUpdatedAt ?? 0) ||
+        (next.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED) !==
+          (prev.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED) ||
+        (next.config.joinGreetingUpdatedAt ?? 0) !== (prev.config.joinGreetingUpdatedAt ?? 0);
       if (didImportantFieldChange) {
         this.scheduleImmediateSnapshot();
       }
@@ -498,6 +505,14 @@ export class DrinkBarCoreReceiver {
           );
         }
         break;
+      case 'SET_JOIN_GREETING':
+        if (typeof payload.joinGreetingEnabled === 'boolean') {
+          store.setJoinGreetingEnabled(
+            payload.joinGreetingEnabled,
+            payload.joinGreetingUpdatedAt
+          );
+        }
+        break;
       case 'SPEAK_CUSTOM_TEXT':
         if (typeof payload.speechText === 'string' && payload.speechText.trim()) {
           store.speakCustomText(payload.speechText, payload.showSpeechBubble ?? true);
@@ -726,6 +741,8 @@ export class DrinkBarCoreReceiver {
       this.socket.on('game:join', (data: ServerJoinPayload) => {
         if (data.uniqueId || data.userName) {
           const nickname = (data.userName || data.uniqueId || 'Guest').trim();
+          const followRole = typeof data.followRole === 'number' ? data.followRole : undefined;
+          const isFollower = Boolean(data.isFollower) || (followRole !== undefined && followRole >= 1);
           this.processNormalizedEvent({
             type: 'JOIN',
             source: 'REAL',
@@ -734,15 +751,24 @@ export class DrinkBarCoreReceiver {
               id: buildTikTokUserId(data.uniqueId, nickname),
               nickname,
             },
+            followRole,
+            isFollower,
           });
         }
-        if (Array.isArray(data.topViewerIds) && data.topViewerIds.length > 0) {
+        const hasViewerCount =
+          typeof data.viewerCount === 'number' &&
+          Number.isFinite(data.viewerCount) &&
+          data.viewerCount > 0;
+        const hasTopViewers = Array.isArray(data.topViewerIds) && data.topViewerIds.length > 0;
+        if (hasViewerCount || hasTopViewers) {
           this.processNormalizedEvent({
             type: 'ROOM_STATS',
             source: 'REAL',
             timestamp: Date.now(),
-            viewerCount: data.viewerCount,
-            activeUserIds: data.topViewerIds.map((id) => buildTikTokUserId(id, id)),
+            viewerCount: hasViewerCount ? data.viewerCount : undefined,
+            activeUserIds: hasTopViewers
+              ? data.topViewerIds!.map((id) => buildTikTokUserId(id, id))
+              : undefined,
           });
         }
       });
@@ -794,7 +820,10 @@ export class DrinkBarCoreReceiver {
       }
       case 'JOIN': {
         if (event.user) {
-          store.markUsersOnline([normalizeUserId(event.user)]);
+          const isFollower =
+            Boolean(event.isFollower) ||
+            (typeof event.followRole === 'number' && event.followRole >= 1);
+          store.processRoomJoin(event.user, event.source, isFollower);
         }
         break;
       }
@@ -808,6 +837,9 @@ export class DrinkBarCoreReceiver {
         break;
       }
       case 'ROOM_STATS': {
+        if (typeof event.viewerCount === 'number' && event.viewerCount > 0) {
+          store.updateViewerCount(event.viewerCount);
+        }
         if (event.activeUserIds && event.activeUserIds.length > 0) {
           store.markUsersOnline(event.activeUserIds);
         }
@@ -831,6 +863,7 @@ function isPristineInitialSnapshot(snapshot: {
     ordersPausedUpdatedAt?: number;
     idleAutoOrderEnabled?: boolean;
     idleAutoOrderUpdatedAt?: number;
+    joinGreetingUpdatedAt?: number;
   };
   resetEpoch?: number;
   activeDrink: unknown;
@@ -847,7 +880,8 @@ function isPristineInitialSnapshot(snapshot: {
     !snapshot.config?.ordersPaused &&
     (snapshot.config?.ordersPausedUpdatedAt ?? 0) === 0 &&
     !snapshot.config?.idleAutoOrderEnabled &&
-    (snapshot.config?.idleAutoOrderUpdatedAt ?? 0) === 0
+    (snapshot.config?.idleAutoOrderUpdatedAt ?? 0) === 0 &&
+    (snapshot.config?.joinGreetingUpdatedAt ?? 0) === 0
   );
 }
 

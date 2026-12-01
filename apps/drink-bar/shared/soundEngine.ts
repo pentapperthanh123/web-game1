@@ -1,4 +1,5 @@
 import { BARISTA_LIP_SYNC } from './baristaVoice';
+import { BgmShuffleBag } from './bgmShuffle';
 import { GAMEPLAY_LIMITS, SFX_LEVELS, SFX_SAMPLES } from './config';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
@@ -72,7 +73,7 @@ export class WebAudioSoundEngine {
   private bgmAudioEl: HTMLAudioElement | null = null;
   private bgmMediaSource: MediaElementAudioSourceNode | null = null;
   private bgmConsecutiveFailures = 0;
-  private bgmTrackIndex = 0;
+  private readonly bgmShuffle = new BgmShuffleBag();
   private bgmSessionSeq = 0;
   private bgmDesired = false;
   private bgmLoading = false;
@@ -164,6 +165,7 @@ export class WebAudioSoundEngine {
     const ok = ctx.state === 'running';
     if (ok) {
       this.hasGestureActivation = true;
+      this.bgmConsecutiveFailures = 0;
       this.flushPendingPlay();
       this.ensureCafeBgmStarted();
       if (playConfirmTone) {
@@ -282,7 +284,7 @@ export class WebAudioSoundEngine {
     const playlist = GAMEPLAY_LIMITS.CAFE_BGM_PLAYLIST;
     if (!playlist.length || this.bgmConsecutiveFailures >= playlist.length) return;
 
-    const trackUrl = playlist[this.bgmTrackIndex % playlist.length];
+    const trackUrl = playlist[this.bgmShuffle.current(playlist.length)];
     const sessionSeq = ++this.bgmSessionSeq;
     const audio = new Audio(trackUrl);
     audio.preload = 'metadata';
@@ -347,10 +349,15 @@ export class WebAudioSoundEngine {
       }
     };
 
-    void audio.play().catch(() => {
+    void audio.play().catch((err: unknown) => {
       this.bgmLoading = false;
       if (sessionSeq !== this.bgmSessionSeq) return;
       cleanupAudioRef();
+      const isAutoplayBlocked =
+        err instanceof Error && err.name === 'NotAllowedError';
+      if (isAutoplayBlocked) {
+        return;
+      }
       this.bgmConsecutiveFailures += 1;
       if (this.bgmDesired && this.bgmEnabled && this.bgmConsecutiveFailures < playlist.length) {
         this.advanceToNextBgmTrack(playlist.length);
@@ -360,7 +367,7 @@ export class WebAudioSoundEngine {
 
   private advanceToNextBgmTrack(playlistLength: number): void {
     if (playlistLength <= 0 || this.bgmConsecutiveFailures >= playlistLength) return;
-    this.bgmTrackIndex = (this.bgmTrackIndex + 1) % playlistLength;
+    this.bgmShuffle.advance();
     this.ensureCafeBgmStarted();
   }
 

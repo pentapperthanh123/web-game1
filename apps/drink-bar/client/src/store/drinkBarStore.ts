@@ -5,8 +5,9 @@ import {
   GAMEPLAY_LIMITS,
   MISHAP_RULES,
   ORDER_STORM,
+  ROOM_JOIN_GREETING_RULES,
 } from '@shared/config';
-import { getMessages } from '@shared/i18n';
+import { formatJoinGreetingBubble, getMessages } from '@shared/i18n';
 import {
   activatePendingDanceOnState,
   addToppingToActiveDrink,
@@ -33,7 +34,7 @@ import {
   type PendingDancePlan,
   type QueueStepSideEffects,
 } from '@shared/queue';
-import { RECIPE_MAP } from '@shared/recipes';
+import { isHotDrinkOrder, RECIPE_MAP } from '@shared/recipes';
 import type {
   ActiveDrink,
   BaristaExpression,
@@ -43,6 +44,7 @@ import type {
   DrinkOrder,
   GiftTier,
   Language,
+  NormalizedLiveEvent,
   RecipeId,
   ToppingId,
   ViewerProfile,
@@ -164,7 +166,14 @@ function runTtsSideEffect(
     return;
   }
   if (hint.kind === 'start_brew' && hint.recipeId) {
-    drinkBarTts.enqueueStartBrew(hint.nickname, hint.recipeId, lang, hint.secretComboName, hint.toppings);
+    drinkBarTts.enqueueStartBrew(
+      hint.nickname,
+      hint.recipeId,
+      lang,
+      hint.secretComboName,
+      hint.toppings,
+      Boolean(hint.isHot)
+    );
     return;
   }
   if (hint.kind === 'ready' && hint.recipeId) {
@@ -179,7 +188,8 @@ function runTtsSideEffect(
       hint.batchCupsCount ?? 1,
       hint.orderId,
       hint.secretComboName,
-      hint.toppings
+      hint.toppings,
+      Boolean(hint.isHot)
     );
     return;
   }
@@ -490,6 +500,12 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   processChat: (user: ViewerProfile, text: string) => void;
   processLikes: (count: number) => void;
   processGift: (user: ViewerProfile, coins: number, eventId?: string) => void;
+  updateViewerCount: (viewerCount: number) => void;
+  processRoomJoin: (
+    user: ViewerProfile,
+    source?: NormalizedLiveEvent['source'],
+    isFollowerFromEvent?: boolean
+  ) => void;
   markUsersOnline: (userIds: readonly string[]) => void;
   setLanguage: (language: Language) => void;
   setBrewDuration: (sec: number) => void;
@@ -522,6 +538,7 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   setMaxOrdersPerUser: (maxOrdersPerUser: number) => void;
   setOrdersPaused: (ordersPaused: boolean, updatedAt?: number, silent?: boolean) => void;
   setIdleAutoOrderEnabled: (enabled: boolean, updatedAt?: number) => void;
+  setJoinGreetingEnabled: (enabled: boolean, updatedAt?: number) => void;
   speakCustomText: (text: string, showBubble?: boolean) => void;
   unlockUserToppings: (userId: string, unlocked?: boolean) => void;
   applyExternalSnapshot: (snapshot: DrinkBarLiveState) => void;
@@ -595,6 +612,79 @@ function saveStoredIdleAutoOrder(enabled: boolean): void {
   }
 }
 
+function loadStoredJoinGreeting(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+  }
+  try {
+    const raw = window.localStorage.getItem(DRINK_BAR_STORAGE_KEYS.JOIN_GREETING);
+    if (raw === null) return ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+    return raw === 'true';
+  } catch {
+    return ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+  }
+}
+
+function saveStoredJoinGreeting(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(DRINK_BAR_STORAGE_KEYS.JOIN_GREETING, String(enabled));
+  } catch {
+    // Ignore localStorage errors (private mode / blocked storage)
+  }
+}
+
+let lastKnownViewerCount: number | null = null;
+let lastViewerCountAt = 0;
+let lastJoinGreetAt = 0;
+const lastJoinGreetAtByUser = new Map<string, number>();
+
+function rememberGreetedUser(userKey: string, now: number): void {
+  if (lastJoinGreetAtByUser.size >= ROOM_JOIN_GREETING_RULES.MAX_TRACKED_USERS) {
+    const oldestKey = lastJoinGreetAtByUser.keys().next().value;
+    if (oldestKey !== undefined) {
+      lastJoinGreetAtByUser.delete(oldestKey);
+    }
+  }
+  lastJoinGreetAtByUser.set(userKey, now);
+}
+
+function isViewerCountQuiet(now: number, maxViewers: number): boolean {
+  if (lastKnownViewerCount === null) return true;
+  if (now - lastViewerCountAt > ROOM_JOIN_GREETING_RULES.VIEWER_COUNT_TTL_MS) return true;
+  return lastKnownViewerCount <= maxViewers;
+}
+
+interface JoinGreetingThresholds {
+  maxViewers: number;
+  maxWaitingOrders: number;
+  globalCooldownMs: number;
+}
+
+function resolveJoinGreetingThresholds(isReturningFollower: boolean): JoinGreetingThresholds {
+  if (isReturningFollower) {
+    return {
+      maxViewers: ROOM_JOIN_GREETING_RULES.FOLLOWER_MAX_VIEWERS_TO_GREET,
+      maxWaitingOrders: ROOM_JOIN_GREETING_RULES.FOLLOWER_MAX_WAITING_ORDERS,
+      globalCooldownMs: ROOM_JOIN_GREETING_RULES.FOLLOWER_GLOBAL_COOLDOWN_MS,
+    };
+  }
+  return {
+    maxViewers: ROOM_JOIN_GREETING_RULES.MAX_VIEWERS_TO_GREET,
+    maxWaitingOrders: ROOM_JOIN_GREETING_RULES.MAX_WAITING_ORDERS,
+    globalCooldownMs: ROOM_JOIN_GREETING_RULES.GLOBAL_COOLDOWN_MS,
+  };
+}
+
+function hasOrderInShop(state: DrinkBarLiveState, userKey: string): boolean {
+  if (state.activeDrink && normalizeUserId(state.activeDrink.user) === userKey) {
+    return true;
+  }
+  if (state.vipQueue.some((order) => normalizeUserId(order.user) === userKey)) {
+    return true;
+  }
+  return state.normalQueue.some((order) => normalizeUserId(order.user) === userKey);
+}
+
 const initialCreated = createInitialDrinkBarState();
 const initialBase: DrinkBarLiveState = {
   ...initialCreated,
@@ -603,6 +693,8 @@ const initialBase: DrinkBarLiveState = {
     mishapRatePercent: loadStoredMishapRate(),
     idleAutoOrderEnabled: loadStoredIdleAutoOrder(),
     idleAutoOrderUpdatedAt: 0,
+    joinGreetingEnabled: loadStoredJoinGreeting(),
+    joinGreetingUpdatedAt: 0,
   },
   unlockedToppingUserIds: loadStoredUnlockedUsers(),
 };
@@ -960,6 +1052,83 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       runSideEffects(state, effects, () => get().activatePendingDance());
     },
 
+    updateViewerCount: (viewerCount) => {
+      if (!Number.isFinite(viewerCount) || viewerCount <= 0) return;
+      lastKnownViewerCount = Math.round(viewerCount);
+      lastViewerCountAt = Date.now();
+    },
+
+    processRoomJoin: (user, source, isFollowerFromEvent = false) => {
+      const now = Date.now();
+      const userKey = normalizeUserId(user);
+      get().markUsersOnline([userKey]);
+
+      const curr = get();
+      const isEnabled =
+        curr.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+      if (!isEnabled || curr.config.ordersPaused) {
+        return;
+      }
+      if (now < curr.danceUntil || (curr.pendingDances?.length ?? 0) > 0) {
+        return;
+      }
+
+      const unlockedUsers = curr.unlockedToppingUserIds ?? [];
+      const isReturningFollower =
+        Boolean(isFollowerFromEvent) || unlockedUsers.includes(userKey);
+      const thresholds = resolveJoinGreetingThresholds(isReturningFollower);
+
+      const waitingOrdersCount = curr.vipQueue.length + curr.normalQueue.length;
+      if (waitingOrdersCount > thresholds.maxWaitingOrders) {
+        return;
+      }
+
+      const cleanNickname = user.nickname.trim();
+      if (ROOM_JOIN_GREETING_RULES.IGNORED_NICKNAMES.includes(cleanNickname.toLowerCase())) {
+        return;
+      }
+
+      const isManualTest = source === 'SIMULATOR';
+      if (!isManualTest) {
+        if (!isViewerCountQuiet(now, thresholds.maxViewers)) return;
+        if (hasOrderInShop(curr, userKey)) return;
+        if (now - lastJoinGreetAt < thresholds.globalCooldownMs) return;
+        const prevUserGreetAt = lastJoinGreetAtByUser.get(userKey) ?? 0;
+        if (now - prevUserGreetAt < ROOM_JOIN_GREETING_RULES.PER_USER_COOLDOWN_MS) return;
+      }
+
+      if (
+        !drinkBarTts.enqueueRoomJoinGreeting(
+          cleanNickname,
+          curr.config.language,
+          isReturningFollower
+        )
+      ) {
+        return;
+      }
+
+      if (!isManualTest) {
+        lastJoinGreetAt = now;
+        rememberGreetedUser(userKey, now);
+      }
+
+      const bubbleText = formatJoinGreetingBubble(
+        cleanNickname,
+        curr.config.language,
+        GAMEPLAY_LIMITS.SPEECH_MAX_CHARS,
+        isReturningFollower
+      );
+      const nextMood = curr.bartenderMood === 'IDLE' ? 'HAPPY' : curr.bartenderMood;
+      set((prev) => ({
+        bartenderSpeech: {
+          text: bubbleText,
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+        waveUntil: Math.max(prev.waveUntil, now + GAMEPLAY_LIMITS.WAVE_DURATION_MS),
+        bartenderMood: nextMood,
+      }));
+    },
+
     markUsersOnline: (userIds) => {
       if (userIds.length === 0) return;
       const currSnapshot = get().getSnapshot();
@@ -1297,6 +1466,23 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       }));
     },
 
+    setJoinGreetingEnabled: (joinGreetingEnabled, updatedAt) => {
+      const curr = get();
+      const currTs = curr.config.joinGreetingUpdatedAt ?? 0;
+      const nextTs = updatedAt ?? Date.now();
+      if (updatedAt !== undefined && updatedAt < currTs) {
+        return;
+      }
+      saveStoredJoinGreeting(joinGreetingEnabled);
+      set((prev) => ({
+        config: {
+          ...prev.config,
+          joinGreetingEnabled,
+          joinGreetingUpdatedAt: Math.max(currTs, nextTs),
+        },
+      }));
+    },
+
     speakCustomText: (text, showBubble = true) => {
       const clean = text.trim().slice(0, GAMEPLAY_LIMITS.MANUAL_TTS_MAX_CHARS).trim();
       if (!clean) return;
@@ -1372,6 +1558,24 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         : Boolean(snapshot.config.idleAutoOrderEnabled);
       const resolvedIdleAutoUpdatedAt = shouldKeepLocalIdleAuto ? currIdleAutoTs : snapIdleAutoTs;
 
+      const currJoinGreetTs = curr.config.joinGreetingUpdatedAt ?? 0;
+      const snapJoinGreetTs = snapshot.config.joinGreetingUpdatedAt ?? 0;
+      const currJoinGreetEnabled =
+        curr.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+      const snapJoinGreetEnabled =
+        snapshot.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+      const shouldKeepLocalJoinGreet =
+        currJoinGreetTs > snapJoinGreetTs ||
+        (currJoinGreetTs === snapJoinGreetTs &&
+          currJoinGreetEnabled !== snapJoinGreetEnabled &&
+          currJoinGreetTs > 0);
+      const resolvedJoinGreetEnabled = shouldKeepLocalJoinGreet
+        ? currJoinGreetEnabled
+        : snapJoinGreetEnabled;
+      const resolvedJoinGreetUpdatedAt = shouldKeepLocalJoinGreet
+        ? currJoinGreetTs
+        : snapJoinGreetTs;
+
       const currActiveId = curr.activeDrink?.orderId ?? null;
       const snapActiveId = snapshot.activeDrink?.orderId ?? null;
       const currProgress = Math.floor(curr.activeDrink?.progress ?? -1);
@@ -1407,6 +1611,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         resolvedPausedUpdatedAt > currPausedTs ||
         Boolean(curr.config.idleAutoOrderEnabled) !== resolvedIdleAutoEnabled ||
         resolvedIdleAutoUpdatedAt > currIdleAutoTs ||
+        currJoinGreetEnabled !== resolvedJoinGreetEnabled ||
+        resolvedJoinGreetUpdatedAt > currJoinGreetTs ||
         currUnlocked.length !== snapUnlocked.length;
 
       if (!isOutOfSync) {
@@ -1420,6 +1626,9 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       if (Boolean(curr.config.idleAutoOrderEnabled) !== resolvedIdleAutoEnabled) {
         saveStoredIdleAutoOrder(resolvedIdleAutoEnabled);
       }
+      if (currJoinGreetEnabled !== resolvedJoinGreetEnabled) {
+        saveStoredJoinGreeting(resolvedJoinGreetEnabled);
+      }
 
       commitLiveState({
         ...snapshot,
@@ -1429,6 +1638,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
           ordersPausedUpdatedAt: resolvedPausedUpdatedAt,
           idleAutoOrderEnabled: resolvedIdleAutoEnabled,
           idleAutoOrderUpdatedAt: resolvedIdleAutoUpdatedAt,
+          joinGreetingEnabled: resolvedJoinGreetEnabled,
+          joinGreetingUpdatedAt: resolvedJoinGreetUpdatedAt,
         },
         resetEpoch: Math.max(currEpoch, snapEpoch),
         secondaryDrink: null,
@@ -1454,7 +1665,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
           1,
           snapShowcase.orderId,
           snapShowcase.secretComboName,
-          snapShowcase.toppings
+          snapShowcase.toppings,
+          isHotDrinkOrder(snapShowcase)
         );
       } else {
         const latestFinished = snapshot.finishedShelf[0];
@@ -1509,6 +1721,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         pendingDances: s.pendingDances ?? [],
         vipLeaderboard: s.vipLeaderboard ?? [],
         recentGiftEventIds: s.recentGiftEventIds ?? [],
+        giftCheerAt: s.giftCheerAt,
+        giftCheerTier: s.giftCheerTier,
         guestBubbles: s.guestBubbles,
         unlockedToppingUserIds: s.unlockedToppingUserIds ?? [],
         lastEventAt: s.lastEventAt,

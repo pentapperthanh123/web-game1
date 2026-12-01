@@ -40,6 +40,8 @@ export interface DrinkBarMessages {
   /** Locked viewer asked for toppings: {toppings} = the topping names they did not get. */
   toppingFollowAddHint: string;
   toppingFollowWelcomeSpeech: string;
+  btnTestJoin: string;
+  btnTestFollowerJoin: string;
   btnTestFollow: string;
   btnTestShare: string;
   btnUnlockToppings: string;
@@ -80,6 +82,11 @@ export interface DrinkBarMessages {
   btnDanceMedium: string;
   btnDanceLarge: string;
   btnDanceSuper: string;
+  /** Names of the real TikTok gifts pictured on the stage dance guide (image alt text). */
+  giftRoseName: string;
+  giftFingerHeartName: string;
+  giftRosaName: string;
+  giftPerfumeName: string;
   soldOutBadge: string;
   soldOutSpeech: string;
   station1Label: string;
@@ -151,6 +158,7 @@ export interface DrinkBarMessages {
   frogMascotOff: string;
   btnTestFrogShake: string;
   btnTestFrogFrantic: string;
+  btnTestFrogCheer: string;
   mishapNames: Readonly<Record<MishapKind, string>>;
   /** Fun tag shown under the finished cup. */
   mishapTags: Readonly<Record<MishapKind, string>>;
@@ -159,6 +167,9 @@ export interface DrinkBarMessages {
   btnIdleAutoOrderOn: string;
   btnIdleAutoOrderOff: string;
   btnIdleAutoOrderTitle: string;
+  btnJoinGreetingOn: string;
+  btnJoinGreetingOff: string;
+  btnJoinGreetingTitle: string;
   ordersPausedBadge: string;
   ordersPausedIdleShort: string;
   ordersPausedQueueEmptyHint: string;
@@ -270,6 +281,8 @@ const EN_MESSAGES: DrinkBarMessages = {
   toppingFollowHintSpeech: 'Join the bar crew or invite a friend to the live to unlock toppings!',
   toppingFollowAddHint: 'Join the bar crew or invite a friend to the live to add {toppings}!',
   toppingFollowWelcomeSpeech: 'Thanks for joining the bar crew! Free toppings unlocked!',
+  btnTestJoin: '+ Join',
+  btnTestFollowerJoin: '+ Follower Join',
   btnTestFollow: '+ Follow',
   btnTestShare: '+ Share',
   btnUnlockToppings: 'Unlock Toppings',
@@ -309,6 +322,10 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnDanceMedium: 'Dance 2: Groove Wave',
   btnDanceLarge: 'Dance 3: Party Hype',
   btnDanceSuper: 'Dance 4: Idol Spin',
+  giftRoseName: 'Rose',
+  giftFingerHeartName: 'Finger Heart',
+  giftRosaName: 'Rosa',
+  giftPerfumeName: 'Perfume',
   soldOutBadge: 'Sold Out',
   soldOutSpeech: 'Sold out! Pick another!',
   station1Label: 'NV1',
@@ -385,6 +402,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   frogMascotOff: 'Off',
   btnTestFrogShake: '📳 Test Frog Shake',
   btnTestFrogFrantic: '🌀 Test Frog Frenzy',
+  btnTestFrogCheer: '🎉 Test Frog Gift Cheer',
   mishapNames: {
     forgot_topping: 'Forgot topping',
     wrong_ice: 'Ice by mistake',
@@ -406,6 +424,9 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnIdleAutoOrderOn: 'Idle Guest: ON',
   btnIdleAutoOrderOff: 'Idle Guest: OFF',
   btnIdleAutoOrderTitle: 'Auto-spawn 1 virtual guest order after 10–15s when the bar is empty',
+  btnJoinGreetingOn: 'Join Greet: ON',
+  btnJoinGreetingOff: 'Join Greet: OFF',
+  btnJoinGreetingTitle: 'Greet newly joined viewers (<= 15 viewers, <= 1 waiting) & returning followers (<= 30 viewers, <= 2 waiting) when TTS is idle',
   ordersPausedBadge: 'Last Orders Closed',
   ordersPausedIdleShort: 'Orders closed · Finishing up before ending live!',
   ordersPausedQueueEmptyHint: 'New orders paused',
@@ -516,6 +537,8 @@ const VI_MESSAGES: DrinkBarMessages = {
   toppingFollowHintSpeech: 'Theo dõi kênh hoặc chia sẻ live để nhận topping nhé!',
   toppingFollowAddHint: 'Theo dõi kênh hoặc chia sẻ live để được thêm {toppings} nhé!',
   toppingFollowWelcomeSpeech: 'Cảm ơn bạn đã theo dõi kênh nha! Đã mở khóa topping rồi nè!',
+  btnTestJoin: '+ Khách vào',
+  btnTestFollowerJoin: '+ Follower vào',
   btnTestFollow: '+ Follow',
   btnTestShare: '+ Share',
   btnUnlockToppings: 'Mở Khóa Topping',
@@ -555,6 +578,10 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnDanceMedium: 'Nhảy 2: Sóng Tay',
   btnDanceLarge: 'Nhảy 3: Quẩy Nhiệt',
   btnDanceSuper: 'Nhảy 4: Vũ Đạo Idol',
+  giftRoseName: 'Hoa hồng',
+  giftFingerHeartName: 'Bắn tim',
+  giftRosaName: 'Rosa',
+  giftPerfumeName: 'Nước hoa',
   soldOutBadge: 'Hết hàng',
   soldOutSpeech: 'Tạm hết món này nha!',
   station1Label: 'NV1',
@@ -631,6 +658,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   frogMascotOff: 'Tắt',
   btnTestFrogShake: '📳 Test Ếch Lắc',
   btnTestFrogFrantic: '🌀 Test Ếch Hoảng Loạn',
+  btnTestFrogCheer: '🎉 Test Ếch Cổ Vũ Quà',
   mishapNames: {
     forgot_topping: 'Quên bỏ topping',
     wrong_ice: 'Bỏ nhầm đá',
@@ -652,6 +680,9 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnIdleAutoOrderOn: 'Khách ảo: BẬT',
   btnIdleAutoOrderOff: 'Khách ảo: TẮT',
   btnIdleAutoOrderTitle: 'Tự gọi 1 món khi quầy trống hẳn 10–15 giây (tôn trọng nút Ngưng đơn)',
+  btnJoinGreetingOn: 'Chào khách: BẬT',
+  btnJoinGreetingOff: 'Chào khách: TẮT',
+  btnJoinGreetingTitle: 'Tự chào khách mới (<= 15 mắt, <= 1 đơn chờ) & follower cũ quay lại (<= 30 mắt, <= 2 đơn chờ) khi giọng rảnh',
   ordersPausedBadge: 'Ngưng nhận đơn',
   ordersPausedIdleShort: 'Đang ngưng nhận đơn · Chờ nghỉ live!',
   ordersPausedQueueEmptyHint: 'Đã khóa order mới',
@@ -1684,10 +1715,16 @@ export function formatDrinkOrderLabel(
   recipeId: RecipeId,
   toppings: readonly ToppingId[] | undefined,
   language: Language,
-  secretComboName?: string
+  secretComboName?: string,
+  isHot = false,
+  includeHotWord = false
 ): string {
   if (secretComboName) return secretComboName;
-  let label = getRecipeLabel(recipeId, language, true);
+  const effectiveHot = isHot && !isColdOnlyRecipe(recipeId);
+  let label = getRecipeLabel(recipeId, language, true, effectiveHot);
+  if (effectiveHot && includeHotWord) {
+    label = language === 'EN' ? `Hot ${label}` : `${label} nóng`;
+  }
   if (!toppings || toppings.length === 0) return label;
   const hasBuiltInPearls = Boolean(RECIPE_MAP[recipeId]?.hasBoba);
   const swapPearl =
@@ -1745,7 +1782,7 @@ export function formatOrderSpeechBubble(
   secretComboName?: string
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
-  const drinkLabel = formatDrinkOrderLabel(recipeId, toppings, language, secretComboName);
+  const drinkLabel = formatDrinkOrderLabel(recipeId, toppings, language, secretComboName, isHot);
 
   if (totalUserCups >= 3) {
     if (language === 'EN') {
@@ -2393,6 +2430,98 @@ export function formatTtsFollowWelcomeMessage(nickname: string, language: Langua
     return `Yay! Thanks ${cleanName} for joining the bar crew! Free toppings unlocked!`;
   }
   return `Cảm ơn ${cleanName} đã theo dõi kênh nha! Đã mở khóa topping miễn phí rồi nè!`;
+}
+
+const GENERIC_TTS_FALLBACK_NAMES: Readonly<Record<Language, string>> = {
+  VI: 'bạn yêu',
+  EN: 'friend',
+};
+
+let lastJoinGreetingVariantIdx = -1;
+let lastFollowerJoinGreetingVariantIdx = -1;
+
+export function formatTtsRoomJoinGreeting(
+  nickname: string,
+  language: Language,
+  isReturningFollower = false
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  if (!cleanName || cleanName === GENERIC_TTS_FALLBACK_NAMES[language]) {
+    const group = isReturningFollower ? 'followerJoinWelcomeGeneric' : 'joinWelcomeGeneric';
+    return pickRandomVariant(getBaristaPhrases(language, group));
+  }
+
+  if (isReturningFollower) {
+    const followerVariants: readonly string[] =
+      language === 'EN'
+        ? [
+            `Welcome back ${cleanName}! Ready for your usual drink or trying something new today?`,
+            `Hey ${cleanName}, so good to see a regular back in the live! Drop your favorite drink in chat!`,
+            `Ooh ${cleanName} is back at the bar! Thanks for hanging out again, what can I brew for you?`,
+            `Welcome back ${cleanName}! Always happy to see you here, comment any drink and I will make it now!`,
+          ]
+        : [
+            `Ôi chào ${cleanName} quay lại quán nha! Hôm nay uống món tủ nào để mình pha liền nè!`,
+            `Ơi người quen ${cleanName} ghé lại live rồi nè! Nhắn tên món yêu thích đi mình làm cho nha!`,
+            `Chào mừng khách quen ${cleanName} trở lại quầy nha! Hôm nay đổi vị hay vẫn món cũ nè?`,
+            `Aaaa thấy ${cleanName} vào xem rồi nha! Cảm ơn bạn luôn ủng hộ quán, thích uống gì cứ comment nha!`,
+          ];
+
+    let idx = Math.floor(Math.random() * followerVariants.length);
+    if (followerVariants.length > 1 && idx === lastFollowerJoinGreetingVariantIdx) {
+      idx = (idx + 1) % followerVariants.length;
+    }
+    lastFollowerJoinGreetingVariantIdx = idx;
+    return followerVariants[idx];
+  }
+
+  const variants: readonly string[] =
+    language === 'EN'
+      ? [
+          `Welcome in ${cleanName}! Drop a drink name in chat and I will make it right away!`,
+          `Hey ${cleanName}, welcome to the drink bar! What are you craving today?`,
+          `Hi ${cleanName}, glad you stopped by! Type any drink on the menu and I will brew it now!`,
+          `Welcome ${cleanName}! My hands are free, comment your favorite drink anytime!`,
+        ]
+      : [
+          `Chào ${cleanName} mới ghé quán nha! Thích uống gì cứ comment mình pha liền nè!`,
+          `Ơi chào ${cleanName} mới vào live nha! Nhắn tên món trên menu để mình làm cho nè!`,
+          `Hoan nghênh ${cleanName} ghé quầy pha chế nha! Hôm nay bạn muốn uống trà sữa hay cà phê nè?`,
+          `Chào mừng ${cleanName} nha! Quán đang rảnh tay, comment tên nước mình pha liền cho bạn luôn!`,
+        ];
+
+  let idx = Math.floor(Math.random() * variants.length);
+  if (variants.length > 1 && idx === lastJoinGreetingVariantIdx) {
+    idx = (idx + 1) % variants.length;
+  }
+  lastJoinGreetingVariantIdx = idx;
+  return variants[idx];
+}
+
+export function formatJoinGreetingBubble(
+  nickname: string,
+  language: Language,
+  maxChars: number,
+  isReturningFollower = false
+): string {
+  const trimmed = nickname.trim();
+  const fallbackName = language === 'EN' ? 'friend' : 'bạn mới';
+  const followerFallbackName = language === 'EN' ? 'friend' : 'khách quen';
+  const displayName = trimmed || (isReturningFollower ? followerFallbackName : fallbackName);
+
+  let prefix = language === 'EN' ? 'Hi ' : 'Chào ';
+  let suffix = language === 'EN' ? '! 👋' : ' nha! 👋';
+  if (isReturningFollower) {
+    prefix = language === 'EN' ? 'Welcome ' : 'Mừng ';
+    suffix = '! 💛';
+  }
+
+  const full = `${prefix}${displayName}${suffix}`;
+  if (full.length <= maxChars) {
+    return full;
+  }
+  const availableNameChars = Math.max(3, maxChars - prefix.length - suffix.length - 1);
+  return `${prefix}${displayName.slice(0, availableNameChars).trim()}…${suffix}`;
 }
 
 const TTS_MISHAP_LINES: Readonly<Record<Language, Readonly<Record<MishapKind, (name: string) => string>>>> = {

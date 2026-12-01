@@ -411,6 +411,30 @@ export interface TikTokConnectionDeps {
   opsAlerts: OpsAlertService;
 }
 
+function resolveMemberFollowerInfo(data: unknown): {
+  followRole: number;
+  isFollower: boolean;
+} {
+  if (!data || typeof data !== 'object') {
+    return { followRole: 0, isFollower: false };
+  }
+  const obj = data as {
+    followRole?: unknown;
+    followInfo?: { followStatus?: unknown };
+    isSubscriber?: unknown;
+    teamMemberLevel?: unknown;
+  };
+  const rawRole = obj.followRole ?? obj.followInfo?.followStatus;
+  const parsedRole = rawRole !== undefined && rawRole !== null ? Number(rawRole) : 0;
+  const followRole = Number.isFinite(parsedRole) ? parsedRole : 0;
+  const teamLevel = Number(obj.teamMemberLevel ?? 0);
+  const isFollower =
+    followRole >= 1 ||
+    Boolean(obj.isSubscriber) ||
+    (Number.isFinite(teamLevel) && teamLevel > 0);
+  return { followRole, isFollower };
+}
+
 function firstHttpUrl(candidate: unknown): string | undefined {
   if (typeof candidate === 'string' && candidate.startsWith('http')) {
     return candidate;
@@ -755,12 +779,40 @@ export function createTikTokConnectionService(
       try {
         const uniqueId = String(data?.uniqueId || data?.userId || '').trim().toLowerCase();
         const userName = String(data?.nickname || uniqueId || 'Khách');
+        const { followRole, isFollower } = resolveMemberFollowerInfo(data);
         ctx.io.emit('game:join', {
           uniqueId: uniqueId || undefined,
           userName,
+          followRole,
+          isFollower,
         });
       } catch {
         // Non-critical viewer join event
+      }
+    });
+
+    connection.on('superFanJoin', (data) => {
+      try {
+        const raw = data as {
+          uniqueId?: unknown;
+          userId?: unknown;
+          nickname?: unknown;
+          user?: { uniqueId?: unknown; userId?: unknown; nickname?: unknown };
+        } | null;
+        const uniqueId = String(
+          raw?.uniqueId || raw?.user?.uniqueId || raw?.userId || raw?.user?.userId || ''
+        )
+          .trim()
+          .toLowerCase();
+        const userName = String(raw?.nickname || raw?.user?.nickname || uniqueId || 'Khách');
+        ctx.io.emit('game:join', {
+          uniqueId: uniqueId || undefined,
+          userName,
+          followRole: 1,
+          isFollower: true,
+        });
+      } catch {
+        // Non-critical super-fan join event
       }
     });
 

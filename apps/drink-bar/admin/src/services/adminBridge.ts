@@ -7,12 +7,14 @@ import {
   DRINK_BAR_STORAGE_KEYS,
   GAMEPLAY_LIMITS,
   ORDER_STORM,
+  ROOM_JOIN_GREETING_RULES,
   TIKTOK_API_ENDPOINTS,
 } from '@shared/config';
 import { MENU_RECIPE_LIST, RECIPE_MAP } from '@shared/recipes';
 import { buildVirtualGuestAvatarUrl, buildVirtualGuestId, pickVirtualGuestName } from '@shared/virtualGuests';
 import { isRecipeAvailable } from '@shared/inventory';
 import { shouldAcceptExternalSnapshot } from '@shared/queue';
+import type { FrogMascotTestMode } from '@shared/frogMascot';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import type {
@@ -61,7 +63,7 @@ function randomGuestProfile(): ViewerProfile {
 function computeAdminSnapshotKey(s: DrinkBarLiveState): string {
   const act = s.activeDrink;
   const pct = act ? Math.floor(act.progress / 3) : -1;
-  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pct}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.finishedShelf.length}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.unlimitedInventory}|${s.config.maxOrdersPerUser}`;
+  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pct}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.finishedShelf.length}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED}|${s.config.unlimitedInventory}|${s.config.maxOrdersPerUser}`;
 }
 
 class DrinkBarAdminBridge {
@@ -75,6 +77,7 @@ class DrinkBarAdminBridge {
   private latestSnapshotKey = '';
   private localOrdersPaused: { value: boolean; updatedAt: number } | null = null;
   private localIdleAutoOrder: { value: boolean; updatedAt: number } | null = null;
+  private localJoinGreeting: { value: boolean; updatedAt: number } | null = null;
   private lastStatus: TikTokStatusPayload = {
     status: 'DISCONNECTED',
     username: '',
@@ -273,6 +276,28 @@ class DrinkBarAdminBridge {
         updatedAt: incomingIdleAutoTs,
       };
     }
+
+    const incomingJoinGreetTs = resolvedIncoming.config.joinGreetingUpdatedAt ?? 0;
+    const incomingJoinGreetVal =
+      resolvedIncoming.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+    if (this.localJoinGreeting && incomingJoinGreetTs < this.localJoinGreeting.updatedAt) {
+      resolvedIncoming = {
+        ...resolvedIncoming,
+        config: {
+          ...resolvedIncoming.config,
+          joinGreetingEnabled: this.localJoinGreeting.value,
+          joinGreetingUpdatedAt: this.localJoinGreeting.updatedAt,
+        },
+      };
+    } else if (
+      incomingJoinGreetTs > (this.localJoinGreeting?.updatedAt ?? 0) ||
+      (!this.localJoinGreeting && incomingJoinGreetVal !== ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED)
+    ) {
+      this.localJoinGreeting = {
+        value: incomingJoinGreetVal,
+        updatedAt: incomingJoinGreetTs,
+      };
+    }
     const nextKey = computeAdminSnapshotKey(resolvedIncoming);
     this.latestSnapshot = resolvedIncoming;
     if (nextKey === this.latestSnapshotKey) {
@@ -397,6 +422,23 @@ class DrinkBarAdminBridge {
             ...this.latestSnapshot.config,
             idleAutoOrderEnabled: payload.idleAutoOrderEnabled,
             idleAutoOrderUpdatedAt: updatedAt,
+          },
+        };
+      }
+    }
+    if (action === 'SET_JOIN_GREETING' && typeof payload?.joinGreetingEnabled === 'boolean') {
+      const updatedAt = payload.joinGreetingUpdatedAt ?? Date.now();
+      this.localJoinGreeting = {
+        value: payload.joinGreetingEnabled,
+        updatedAt,
+      };
+      if (this.latestSnapshot) {
+        this.latestSnapshot = {
+          ...this.latestSnapshot,
+          config: {
+            ...this.latestSnapshot.config,
+            joinGreetingEnabled: payload.joinGreetingEnabled,
+            joinGreetingUpdatedAt: updatedAt,
           },
         };
       }
@@ -647,13 +689,31 @@ export function saveStoredIdleAutoOrder(enabled: boolean): void {
   }
 }
 
+export function loadStoredJoinGreeting(): boolean {
+  try {
+    const raw = window.localStorage.getItem(DRINK_BAR_STORAGE_KEYS.JOIN_GREETING);
+    if (raw === null) return ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+    return raw === 'true';
+  } catch {
+    return ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+  }
+}
+
+export function saveStoredJoinGreeting(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(DRINK_BAR_STORAGE_KEYS.JOIN_GREETING, String(enabled));
+  } catch {
+    // Ignore localStorage errors
+  }
+}
+
 /** Show / hide the sunflower frog on the espresso machine (overlay keeps it in its own localStorage). */
 export function triggerFrogMascotEnabled(frogMascotEnabled: boolean): void {
   drinkBarAdminBridge.emitAdminAction('SET_FROG_MASCOT', { frogMascotEnabled });
 }
 
 /** Play the frog's shake / frenzy animation for a few seconds on the overlay. */
-export function triggerFrogMascotTest(frogMascotTestMode: 'SHAKING' | 'FRANTIC'): void {
+export function triggerFrogMascotTest(frogMascotTestMode: FrogMascotTestMode): void {
   drinkBarAdminBridge.emitAdminAction('TEST_FROG_MASCOT', { frogMascotTestMode });
 }
 
@@ -702,6 +762,24 @@ export function triggerSpeakCustomText(
   drinkBarAdminBridge.emitAdminAction('SPEAK_CUSTOM_TEXT', {
     speechText: clean,
     showSpeechBubble,
+  });
+}
+
+export function triggerJoinSimulation(nickname?: string, isFollower = false): void {
+  const cleanName = nickname?.trim() || pickVirtualGuestName();
+  const userId = `viewer_${cleanName.toLowerCase().replace(/\s+/g, '_')}`;
+  const avatarUrl = buildViewerAvatarUrl(cleanName);
+  drinkBarAdminBridge.emitLiveEvent({
+    type: 'JOIN',
+    source: 'SIMULATOR',
+    timestamp: Date.now(),
+    user: {
+      id: userId,
+      nickname: cleanName,
+      avatarUrl,
+    },
+    followRole: isFollower ? 1 : 0,
+    isFollower,
   });
 }
 

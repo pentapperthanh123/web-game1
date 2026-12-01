@@ -28,6 +28,8 @@ export type BaristaPhraseGroup =
   | 'overLimitGeneric'
   | 'toppingHintGeneric'
   | 'welcomeGeneric'
+  | 'joinWelcomeGeneric'
+  | 'followerJoinWelcomeGeneric'
   | 'mishapForgotTopping'
   | 'mishapWrongIce'
   | 'mishapTooMuchSugar'

@@ -298,6 +298,8 @@ export const LID_SNAP_MOMENT_PROGRESS = 93.5;
 export const LID_SNAP_END_PROGRESS = 96;
 export const STRAW_INSERT_START_PROGRESS = 96;
 export const STRAW_INSERT_END_PROGRESS = 99.5;
+/** Fraction of straw substep where barista hands off straw into dome lid aperture (avoids double straw). */
+export const STRAW_HANDOFF_FRACTION = 0.4;
 
 // Fridge-cream choreography (drinks with a RecipeCreamSpec), all inside pour_mix (56..84%):
 // pour main liquid → walk to fridge → open door & take container → carry back → apply cream on the cup.

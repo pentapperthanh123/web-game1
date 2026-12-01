@@ -35,6 +35,7 @@ export const DRINK_BAR_STORAGE_KEYS = {
   UNLOCKED_TOPPING_USERS: 'drink_bar_unlocked_topping_users_v1',
   MISHAP_RATE: 'drink_bar_mishap_rate',
   IDLE_AUTO_ORDER: 'drink_bar_idle_auto_order_v1',
+  JOIN_GREETING: 'drink_bar_join_greeting_v1',
   FROG_MASCOT: 'drink_bar_frog_mascot_v1',
 } as const;
 
@@ -422,7 +423,8 @@ export const GAMEPLAY_LIMITS = {
   /** Gift event ids remembered in the synced state, so a gift two stage instances both receive counts once. */
   RECENT_GIFT_EVENT_IDS_MAX: 64,
   CAFE_BGM_URL: '/audio/cafe-bgm.mp3',
-  // All tracks: Kevin MacLeod (incompetech.com), CC BY 4.0 — credits in admin/public/audio/CREDITS.md
+  // Kevin MacLeod tracks (incompetech.com, CC BY 4.0) + cute K-pop tracks (Pixabay) — admin/public/audio/CREDITS.md
+  // Played in shuffled rounds (shared/bgmShuffle.ts): every track once per round, no back-to-back repeat
   CAFE_BGM_PLAYLIST: [
     '/audio/cafe-bgm.mp3',
     '/audio/cafe-bossa-antigua.mp3',
@@ -433,6 +435,19 @@ export const GAMEPLAY_LIMITS = {
     '/audio/noel-angels.mp3',
     '/audio/cafe-lobby-time.mp3',
     '/audio/noel-4.mp3',
+    '/audio/cafe-local-forecast.mp3',
+    '/audio/cafe-hep-cats.mp3',
+    '/audio/cafe-wallpaper.mp3',
+    '/audio/cafe-fluffing-a-duck.mp3',
+    '/audio/cafe-monkeys-spinning.mp3',
+    // Cute K-pop / K-lofi vibe — Pixabay Content License, none Content ID registered (credits in CREDITS.md)
+    '/audio/kpop-cute-lofi.mp3',
+    '/audio/kpop-bubble-lights.mp3',
+    '/audio/kpop-peach-arcade.mp3',
+    '/audio/kpop-peach-lines.mp3',
+    '/audio/kpop-candy-highways.mp3',
+    '/audio/kpop-seoul-skyline.mp3',
+    '/audio/kpop-sweet-escape.mp3',
   ],
   CAFE_BGM_BASE_GAIN: 0.42,
   CAFE_BGM_DANCE_DUCK_GAIN: 0,
@@ -508,6 +523,31 @@ export const IDLE_AUTO_ORDER_RULES = {
   RECENT_RECIPE_MEMORY: 3,
 } as const;
 
+/** Auto-greet newly joined viewers when the live room is quiet and the barista has an opening. */
+export const ROOM_JOIN_GREETING_RULES = {
+  DEFAULT_ENABLED: true,
+  /** Only greet regular newcomers when live viewer count is at or below this threshold (or unknown). */
+  MAX_VIEWERS_TO_GREET: 15,
+  /** Maximum waiting queue orders (vip + normal) allowed to greet regular newcomers. */
+  MAX_WAITING_ORDERS: 1,
+  /** Minimum gap between regular room-join greetings across the shop (20s). */
+  GLOBAL_COOLDOWN_MS: 20_000,
+  /** Relaxed viewer threshold for returning followers / subscribers / super-fans. */
+  FOLLOWER_MAX_VIEWERS_TO_GREET: 30,
+  /** Relaxed waiting queue threshold for returning followers. */
+  FOLLOWER_MAX_WAITING_ORDERS: 2,
+  /** Shorter global cooldown when welcoming a returning follower (12s). */
+  FOLLOWER_GLOBAL_COOLDOWN_MS: 12_000,
+  /** Do not greet the same viewer again within this window (10 minutes). */
+  PER_USER_COOLDOWN_MS: 10 * 60 * 1000,
+  /** Cap per-user greeting memory map size to prevent unbounded growth during long streams. */
+  MAX_TRACKED_USERS: 300,
+  /** Treat viewerCount older than this as unknown (e.g. after a quiet stream gap). */
+  VIEWER_COUNT_TTL_MS: 2 * 60 * 1000,
+  /** Lowercase nicknames ignored by room-join greetings. */
+  IGNORED_NICKNAMES: ['hệ thống', 'he thong', 'system'] as readonly string[],
+} as const;
+
 export const DEFAULT_DRINK_BAR_CONFIG: DrinkBarConfig = {
   language: 'VI',
   brewDurationSec: GAMEPLAY_LIMITS.DEFAULT_BREW_DURATION_SEC,
@@ -527,6 +567,8 @@ export const DEFAULT_DRINK_BAR_CONFIG: DrinkBarConfig = {
   ordersPausedUpdatedAt: 0,
   idleAutoOrderEnabled: false,
   idleAutoOrderUpdatedAt: 0,
+  joinGreetingEnabled: ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED,
+  joinGreetingUpdatedAt: 0,
   mishapRatePercent: DEFAULT_MISHAP_RATE,
 };
 
@@ -733,6 +775,31 @@ export const FROG_MASCOT = {
     PETAL_SPIN_RAD_PER_SEC: 1.6,
     SWEAT_CYCLE_SEC: 0.9,
     SPARK_CYCLE_SEC: 0.7,
+  },
+  /** Gift cheer: bigger gifts cheer longer and add star eyes, confetti and a faster petal spin. */
+  CHEER: {
+    DURATION_MS: { SMALL: 3000, MEDIUM: 3600, LARGE: 4600, SUPER: 6000 },
+    /** The Admin test previews the LARGE cheer. */
+    TEST_TIER: 'LARGE',
+    /** Arms blend from the shaker grip to raised over RAMP_IN, and back down over RAMP_OUT. */
+    RAMP_IN_MS: 260,
+    RAMP_OUT_MS: 480,
+    HOP_PX: 5,
+    HOP_HZ: 2.2,
+    /** Raised hands (relative to the seat) and their wave. */
+    HAND_RAISE_X: 33,
+    HAND_RAISE_Y: -66,
+    WAVE_HZ: 2.6,
+    WAVE_PX: 6,
+    LEG_KICK_PX: 5,
+    PETAL_WOBBLE_RAD: 0.18,
+    PETAL_SPIN_RAD_PER_SEC: 2.6,
+    HEART_COUNT: 5,
+    HEART_CYCLE_SEC: 1.7,
+    HEART_RISE_PX: 46,
+    CONFETTI_BURST_SEC: 1.5,
+    CONFETTI_RADIUS_PX: 52,
+    GLOW_RING_ALPHA: 0.22,
   },
 } as const;
 

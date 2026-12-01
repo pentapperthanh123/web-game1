@@ -49,6 +49,7 @@ import {
 import {
   getRecipeLabel,
   isColdOnlyRecipe,
+  isHotDrinkOrder,
   normalizeChatText,
   parseDrinkChat,
   pickRandomRecipeId,
@@ -1933,8 +1934,9 @@ export function applyGiftToState(
   const userId = normalizeUserId(user);
   const normalizedUser: ViewerProfile = { ...user, id: userId };
 
-  // Step 0: Unlock toppings for donor; remember the gift id
+  // Step 0: Unlock toppings for donor; remember the gift id; the frog mascot cheers for it
   state = unlockUserToppingsInState(state, userId, true);
+  state = { ...state, giftCheerAt: now, giftCheerTier: tier };
   if (eventId) {
     state = {
       ...state,
@@ -2377,6 +2379,7 @@ function completeDrinkInSlot(
         recipeId: completed.recipeId,
         isFinalBatchCup,
         batchCupsCount,
+        isHot: isHotDrinkOrder(completed),
         secretComboName: completed.secretComboName,
         toppings: completed.toppings,
       },
@@ -2823,6 +2826,7 @@ export function advanceDrinkBarTick(
           kind: 'start_brew',
           nickname: workingState.activeDrink.user.nickname,
           recipeId: workingState.activeDrink.recipeId,
+          isHot: isHotDrinkOrder(workingState.activeDrink),
           secretComboName: workingState.activeDrink.secretComboName,
           toppings: workingState.activeDrink.toppings,
         },

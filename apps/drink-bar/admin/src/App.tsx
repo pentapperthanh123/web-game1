@@ -4,6 +4,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  Hand,
   PauseCircle,
   PlayCircle,
   Sparkles,
@@ -11,7 +12,11 @@ import {
   UserX,
   Users,
 } from 'lucide-react';
-import { DEFAULT_DRINK_BAR_CONFIG, DRINK_BAR_STORAGE_KEYS } from '@shared/config';
+import {
+  DEFAULT_DRINK_BAR_CONFIG,
+  DRINK_BAR_STORAGE_KEYS,
+  ROOM_JOIN_GREETING_RULES,
+} from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { formatBrewStepBadge, getRecipeLabel } from '@shared/recipes';
 import { sharedSoundEngine } from '@shared/soundEngine';
@@ -31,7 +36,9 @@ import { TtsVoicePanel } from './components/TtsVoicePanel';
 import {
   drinkBarAdminBridge,
   loadStoredIdleAutoOrder,
+  loadStoredJoinGreeting,
   saveStoredIdleAutoOrder,
+  saveStoredJoinGreeting,
 } from './services/adminBridge';
 import { autoBotBar } from './services/autoBotBar';
 
@@ -41,6 +48,8 @@ export const App: React.FC = () => {
     showSafeZone: false,
     idleAutoOrderEnabled: loadStoredIdleAutoOrder(),
     idleAutoOrderUpdatedAt: 0,
+    joinGreetingEnabled: loadStoredJoinGreeting(),
+    joinGreetingUpdatedAt: 0,
   }));
   const [liveSnapshot, setLiveSnapshot] = useState<DrinkBarLiveState | null>(null);
   const [tiktokStatus, setTiktokStatus] = useState<TikTokStatusPayload>({
@@ -85,6 +94,12 @@ export const App: React.FC = () => {
         idleAutoOrderUpdatedAt: 1,
       });
     }
+    if (!loadStoredJoinGreeting()) {
+      drinkBarAdminBridge.emitAdminAction('SET_JOIN_GREETING', {
+        joinGreetingEnabled: false,
+        joinGreetingUpdatedAt: 1,
+      });
+    }
     const offSnapshot = drinkBarAdminBridge.subscribeSnapshot(setLiveSnapshot);
     const offStatus = drinkBarAdminBridge.subscribeTikTokStatus(setTiktokStatus);
 
@@ -123,6 +138,22 @@ export const App: React.FC = () => {
       idleAutoOrderUpdatedAt: snapTs,
     }));
   }, [liveSnapshot, config.idleAutoOrderUpdatedAt]);
+
+  useEffect(() => {
+    const snapTs = liveSnapshot?.config.joinGreetingUpdatedAt ?? 0;
+    const localTs = config.joinGreetingUpdatedAt ?? 0;
+    if (!liveSnapshot || snapTs <= localTs) {
+      return;
+    }
+    const nextEnabled =
+      liveSnapshot.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+    saveStoredJoinGreeting(nextEnabled);
+    setConfig((prev) => ({
+      ...prev,
+      joinGreetingEnabled: nextEnabled,
+      joinGreetingUpdatedAt: snapTs,
+    }));
+  }, [liveSnapshot, config.joinGreetingUpdatedAt]);
 
   // After an admin reload, adopt the overlay's current VIP board choice once instead of the default
   const hasAdoptedOverlayPrefsRef = useRef(false);
@@ -264,7 +295,25 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleToggleJoinGreeting = () => {
+    const current = config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
+    const next = !current;
+    const joinGreetingUpdatedAt = Date.now();
+    saveStoredJoinGreeting(next);
+    setConfig((prev) => ({
+      ...prev,
+      joinGreetingEnabled: next,
+      joinGreetingUpdatedAt,
+    }));
+    drinkBarAdminBridge.emitAdminAction('SET_JOIN_GREETING', {
+      joinGreetingEnabled: next,
+      joinGreetingUpdatedAt,
+    });
+  };
+
   const msg = getMessages(config.language);
+  const isJoinGreetingEnabled =
+    config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
   const vipCount = liveSnapshot?.vipQueue.length ?? 0;
   const totalQueue = vipCount + (liveSnapshot?.normalQueue.length ?? 0);
   const activeDrink = liveSnapshot?.activeSlots?.[0] ?? liveSnapshot?.activeDrink ?? null;
@@ -297,6 +346,23 @@ export const App: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleJoinGreeting}
+                aria-pressed={isJoinGreetingEnabled}
+                title={msg.btnJoinGreetingTitle}
+                className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                  isJoinGreetingEnabled
+                    ? 'bg-[#FFE7B3] hover:bg-[#FDD889] text-[#7A4400]'
+                    : 'bg-[#FFFDF9] hover:bg-[#F5E8D8] text-[#7A5F52]'
+                }`}
+              >
+                <Hand className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isJoinGreetingEnabled ? msg.btnJoinGreetingOn : msg.btnJoinGreetingOff}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleToggleIdleAutoOrder}

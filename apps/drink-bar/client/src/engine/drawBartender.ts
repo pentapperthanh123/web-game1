@@ -82,6 +82,7 @@ import {
   SODA_SYRUP_SPLIT_RATIO,
   resolveCreamApplyEndProgress,
   resolveMainPourEndProgress,
+  STRAW_HANDOFF_FRACTION,
   STRAW_INSERT_END_PROGRESS,
   STRAW_INSERT_START_PROGRESS,
   SUGAR_PRESS_START_PROGRESS,
@@ -5010,17 +5011,17 @@ function drawStrawInsertAction(
   let handX: number;
   let handY: number;
 
-  if (strawT < 0.4) {
-    const reachT = clamp01(strawT / 0.4);
+  if (strawT < STRAW_HANDOFF_FRACTION) {
+    const reachT = clamp01(strawT / STRAW_HANDOFF_FRACTION);
     const easeReach = reachT * reachT * (3 - 2 * reachT);
     const startX = BAR_STATION_COORDS.CUP_STACK_X - 6;
     const startY = STAGE_METRICS.COUNTER_TOP_Y - 12;
-    const targetX = CUP1_CX + 14;
+    const targetX = CUP1_CX + 3;
     const targetY = CUP_TOP_Y - 32;
     handX = startX + (targetX - startX) * easeReach;
     handY = startY + (targetY - startY) * easeReach;
   } else {
-    const downT = clamp01((strawT - 0.4) / 0.6);
+    const downT = clamp01((strawT - STRAW_HANDOFF_FRACTION) / (1 - STRAW_HANDOFF_FRACTION));
     const easeDown = downT * downT * (3 - 2 * downT);
     handX = CUP1_CX + 3 - easeDown * 2;
     handY = CUP_TOP_Y - 32 + easeDown * 18;
@@ -5028,32 +5029,34 @@ function drawStrawInsertAction(
 
   const strawHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, handX, handY, 1);
 
-  // Straw being held in right hand
-  ctx.save();
-  ctx.translate(strawHand.x, strawHand.y);
-  ctx.rotate(-0.16);
-  roundedRectPath(ctx, -2.6, -16, 5.2, 34, 2.4);
-  ctx.fillStyle = '#FFFDF9';
-  ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
-
-  // Spiral accent rings matching recipe color
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = recipe.accentColor;
-  for (let y = -14; y < 14; y += 9) {
-    ctx.beginPath();
-    ctx.moveTo(-4, y);
-    ctx.lineTo(4, y + 4);
-    ctx.lineTo(4, y + 7);
-    ctx.lineTo(-4, y + 3);
-    ctx.closePath();
+  // Only draw handheld straw during the carry phase; once >= STRAW_HANDOFF_FRACTION, drawDrinkCup renders the single inserting straw
+  if (strawT < STRAW_HANDOFF_FRACTION) {
+    ctx.save();
+    ctx.translate(strawHand.x, strawHand.y);
+    ctx.rotate(-0.16);
+    roundedRectPath(ctx, -2.6, -16, 5.2, 34, 2.4);
+    ctx.fillStyle = '#FFFDF9';
     ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+
+    // Spiral accent rings matching recipe color
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = recipe.accentColor;
+    for (let y = -14; y < 14; y += 9) {
+      ctx.beginPath();
+      ctx.moveTo(-4, y);
+      ctx.lineTo(4, y + 4);
+      ctx.lineTo(4, y + 7);
+      ctx.lineTo(-4, y + 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.restore();
   }
-  ctx.restore();
-  ctx.restore();
 
   drawHandCircle(ctx, strawHand.x, strawHand.y);
 }

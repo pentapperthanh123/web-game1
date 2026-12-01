@@ -18,7 +18,28 @@ export const TOPPING_LIST: readonly ToppingSpec[] = [
     nameVi: 'Trân Châu Đen',
     badgeColor: '#EBD6C0',
     layer: 'bottom',
-    keywords: ['tran chau den', 'trân châu đen', 'tc den', 'black pearl', 'tran chau', 'trân châu', 'boba', 'tc'],
+    keywords: [
+      'tran chau den',
+      'trân châu đen',
+      'tran chau duong den',
+      'trân châu đường đen',
+      'tc duong den',
+      'tran chau deo',
+      'trân châu dẻo',
+      'tran chau thuong',
+      'trân châu thường',
+      'tran chau mat ong',
+      'trân châu mật ong',
+      'hat tran chau',
+      'hạt trân châu',
+      'tc den',
+      'tcd',
+      'black pearl',
+      'tran chau',
+      'trân châu',
+      'boba',
+      'tc',
+    ],
   },
   {
     id: 'white_pearls',
@@ -26,7 +47,30 @@ export const TOPPING_LIST: readonly ToppingSpec[] = [
     nameVi: 'Trân Châu Trắng',
     badgeColor: '#F1F5F9',
     layer: 'bottom',
-    keywords: ['tran chau trang', 'trân châu trắng', 'tc trang', 'tran chau 3q', 'trân châu 3q', 'white pearl'],
+    keywords: [
+      'tran chau trang',
+      'trân châu trắng',
+      'tran chau 3q',
+      'trân châu 3q',
+      'tran chau gion',
+      'trân châu giòn',
+      'tran chau ngoc trai',
+      'trân châu ngọc trai',
+      'tran chau tuyet',
+      'trân châu tuyết',
+      'tran chau trong',
+      'trân châu trong',
+      'tc trang',
+      'tc 3q',
+      'tc gion',
+      'thach 3q',
+      'thạch 3q',
+      'ngoc trai',
+      'ngọc trai',
+      'tct',
+      '3q',
+      'white pearl',
+    ],
   },
   {
     id: 'golden_pearls',
@@ -34,7 +78,20 @@ export const TOPPING_LIST: readonly ToppingSpec[] = [
     nameVi: 'Trân Châu Hoàng Kim',
     badgeColor: '#FCE397',
     layer: 'bottom',
-    keywords: ['tran chau hoang kim', 'trân châu hoàng kim', 'tc hoang kim', 'hoang kim', 'hoàng kim', 'golden pearl'],
+    keywords: [
+      'tran chau hoang kim',
+      'trân châu hoàng kim',
+      'tran chau vang',
+      'trân châu vàng',
+      'tran chau caramel',
+      'trân châu caramel',
+      'tc hoang kim',
+      'tc vang',
+      'tchk',
+      'hoang kim',
+      'hoàng kim',
+      'golden pearl',
+    ],
   },
   {
     id: 'pudding_jelly',
@@ -42,7 +99,42 @@ export const TOPPING_LIST: readonly ToppingSpec[] = [
     nameVi: 'Thạch Pudding',
     badgeColor: '#FFF1C2',
     layer: 'bottom',
-    keywords: ['thach pudding', 'thạch pudding', 'pudding', 'thach', 'thạch'],
+    keywords: [
+      'thach pudding',
+      'thạch pudding',
+      'pudding trung',
+      'pudding trứng',
+      'thach trung',
+      'thạch trứng',
+      'thach dua',
+      'thạch dừa',
+      'thach gion',
+      'thạch giòn',
+      'thach rau cau',
+      'thạch rau câu',
+      'thach pho mai',
+      'thạch phô mai',
+      'thach sua',
+      'thạch sữa',
+      'thach trai cay',
+      'thạch trái cây',
+      'rau cau',
+      'rau câu',
+      'nha dam',
+      'nha đam',
+      'suong sao',
+      'sương sáo',
+      'cu nang',
+      'củ năng',
+      'hat no',
+      'hạt nổ',
+      'pudding',
+      'puding',
+      'pu ding',
+      'pudin',
+      'thach',
+      'thạch',
+    ],
   },
   {
     id: 'coffee_jelly',
@@ -51,7 +143,24 @@ export const TOPPING_LIST: readonly ToppingSpec[] = [
     badgeColor: '#E8D2C0',
     layer: 'bottom',
     // 'thachcafe' is the alias token below: one word, so no drink keyword ("ca phe", "coffee") can grab it
-    keywords: ['thachcafe', 'thach ca phe', 'thạch cà phê', 'thach cafe', 'thach cf'],
+    keywords: [
+      'thachcafe',
+      'thach ca phe',
+      'thạch cà phê',
+      'thach cafe',
+      'thach cf',
+      'thach cfe',
+      'thach cp',
+      'thach coffee',
+      'thach den',
+      'thạch đen',
+      'rau cau ca phe',
+      'rau câu cà phê',
+      'rau cau cafe',
+      'rau cau cf',
+      'jelly cafe',
+      'jelly ca phe',
+    ],
   },
   {
     id: 'egg_pudding',
@@ -59,7 +168,36 @@ export const TOPPING_LIST: readonly ToppingSpec[] = [
     nameVi: 'Bánh Plan',
     badgeColor: '#FCE8B8',
     layer: 'bottom',
-    keywords: ['banh plan', 'bánh plan', 'banh flan', 'bánh flan', 'flan', 'plan', 'caramen', 'caramel'],
+    keywords: [
+      'banh plan',
+      'bánh plan',
+      'banh flan',
+      'bánh flan',
+      'banh lang',
+      'bánh lăng',
+      'banh flang',
+      'bánh flang',
+      'banh plang',
+      'bánh plang',
+      'banh caramen',
+      'bánh caramen',
+      'banh caramel',
+      'bánh caramel',
+      'banh trung',
+      'bánh trứng',
+      'flan trung',
+      'flan trứng',
+      'plan trung',
+      'plan trứng',
+      'kem flan',
+      'kem plan',
+      'flan',
+      'plan',
+      'flang',
+      'plang',
+      'caramen',
+      'caramel',
+    ],
   },
 ] as const;
 
@@ -275,6 +413,25 @@ export function parseToppingsFromSegment(normalizedText: string): {
     }
   }
 
+  const genericNegatedToppingPattern = new RegExp(
+    `(^|[^a-z])${TOPPING_NEGATION_PREFIX}\\s+(?:topping|toping|tp)(?=[^a-z]|$)`,
+    'gi'
+  );
+  let hasNegatedGenericTopping = false;
+  if (genericNegatedToppingPattern.test(workingText)) {
+    hasNegatedGenericTopping = true;
+    workingText = workingText.replace(genericNegatedToppingPattern, '$1 ').replace(/\s+/g, ' ');
+  }
+
+  const genericAddToppingPattern =
+    /(^|[^a-z])(?:(?:them|cho|nhieu|extra|add|mix|co|\+)\s+)?(?:topping|toping|tp)(?=[^a-z]|$)/gi;
+  if (genericAddToppingPattern.test(workingText)) {
+    if (found.length === 0 && !hasNegatedGenericTopping && negated.length === 0) {
+      found.push('boba_pearls');
+    }
+    workingText = workingText.replace(genericAddToppingPattern, '$1 ').replace(/\s+/g, ' ');
+  }
+
   return {
     toppings: found,
     negated,
@@ -288,16 +445,16 @@ export function parseToppingsFromSegment(normalizedText: string): {
  * Input is accent-stripped, lower-cased chat text.
  */
 const TOPPING_CHAT_ALIASES: readonly (readonly [RegExp, string])[] = [
-  // Common typos / shorthand first: "tran chan", "tran trau", "tranchau" -> "tran chau"; "t/c" -> "tc"
-  [/\b(?:tran chan|tran trau|tranchau)\b/g, 'tran chau'],
+  // Common typos / shorthand first: "tran chan", "tran trau", "tranchau", "chan chau" -> "tran chau"; "t/c" -> "tc"
+  [/\b(?:tran chan|tran trau|tranchau|chan chau|chan trau|chanchau)\b/g, 'tran chau'],
   [/\bt\/c\b/g, 'tc'],
-  [/\b(?:tran chau|tc) trang\b/g, 'white pearl'],
-  [/\b(?:tran chau|tc) hoang kim\b/g, 'golden pearl'],
-  [/\b(?:tran chau|tc) den\b/g, 'black pearl'],
-  // "thach ca phe" / "coffee jelly" must stay a topping, not start a coffee order
-  [/\b(?:thach (?:ca phe|cafe|cf)|coffee jelly)\b/g, 'thachcafe'],
-  // "full topping" = black pearls + flan (the max 2 per cup; milk tea gets its "Full Topping" combo name)
-  [/\b(?:full|day du|du|all) (?:topping|toping|top)\b/g, 'black pearl flan'],
+  [/\b(?:tran chau|tc) (?:trang|3q|gion|ngoc trai|tuyet|trong)\b/g, 'white pearl'],
+  [/\b(?:tran chau|tc) (?:hoang kim|vang|caramel)\b/g, 'golden pearl'],
+  [/\b(?:tran chau|tc) (?:den|deo|thuong|mat ong)\b/g, 'black pearl'],
+  // "thach ca phe" / "rau cau ca phe" / "coffee jelly" must stay a topping, not start a coffee order
+  [/\b(?:(?:thach|rau cau|jelly) (?:ca phe|cafe|cf|cfe|cp|coffee)|coffee jelly)\b/g, 'thachcafe'],
+  // "full topping" / "combo topping" = black pearls + flan (the max 2 per cup; milk tea gets its "Full Topping" combo name)
+  [/\b(?:full|day du|du|all|combo|tat ca) (?:topping|toping|top|tp)\b/g, 'black pearl flan'],
 ];
 
 export function applyToppingChatAliases(normalizedText: string): string {

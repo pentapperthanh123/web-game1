@@ -391,10 +391,10 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     category: 'coffee',
     recipeType: 'cacao',
     icon: '🍫',
-    nameEn: 'Iced Cacao',
-    nameVi: 'Cacao Đá',
-    shortNameEn: 'Iced Cacao',
-    shortNameVi: 'Cacao đá',
+    nameEn: 'Cacao',
+    nameVi: 'Cacao',
+    shortNameEn: 'Cacao',
+    shortNameVi: 'Cacao',
     menuCommand: 'cacao',
     botKeyword: 'cacao',
     baseColor: '#7B462B',
@@ -2822,12 +2822,19 @@ export function normalizeChatText(raw: string): string {
     .replace(/\s+/g, ' ');
 }
 
-export function getRecipeLabel(recipeId: RecipeId, language: Language, short = false): string {
+export function getRecipeLabel(
+  recipeId: RecipeId,
+  language: Language,
+  short = false,
+  isHot = false
+): string {
   const recipe = RECIPE_MAP[recipeId];
   if (language === 'EN') {
-    return short ? recipe.shortNameEn : recipe.nameEn;
+    const label = short ? recipe.shortNameEn : recipe.nameEn;
+    return isHot ? label.replace(/^iced\s+/i, '') : label;
   }
-  return short ? recipe.shortNameVi : recipe.nameVi;
+  const label = short ? recipe.shortNameVi : recipe.nameVi;
+  return isHot ? label.replace(/\s+đá$/i, '') : label;
 }
 
 export function pickRandomRecipeId(): RecipeId {

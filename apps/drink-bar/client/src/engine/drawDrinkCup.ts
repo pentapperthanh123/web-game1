@@ -39,6 +39,7 @@ import {
   LID_PICKUP_END_PROGRESS,
   LID_SNAP_END_PROGRESS,
   LID_SNAP_MOMENT_PROGRESS,
+  STRAW_HANDOFF_FRACTION,
   STRAW_INSERT_END_PROGRESS,
   STRAW_INSERT_START_PROGRESS,
   drawFruitArtShape,
@@ -442,16 +443,21 @@ function drawDrinkCupAtStation(
       drawLidSnapGleam(ctx, cupCx, CUP_TOP_Y, snapT);
     }
 
-    // 9b. Clean Takeaway Straw inserted strictly after lid seal (>= 96%) — skipped for hot drinks
-    if (!isHotOrder && progress >= STRAW_INSERT_START_PROGRESS) {
-      const insertT =
+    // 9b. Clean Takeaway Straw inserted strictly after lid seal & barista carry handoff (avoids double straw)
+    if (!isHotOrder && (drink.phase === 'SHOWCASE' || progress >= STRAW_INSERT_START_PROGRESS)) {
+      const strawT =
         drink.phase === 'SHOWCASE'
           ? 1
           : clamp01(
               (progress - STRAW_INSERT_START_PROGRESS) /
                 (STRAW_INSERT_END_PROGRESS - STRAW_INSERT_START_PROGRESS)
             );
-      drawTakeawayStraw(ctx, cupCx, CUP_TOP_Y, insertT, recipe.accentColor);
+      if (strawT >= STRAW_HANDOFF_FRACTION) {
+        const insertT = clamp01(
+          (strawT - STRAW_HANDOFF_FRACTION) / (1 - STRAW_HANDOFF_FRACTION)
+        );
+        drawTakeawayStraw(ctx, cupCx, CUP_TOP_Y, insertT, recipe.accentColor);
+      }
     }
   } else {
     drawOpenCupRim(ctx, cupCx);

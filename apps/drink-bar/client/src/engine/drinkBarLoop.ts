@@ -83,7 +83,7 @@ import {
 import { BaristaExpressionDirector, createBaristaFxFrame } from './baristaExpression';
 import { drawBarDrinkCups } from './drawDrinkCup';
 import { IdleDirector } from './idleDirector';
-import { getActiveFrogMascotTest } from './frogMascotState';
+import { getActiveFrogMascotTest, resolveFrogCheer, type FrogDanceInput } from './frogMascotState';
 import { drinkParticles, type CupStationId } from './particlePool';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
@@ -220,6 +220,9 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   return `${drink.orderId}:${stepNumber}`;
 }
 
+/** Barista dance handed to the frog mascot each frame (mutated in place, no per-frame allocation). */
+const frogDanceInput: FrogDanceInput = { startedAt: 0, until: 0, tier: 'SMALL', beatPulse: 0 };
+
 const DANCE_HEART_COLORS: readonly string[] = ['#F0788C', '#FF5E7E', '#FF8FA3'];
 const DANCE_WAVE_TRAIL_COLORS: readonly string[] = ['#7FC8D9', '#A8E6CF', '#F4A6BE'];
 const DANCE_HYPE_STAR_COLORS: readonly string[] = ['#F7C95B', '#7FC8D9', '#F0788C'];
@@ -311,6 +314,7 @@ export class DrinkBarCanvasLoop {
     isFetchingFlan: false,
     isFlanTaken: false,
     frogTestMode: null,
+    frogCheer: null,
     isMishapActive: false,
   };
 
@@ -604,6 +608,16 @@ export class DrinkBarCanvasLoop {
       : clamp01(excitedRemainingMs / GAMEPLAY_LIMITS.MANEKI_NEKO_EXCITED_MS);
     this.equipmentState.manekiExcitedProgress = nekoProgress;
     this.equipmentState.frogTestMode = getActiveFrogMascotTest(nowEpoch);
+    frogDanceInput.startedAt = state.danceStartedAt;
+    frogDanceInput.until = isDancing ? state.danceUntil : 0;
+    frogDanceInput.tier = state.danceTier;
+    frogDanceInput.beatPulse = this.equipmentState.danceBeatPulse;
+    this.equipmentState.frogCheer = resolveFrogCheer(
+      nowEpoch,
+      state.giftCheerAt,
+      state.giftCheerTier,
+      frogDanceInput
+    );
     this.equipmentState.isMishapActive = this.baristaFx.mishapKind !== null;
 
     if (primary && primary.phase === 'BREWING') {
@@ -623,7 +637,10 @@ export class DrinkBarCanvasLoop {
             primary.recipeId,
             state.config.language,
             isFinalBatchCup,
-            batchCupsCount
+            batchCupsCount,
+            primary.secretComboName,
+            primary.toppings,
+            isHotDrinkOrder(primary)
           );
         }
       }

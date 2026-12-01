@@ -19,6 +19,8 @@
     "overLimitGeneric": "normal",
     "toppingHintGeneric": "normal",
     "welcomeGeneric": "normal",
+    "joinWelcomeGeneric": "normal",
+    "followerJoinWelcomeGeneric": "normal",
     "mishapForgotTopping": "mishap",
     "mishapWrongIce": "mishap",
     "mishapTooMuchSugar": "mishap",
@@ -110,6 +112,14 @@
       ],
       "welcomeGeneric": [
         "Cảm ơn bạn nha, đã mở khóa topping miễn phí rồi nè!"
+      ],
+      "joinWelcomeGeneric": [
+        "Chào bạn mới ghé quán nha, thích uống gì cứ nhắn mình pha liền nè!",
+        "Hoan nghênh bạn mới vào live nha, comment tên món để mình pha cho nè!"
+      ],
+      "followerJoinWelcomeGeneric": [
+        "Ôi khách quen quay lại quán rồi nè, hôm nay uống món tủ nào để mình pha liền nha!",
+        "Chào người quen ghé lại quầy nha, comment món yêu thích để mình pha cho nè!"
       ],
       "mishapForgotTopping": [
         "Ối quên bỏ topping rồi, để mình múc bù gấp đôi liền nha!"
@@ -215,6 +225,14 @@
       ],
       "welcomeGeneric": [
         "Thank you, free toppings unlocked!"
+      ],
+      "joinWelcomeGeneric": [
+        "Welcome to the bar, drop a drink name in chat and I will make it for you!",
+        "Hey there, welcome in! Type any drink on the menu and I will brew it right away!"
+      ],
+      "followerJoinWelcomeGeneric": [
+        "Welcome back friend! Drop your usual drink in chat and I will make it right away!",
+        "So happy to see a regular back at the bar! What are we brewing today?"
       ],
       "mishapForgotTopping": [
         "Oops, I forgot the topping, adding a double scoop right now!"

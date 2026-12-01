@@ -36,7 +36,7 @@ import {
   drawRealisticBobaShaker,
 } from './brewEffects';
 import { drawFrogMascot } from './drawFrogMascot';
-import { isFrogMascotEnabled, resolveFrogMascotMode } from './frogMascotState';
+import { isFrogMascotEnabled, resolveFrogMascotMode, type FrogCheerFrame } from './frogMascotState';
 
 const { WIDTH, HEIGHT, COUNTER_TOP_Y, COUNTER_END_Y } = STAGE_METRICS;
 const COUNTER_SURFACE_HEIGHT = 48;
@@ -189,6 +189,8 @@ export interface BarEquipmentState {
   isFlanTaken: boolean;
   /** Admin frog test running now (also runs the shaker machine), null otherwise. */
   frogTestMode: FrogMascotTestMode | null;
+  /** Gift cheer playing now (Admin test or a real gift), null otherwise. */
+  frogCheer: FrogCheerFrame | null;
   /** A brewing mishap is playing (the frog panics while shaking). */
   isMishapActive: boolean;
 }
@@ -228,6 +230,7 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   isFetchingFlan: false,
   isFlanTaken: false,
   frogTestMode: null,
+  frogCheer: null,
   isMishapActive: false,
 };
 
@@ -1696,7 +1699,8 @@ export function drawBarCounter(
 
   // An Admin frog test runs the shaker machine too, so frog and bottle shake together
   const frogTestMode = isFrogMascotEnabled() ? equip.frogTestMode : null;
-  const isShakerMoving = isShakingMilkTea || frogTestMode !== null;
+  // The cheer test only moves the frog (it lets go of the shakers)
+  const isShakerMoving = isShakingMilkTea || (frogTestMode !== null && frogTestMode !== 'CHEER');
   const isShakerBoost = equip.isFastBoost || frogTestMode === 'FRANTIC';
 
   const isCounterPropsAtRest =
@@ -1779,7 +1783,8 @@ export function drawBarCounter(
     const frogMode = resolveFrogMascotMode(
       frogTestMode,
       isShakerInClamp,
-      equip.isFastBoost || equip.isMishapActive
+      equip.isFastBoost || equip.isMishapActive,
+      equip.frogCheer !== null
     );
     const shakePhase = resolveShakerMachinePhase(isShakerBoost, elapsedSec);
     const shakerDy = isShakerInClamp ? Math.sin(shakePhase) * SHAKER_MACHINE_MOTION.AMP_PX : 0;
@@ -1794,7 +1799,16 @@ export function drawBarCounter(
       0,
       elapsedSec
     );
-    drawFrogMascot(ctx, FROG_MASCOT.SEAT_X, FROG_MASCOT.SEAT_BASE_Y, frogMode, elapsedSec, shakerDy, shakePhase);
+    drawFrogMascot(
+      ctx,
+      FROG_MASCOT.SEAT_X,
+      FROG_MASCOT.SEAT_BASE_Y,
+      frogMode,
+      elapsedSec,
+      shakerDy,
+      shakePhase,
+      equip.frogCheer
+    );
   }
 
   drawManekiNeko(

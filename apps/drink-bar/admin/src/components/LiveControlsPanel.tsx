@@ -663,27 +663,43 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
           <button
             type="button"
             onClick={onToggleMusic}
+            aria-pressed={config.sfxMusicEnabled}
             className={`bar-btn px-1.5 py-2 text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
               config.sfxMusicEnabled
                 ? 'bg-[#FDE0C6] text-[#9A4E1A]'
-                : 'bg-[#F5E7D6] text-[#7A5F52]'
+                : 'bg-[#F5E7D6] text-[#7A5F52] opacity-75'
             }`}
           >
-            <Music className="w-4 h-4" />
+            {config.sfxMusicEnabled ? (
+              <Music className="w-4 h-4" />
+            ) : (
+              <VolumeX className="w-4 h-4" />
+            )}
             <span className="truncate max-w-full">{msg.sfxMusicLabel}</span>
+            <span className="text-[9px] font-extrabold opacity-80">
+              {config.sfxMusicEnabled ? msg.voiceToggleOnLabel : msg.voiceToggleOffLabel}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={onToggleBgm}
+            aria-pressed={config.bgmEnabled}
             className={`bar-btn px-1.5 py-2 text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
               config.bgmEnabled
                 ? 'bg-[#D9F0F6] text-[#235F70]'
-                : 'bg-[#F5E7D6] text-[#7A5F52]'
+                : 'bg-[#F5E7D6] text-[#7A5F52] opacity-75'
             }`}
           >
-            <Music className="w-4 h-4" />
+            {config.bgmEnabled ? (
+              <Music className="w-4 h-4" />
+            ) : (
+              <VolumeX className="w-4 h-4" />
+            )}
             <span className="truncate max-w-full">{msg.bgmLabel}</span>
+            <span className="text-[9px] font-extrabold opacity-80">
+              {config.bgmEnabled ? msg.voiceToggleOnLabel : msg.voiceToggleOffLabel}
+            </span>
           </button>
 
           <button

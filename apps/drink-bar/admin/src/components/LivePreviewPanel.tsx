@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EyeOff, Loader2, MonitorPlay } from 'lucide-react';
+import { ROOM_JOIN_GREETING_RULES } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import type { DrinkBarConfig } from '@shared/types';
 import { drinkBarAdminBridge, getClientStageUrl } from '../services/adminBridge';
@@ -83,6 +84,11 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
     drinkBarAdminBridge.syncConfigToPreviewOnly('SET_IDLE_AUTO_ORDER', {
       idleAutoOrderEnabled: Boolean(config.idleAutoOrderEnabled),
       idleAutoOrderUpdatedAt: config.idleAutoOrderUpdatedAt ?? 0,
+    });
+    drinkBarAdminBridge.syncConfigToPreviewOnly('SET_JOIN_GREETING', {
+      joinGreetingEnabled:
+        config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED,
+      joinGreetingUpdatedAt: config.joinGreetingUpdatedAt ?? 0,
     });
   };
 
