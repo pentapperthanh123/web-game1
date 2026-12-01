@@ -1,3 +1,6 @@
+import { LANG_LA_DANCE } from '@shared/config';
+import { getDanceRoutineMs } from '@shared/danceCatalog';
+import { DANCE_CATALOG } from '@shared/danceCatalog';
 import type { TtsSubtitleFrame } from '@shared/tts/baristaTtsPlayer';
 import { DREAM_BUBBLE_TIMING, DRINK_BAR_PALETTE, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import {
@@ -700,6 +703,14 @@ export interface DanceMotion {
   hipTiltRad: number;
   legBeatOffset: number;
   peekDir: number;
+  /** Whole-body forward lean (rad) around the hips (Làng Lá ninja run). */
+  bodyLeanRad: number;
+  /** Làng Lá phase: 0 = not this dance, 1 = hand seals, 2 = ninja run, 3 = poof + clones. */
+  ninjaPhase: number;
+  /** Phase-3 smoke poof progress (0..1); >= 1 once the headband and clones are out. */
+  ninjaPoof: number;
+  /** Seconds since phase 3 started (smoke linger / clone fade-in). */
+  ninjaPhase3Sec: number;
 }
 
 export interface HeartArchCubic {
@@ -718,19 +729,156 @@ export interface HeartArchCubic {
   endRy: number;
 }
 
-const DANCE_BPM_OMEGA: Readonly<Record<DanceStyle, number>> = {
-  heart_sway: (126 / 60) * Math.PI,  // ~6.60 rad/s -> upbeat 126 BPM Jingle Bells Pop
-  groove_wave: (114 / 60) * Math.PI, // ~5.97 rad/s -> lively 114 BPM Noel Groove
-  party_hype: (138 / 60) * Math.PI,  // ~7.23 rad/s -> hype 138 BPM Carol of the Bells EDM
-  super_spin: (150 / 60) * Math.PI,  // ~7.85 rad/s -> energetic 150 BPM K-Pop Idol Anthem
-};
+// One beat = PI radians of beat phase; tempo comes from the dance catalog (same as the music track)
+const DANCE_BPM_OMEGA: Readonly<Record<DanceStyle, number>> = Object.fromEntries(
+  DANCE_CATALOG.map((entry) => [entry.style, (entry.bpm / 60) * Math.PI])
+) as Record<DanceStyle, number>;
 
 const DANCE_AMP_MAP: Readonly<Record<DanceStyle, number>> = {
   heart_sway: 0.9,
   groove_wave: 1.05,
   party_hype: 1.25,
   super_spin: 1.35,
+  hay_hay: 1.15,
+  lang_la: 1.1,
+  meo_meo: 1.0,
+  rua_tay: 1.0,
+  chat_thit: 1.1,
+  tinh_tang: 1.0,
 };
+
+/** Dances whose arms reach overhead / wide (longer wrist reach than the compact groove moves). */
+const WIDE_REACH_DANCE_STYLES: ReadonlySet<DanceStyle> = new Set<DanceStyle>([
+  'heart_sway',
+  'super_spin',
+  'hay_hay',
+  'lang_la',
+  'meo_meo',
+  'tinh_tang',
+]);
+
+/** Micro-move layered on a held pose, on the music beat. */
+type PoseMove =
+  | 'none'
+  | 'pump'
+  | 'punch'
+  | 'wiper'
+  | 'run'
+  | 'seal'
+  | 'clap'
+  | 'rub'
+  | 'scrub'
+  | 'chop'
+  | 'wag'
+  | 'shake'
+  | 'roll'
+  | 'shimmy';
+
+/**
+ * One count of a newer dance (held for 2 beats). Hand x is relative to the body center, hand y to the torso top
+ * (head center is about y -30, shoulders y +22, hips y +58).
+ */
+interface DanceKeyPose {
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  /** Knee-bounce depth on each beat (px). */
+  bounce: number;
+  /** Hip / skirt sway on the half-beat (0..1); turned around it becomes a fast booty shake. */
+  hipSway: number;
+  /** Weight shifted to one side (-1 left .. 1 right). */
+  hipLean: number;
+  tilt: number;
+  /** Alternating leg kick / step (0..1). */
+  kick: number;
+  /** Turned around (back to the camera) for a booty shake. */
+  back: boolean;
+  move: PoseMove;
+  /** Knees bent: the whole body sits this many px lower. */
+  crouch: number;
+}
+
+function pose(
+  lx: number, ly: number, rx: number, ry: number,
+  bounce: number, hipSway: number, hipLean: number, tilt: number, kick: number,
+  move: PoseMove = 'none', back = false, crouch = 0
+): DanceKeyPose {
+  return { lx, ly, rx, ry, bounce, hipSway, hipLean, tilt, kick, back, move, crouch };
+}
+
+const HANDS_ON_HIPS_BACK = pose(-42, 56, 42, 56, 4, 1, 0, 0, 0.3, 'none', true);
+
+/** 8 counts x 2 beats per newer dance: hold each move, glide to the next (like counting "1-2, 3-4"). */
+const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]>> = {
+  // Hây Hây (cheer chant): punch right "hây hây", punch left, both fists, windshield wipers overhead,
+  // back turn clapping overhead + booty shake, crouch to load up, big V jump, finishing point
+  hay_hay: [
+    pose(-28, 30, 32, -80, 8, 0.5, 0.5, 0.1, 0.8, 'punch'),
+    pose(-32, -80, 28, 30, 8, 0.5, -0.5, -0.1, 0.8, 'punch'),
+    pose(-34, -78, 34, -78, 12, 0.2, 0, 0, 1, 'punch'),
+    pose(-38, -64, 38, -64, 6, 1, 0, 0, 0.5, 'wiper'),
+    pose(-24, -70, 24, -70, 5, 1, 0, 0, 0.3, 'clap', true),
+    pose(-40, 70, 40, 70, 3, 0.3, 0, 0.05, 0.2, 'none', false, 14),
+    pose(-62, -72, 62, -72, 16, 0, 0, 0, 1, 'punch'),
+    pose(-46, 58, 60, -56, 7, 0.4, 0.5, 0.12, 0.5),
+  ],
+  // Mèo Meo: cat paws by the cheeks, paw swipes, cat ears wiggle, booty wiggle, paws under the chin
+  meo_meo: [
+    pose(-52, -22, 52, -22, 5, 0.5, -0.4, -0.18, 0.3),
+    pose(-52, -22, 52, -22, 5, 0.5, 0.4, 0.18, 0.3),
+    pose(-28, 10, 52, -22, 5, 0.4, -0.3, -0.12, 0.3),
+    pose(-52, -22, 28, 10, 5, 0.4, 0.3, 0.12, 0.3),
+    pose(-26, -84, 26, -84, 6, 1, 0, 0, 0.5, 'shake'),
+    pose(-26, -84, 26, -84, 6, 1, 0, 0.15, 0.5, 'shake'),
+    HANDS_ON_HIPS_BACK,
+    pose(-22, 18, 22, 18, 4, 0.4, 0, 0.2, 0.2),
+  ],
+  // Rửa Tay: rub palms, scrub the backs of the hands, interlace, spread, shake water off, "clean!" hands up
+  rua_tay: [
+    pose(-10, 42, 10, 42, 4, 0.4, 0, 0, 0.3, 'rub'),
+    pose(-10, 42, 10, 42, 4, 0.4, 0.4, 0.06, 0.3, 'rub'),
+    pose(-4, 48, 4, 34, 4, 0.3, -0.3, 0, 0.3, 'scrub'),
+    pose(-4, 34, 4, 48, 4, 0.3, 0.3, 0, 0.3, 'scrub'),
+    pose(-14, 22, 14, 22, 5, 0.3, 0, 0.1, 0.3, 'rub'),
+    pose(-40, 50, 40, 50, 5, 0.6, 0, 0, 0.4),
+    pose(-54, 64, 54, 64, 4, 1, 0, 0, 0.5, 'shake'),
+    pose(-52, -52, 52, -52, 11, 0, 0, 0, 1, 'pump'),
+  ],
+  // Chặt Thịt: chop on the palm (both sides), crossed shimmy, open arms, booty shake, hands up
+  chat_thit: [
+    pose(-14, 52, 18, 16, 5, 0.4, 0, 0, 0.4, 'chop'),
+    pose(-14, 52, 18, 16, 5, 0.4, 0.4, 0.06, 0.4, 'chop'),
+    pose(-18, 16, 14, 52, 5, 0.4, -0.4, -0.06, 0.4, 'chop'),
+    pose(-18, 16, 14, 52, 5, 0.4, 0, 0, 0.4, 'chop'),
+    pose(-6, 30, 6, 30, 5, 0.6, 0, 0, 0.3, 'shimmy'),
+    pose(-50, 30, 50, 30, 6, 0.5, 0, 0.1, 0.4),
+    HANDS_ON_HIPS_BACK,
+    pose(-44, -54, 44, -54, 10, 0, 0, 0, 1, 'pump'),
+  ],
+  // Tình Tang: frame the face swaying, finger wags, hand rolls, open arms, booty shake, cute pose
+  tinh_tang: [
+    pose(-52, -24, 52, -24, 4, 0.6, -0.8, -0.16, 0.3),
+    pose(-52, -24, 52, -24, 4, 0.6, 0.8, 0.16, 0.3),
+    pose(-46, 58, 44, -58, 5, 0.5, 0.4, -0.08, 0.3, 'wag'),
+    pose(-44, -58, 46, 58, 5, 0.5, -0.4, 0.08, 0.3, 'wag'),
+    pose(-14, 30, 14, 30, 4, 0.8, 0, 0, 0.3, 'roll'),
+    pose(-66, 8, 66, 8, 6, 0.5, 0, 0.1, 0.4),
+    HANDS_ON_HIPS_BACK,
+    pose(-46, 58, 48, -34, 5, 0.5, 0.5, 0.14, 0.3),
+  ],
+};
+
+const DANCE_KEY_POSE_TIMING = {
+  BEATS_PER_COUNT: 2,
+  /** Share of a count spent gliding into the next pose (the rest holds it). */
+  GLIDE_SHARE: 0.4,
+  HIP_SWAY_PX: 10,
+  BOOTY_SHAKE_PX: 14,
+  HIP_LEAN_PX: 8,
+  BODY_LEAN_PX: 6,
+  LEG_KICK_PX: 8,
+} as const;
 
 const SUPER_SPIN_CHOREO = {
   BEAT_HZ: 150 / 60,
@@ -898,6 +1046,10 @@ const reusableDanceMotion: DanceMotion = {
   hipTiltRad: 0,
   legBeatOffset: 0,
   peekDir: 0,
+  bodyLeanRad: 0,
+  ninjaPhase: 0,
+  ninjaPoof: 0,
+  ninjaPhase3Sec: 0,
   heartArchCubic: {
     enabled: false,
     cp1Lx: 0,
@@ -932,6 +1084,7 @@ const reusableTargetMotion = {
   hipTiltRad: 0,
   legBeatOffset: 0,
   peekDir: 0,
+  bodyLeanRad: 0,
 };
 
 const clampedWristScratch = { x: 0, y: 0 };
@@ -968,6 +1121,9 @@ export function resetDanceJointTransition(): void {
   reusableDanceMotion.hipTiltRad = 0;
   reusableDanceMotion.legBeatOffset = 0;
   reusableDanceMotion.peekDir = 0;
+  reusableDanceMotion.bodyLeanRad = 0;
+  reusableDanceMotion.ninjaPhase = 0;
+  reusableDanceMotion.ninjaPoof = 0;
 }
 
 function computePartyHypeTurnScaleX(cycleBeat: number): number {
@@ -1250,6 +1406,275 @@ function populateSuperSpinTargets(
   reusableDanceMotion.heartPulseScale = 1.18 + Math.abs(beatSin) * 0.32;
 }
 
+function setHandTargets(lx: number, ly: number, rx: number, ry: number): void {
+  reusableTargetMotion.leftHandX = lx;
+  reusableTargetMotion.leftHandY = ly;
+  reusableTargetMotion.rightHandX = rx;
+  reusableTargetMotion.rightHandY = ry;
+}
+
+function setElbowBias(outX: number, downY: number): void {
+  reusableTargetMotion.leftElbowBiasX = -outX;
+  reusableTargetMotion.leftElbowBiasY = downY;
+  reusableTargetMotion.rightElbowBiasX = outX;
+  reusableTargetMotion.rightElbowBiasY = downY;
+}
+
+/**
+ * "Vũ Điệu Làng Lá": phase 1 hand seals (crossing at the chest on every beat, knees bouncing), phase 2 ninja
+ * run (forward lean, arms straight back, fast legs), phase 3 smoke poof -> bass bounce with shoulder shimmy
+ * and alternating arm swings (headband + clones are drawn from ninjaPhase / ninjaPoof).
+ */
+function populateLangLaTargets(
+  danceLocalSec: number,
+  beatPhase: number,
+  halfBeatSin: number,
+  beatSin: number,
+  amp: number
+): void {
+  const L = LANG_LA_DANCE;
+  const routineSec = getDanceRoutineMs('lang_la') / 1000;
+  const progress = clamp01(danceLocalSec / routineSec);
+  const absBeat = Math.abs(beatSin);
+  const beatPos = beatPhase / Math.PI;
+  reusableDanceMotion.showCenterHeart = false;
+  reusableTargetMotion.turnScaleX = 1;
+  reusableTargetMotion.peekDir = 0;
+  setElbowBias(12, 14);
+
+  if (progress < L.SEAL_END) {
+    reusableDanceMotion.ninjaPhase = 1;
+    reusableTargetMotion.bodyLeanRad = 0;
+    reusableTargetMotion.swayX = halfBeatSin * 3 * amp;
+    reusableTargetMotion.bounceY = (L.SEAL_CROUCH_PX - absBeat * L.SEAL_BOUNCE_PX) * amp;
+    reusableTargetMotion.headTiltRad = 0;
+    reusableTargetMotion.hipShakeX = 0;
+    reusableTargetMotion.hipTiltRad = 0;
+    reusableTargetMotion.legBeatOffset = beatSin * L.SEAL_KNEE_PX * amp;
+    const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
+    const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
+    // Hands cross over each other at the chest, swapping on every beat (a new seal each count)
+    const flip = Math.floor(beatPos) % 2 === 0 ? 1 : -1;
+    const sealY = torsoY + L.SEAL_HAND_Y;
+    setHandTargets(
+      cx + flip * L.SEAL_CROSS_PX,
+      sealY - (flip > 0 ? 5 : 0),
+      cx - flip * L.SEAL_CROSS_PX,
+      sealY - (flip < 0 ? 5 : 0)
+    );
+    setElbowBias(18, 8);
+    return;
+  }
+
+  if (progress < L.RUN_END) {
+    reusableDanceMotion.ninjaPhase = 2;
+    const stepPhase = beatPhase * L.RUN_STEPS_PER_BEAT;
+    reusableTargetMotion.bodyLeanRad = L.RUN_LEAN_RAD;
+    reusableTargetMotion.swayX = 0;
+    reusableTargetMotion.bounceY = -Math.abs(Math.sin(stepPhase)) * L.RUN_BOB_PX * amp;
+    reusableTargetMotion.headTiltRad = -0.08;
+    reusableTargetMotion.hipShakeX = 0;
+    reusableTargetMotion.hipTiltRad = 0;
+    reusableTargetMotion.legBeatOffset = Math.sin(stepPhase) * L.RUN_LEG_KICK_PX * amp;
+    const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
+    // Both arms stream straight back (to the left, away from the run direction) with a small flutter
+    const flutter = Math.sin(stepPhase) * 3;
+    setHandTargets(
+      BARISTA_CENTER_X + L.RUN_BACK_HAND_FAR_X,
+      torsoY + L.RUN_BACK_HAND_FAR_Y + flutter,
+      BARISTA_CENTER_X + L.RUN_BACK_HAND_NEAR_X,
+      torsoY + L.RUN_BACK_HAND_NEAR_Y - flutter
+    );
+    setElbowBias(4, 2);
+    return;
+  }
+
+  const phase3Sec = danceLocalSec - L.RUN_END * routineSec;
+  reusableDanceMotion.ninjaPhase = 3;
+  reusableDanceMotion.ninjaPhase3Sec = phase3Sec;
+  reusableDanceMotion.ninjaPoof = clamp01(phase3Sec / L.POOF_SEC);
+  reusableTargetMotion.bodyLeanRad = 0;
+  reusableTargetMotion.swayX = Math.sin(beatPhase * 2) * L.BASS_SHOULDER_PX * amp;
+  reusableTargetMotion.bounceY = -absBeat * L.BASS_BOUNCE_PX * amp;
+  reusableTargetMotion.headTiltRad = beatSin * 0.08 * amp;
+  reusableTargetMotion.hipShakeX = halfBeatSin * L.BASS_HIP_PX * amp;
+  reusableTargetMotion.hipTiltRad = halfBeatSin * 0.1 * amp;
+  reusableTargetMotion.legBeatOffset = beatSin * L.BASS_LEG_PX * amp;
+  const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
+  const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
+  // Fists swing up in turn on the bass while the shoulders shimmy
+  setHandTargets(
+    cx - L.BASS_ARM_X,
+    torsoY + L.BASS_ARM_Y - Math.max(0, beatSin) * L.BASS_ARM_SWING_PX,
+    cx + L.BASS_ARM_X,
+    torsoY + L.BASS_ARM_Y - Math.max(0, -beatSin) * L.BASS_ARM_SWING_PX
+  );
+  setElbowBias(16, 12);
+}
+
+/** Rotates the canvas around the hips by the dance's forward lean (shared by the body and arm layers). */
+function applyDanceBodyLean(ctx: CanvasRenderingContext2D, dance: DanceMotion): void {
+  if (Math.abs(dance.bodyLeanRad) < 0.001) return;
+  const pivotX = BARISTA_CENTER_X + dance.swayX;
+  const pivotY = STAGE_METRICS.COUNTER_TOP_Y - LANG_LA_DANCE.RUN_LEAN_PIVOT_ABOVE_COUNTER_PX;
+  ctx.translate(pivotX, pivotY);
+  ctx.rotate(dance.bodyLeanRad);
+  ctx.translate(-pivotX, -pivotY);
+}
+
+function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+/**
+ * The six newer dances (Hây Hây, Làng Lá, Mèo Meo, Rửa Tay, Chặt Thịt, Tình Tang): 8 key poses, each held
+ * for 2 beats with a smooth glide between them, plus on-beat knee bounce, hip sway, leg kicks and small
+ * per-pose hand moves. One pose per phrase turns around for a booty shake.
+ */
+function populatePatternDanceTargets(
+  style: DanceStyle,
+  beatPhase: number,
+  halfBeatSin: number,
+  beatSin: number,
+  amp: number
+): void {
+  const poses = DANCE_KEY_POSES[style];
+  if (!poses) return;
+  const T = DANCE_KEY_POSE_TIMING;
+  const beatPos = beatPhase / Math.PI;
+  const countPos = beatPos / T.BEATS_PER_COUNT;
+  const count = Math.floor(countPos);
+  const cur = poses[count % poses.length];
+  const prev = count === 0 ? cur : poses[(count - 1) % poses.length];
+  const glide = clamp01((countPos - count) / T.GLIDE_SHARE);
+  const g = glide * glide * (3 - 2 * glide);
+  const absBeat = Math.abs(beatSin);
+  const doubleSin = Math.sin(beatPhase * 2);
+  const doubleCos = Math.cos(beatPhase * 2);
+
+  const bounce = lerpNum(prev.bounce, cur.bounce, g);
+  const hipSway = lerpNum(prev.hipSway, cur.hipSway, g);
+  const hipLean = lerpNum(prev.hipLean, cur.hipLean, g);
+  const kick = lerpNum(prev.kick, cur.kick, g);
+  const crouch = lerpNum(prev.crouch, cur.crouch, g);
+  const isRunning = cur.move === 'run';
+  // A ninja run bobs and steps twice per beat
+  const stepWave = isRunning ? doubleSin : beatSin;
+  const bobPulse = isRunning ? Math.abs(doubleSin) : absBeat;
+
+  reusableTargetMotion.bounceY = (-bobPulse * bounce + crouch) * amp;
+  reusableTargetMotion.swayX = (hipLean * T.BODY_LEAN_PX + halfBeatSin * 3) * amp;
+  reusableTargetMotion.headTiltRad = lerpNum(prev.tilt, cur.tilt, g) + halfBeatSin * 0.05 * amp;
+  reusableTargetMotion.turnScaleX = cur.back ? -1 : 1;
+  const hipWave = cur.back ? doubleSin * T.BOOTY_SHAKE_PX : halfBeatSin * T.HIP_SWAY_PX;
+  reusableTargetMotion.hipShakeX = (hipLean * T.HIP_LEAN_PX + hipWave * hipSway) * amp;
+  reusableTargetMotion.hipTiltRad = (reusableTargetMotion.hipShakeX / T.BOOTY_SHAKE_PX) * 0.16;
+  reusableTargetMotion.legBeatOffset = stepWave * kick * T.LEG_KICK_PX * amp;
+  reusableTargetMotion.peekDir = 0;
+  reusableDanceMotion.showCenterHeart = false;
+
+  const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
+  const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
+  let lx = lerpNum(prev.lx, cur.lx, g);
+  let ly = lerpNum(prev.ly, cur.ly, g);
+  let rx = lerpNum(prev.rx, cur.rx, g);
+  let ry = lerpNum(prev.ry, cur.ry, g);
+
+  // Small on-beat hand move of the held pose (fades in with the glide)
+  const m = g;
+  const isLeftHigher = ly < ry;
+  switch (cur.move) {
+    case 'punch':
+      // Raised fist(s) punch up on every beat; a fist at the chest pulls in as the other one fires
+      if (ly < 0) {
+        ly -= absBeat * 12 * m;
+        lx -= absBeat * 4 * m;
+      } else {
+        lx += absBeat * 5 * m;
+      }
+      if (ry < 0) {
+        ry -= absBeat * 12 * m;
+        rx += absBeat * 4 * m;
+      } else {
+        rx -= absBeat * 5 * m;
+      }
+      break;
+    case 'wiper': {
+      // Both arms sweep side to side overhead together (one sweep per 2 beats)
+      const sweep = Math.sin(beatPhase) * 26 * m;
+      const lift = Math.abs(Math.cos(beatPhase)) * 6 * m;
+      lx += sweep;
+      rx += sweep;
+      ly -= lift;
+      ry -= lift;
+      reusableTargetMotion.headTiltRad += Math.sin(beatPhase) * 0.1 * m;
+      break;
+    }
+    case 'run':
+      lx += doubleSin * 3 * m;
+      rx -= doubleSin * 3 * m;
+      break;
+    case 'seal': {
+      // Snap to a new seal on every beat
+      const flip = (Math.floor(beatPos) % 2 === 0 ? 1 : -1) * 6 * m;
+      ly += flip;
+      ry -= flip;
+      break;
+    }
+    case 'pump':
+      if (ly < 0) ly -= absBeat * 8 * m;
+      if (ry < 0) ry -= absBeat * 8 * m;
+      break;
+    case 'clap':
+      lx += absBeat * 9 * m;
+      rx -= absBeat * 9 * m;
+      break;
+    case 'rub':
+      lx += doubleCos * 6 * m;
+      ly += doubleSin * 5 * m;
+      rx -= doubleCos * 6 * m;
+      ry -= doubleSin * 5 * m;
+      break;
+    case 'scrub':
+      lx += doubleSin * 9 * m;
+      rx -= doubleSin * 9 * m;
+      break;
+    case 'chop':
+      // The higher hand chops down onto the flat palm on every beat
+      if (isLeftHigher) ly += (1 - absBeat) * 30 * m;
+      else ry += (1 - absBeat) * 30 * m;
+      break;
+    case 'wag':
+      if (isLeftHigher) lx += doubleSin * 8 * m;
+      else rx += doubleSin * 8 * m;
+      break;
+    case 'shake': {
+      const shake = Math.sin(beatPhase * 4) * 4 * m;
+      lx += shake;
+      ly -= shake;
+      rx += shake;
+      ry += shake;
+      break;
+    }
+    case 'roll':
+      lx += Math.cos(beatPhase) * 9 * m;
+      ly += Math.sin(beatPhase) * 7 * m;
+      rx -= Math.cos(beatPhase) * 9 * m;
+      ry -= Math.sin(beatPhase) * 7 * m;
+      break;
+    case 'shimmy':
+      reusableTargetMotion.swayX += Math.sin(beatPhase * 4) * 3 * m;
+      break;
+    default:
+      break;
+  }
+
+  const handSide = cur.back ? -1 : 1;
+  setHandTargets(cx + lx * handSide, torsoY + ly, cx + rx * handSide, torsoY + ry);
+  const isRaised = ly < 0 || ry < 0;
+  setElbowBias(isRaised ? 16 : 12, isRaised ? 10 : 14);
+}
+
 export function stepDanceKinematics(
   isDancing: boolean,
   danceStyle: DanceStyle,
@@ -1276,6 +1701,10 @@ export function stepDanceKinematics(
     reusableDanceMotion.hipTiltRad = 0;
     reusableDanceMotion.legBeatOffset = 0;
     reusableDanceMotion.peekDir = 0;
+    reusableDanceMotion.bodyLeanRad = 0;
+    reusableDanceMotion.ninjaPhase = 0;
+    reusableDanceMotion.ninjaPoof = 0;
+    reusableDanceMotion.ninjaPhase3Sec = 0;
     if (reusableDanceMotion.heartArchCubic) {
       reusableDanceMotion.heartArchCubic.enabled = false;
     }
@@ -1306,6 +1735,10 @@ export function stepDanceKinematics(
   reusableDanceMotion.fingerHeartMix = 0;
   reusableDanceMotion.leftFingerHeartPop = 0;
   reusableDanceMotion.rightFingerHeartPop = 0;
+  reusableDanceMotion.ninjaPhase = 0;
+  reusableDanceMotion.ninjaPoof = 0;
+  reusableDanceMotion.ninjaPhase3Sec = 0;
+  reusableTargetMotion.bodyLeanRad = 0;
 
   if (danceStyle === 'heart_sway') {
     reusableTargetMotion.swayX = halfBeatSin * 8.5 * amp;
@@ -1448,6 +1881,10 @@ export function stepDanceKinematics(
     reusableTargetMotion.peekDir = 0;
   } else if (danceStyle === 'super_spin') {
     populateSuperSpinTargets(danceLocalSec, beatPhase, halfBeatSin, beatSin, beatCos, amp);
+  } else if (danceStyle === 'lang_la') {
+    populateLangLaTargets(danceLocalSec, beatPhase, halfBeatSin, beatSin, amp);
+  } else if (danceStyle !== 'party_hype') {
+    populatePatternDanceTargets(danceStyle, beatPhase, halfBeatSin, beatSin, amp);
   } else {
     // Style 3 (138 BPM EDM/Phonk): Crisp beat-locked front pumps + spin turn + back hip/booty shake
     populatePartyHypeTargets(danceLocalSec, beatPhase, halfBeatSin, beatSin, beatCos, amp);
@@ -1455,16 +1892,16 @@ export function stepDanceKinematics(
   }
 
   // Clamp wrist targets strictly within anatomical shoulder reach & counter boundary
-  const isTurnScaled = danceStyle === 'party_hype' || danceStyle === 'super_spin';
+  const isTurnScaled =
+    danceStyle === 'party_hype' || danceStyle === 'super_spin' || DANCE_KEY_POSES[danceStyle] !== undefined;
   const shoulderSpan = 36 * (isTurnScaled ? reusableTargetMotion.turnScaleX : 1);
   const targetLeftShoulderX = BARISTA_CENTER_X + reusableTargetMotion.swayX - shoulderSpan;
   const targetRightShoulderX = BARISTA_CENTER_X + reusableTargetMotion.swayX + shoulderSpan;
   const targetShoulderY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY + 22;
 
-  const maxArmReach =
-    danceStyle === 'heart_sway' || danceStyle === 'super_spin'
-      ? MAX_HEART_ARCH_ARM_REACH
-      : MAX_DANCE_ARM_REACH;
+  const maxArmReach = WIDE_REACH_DANCE_STYLES.has(danceStyle)
+    ? MAX_HEART_ARCH_ARM_REACH
+    : MAX_DANCE_ARM_REACH;
 
   clampDanceWristTarget(
     targetLeftShoulderX,
@@ -1506,6 +1943,8 @@ export function stepDanceKinematics(
   reusableDanceMotion.hipTiltRad += (reusableTargetMotion.hipTiltRad - reusableDanceMotion.hipTiltRad) * smoothAlpha;
   reusableDanceMotion.legBeatOffset += (reusableTargetMotion.legBeatOffset - reusableDanceMotion.legBeatOffset) * smoothAlpha;
   reusableDanceMotion.peekDir += (reusableTargetMotion.peekDir - reusableDanceMotion.peekDir) * smoothAlpha;
+  reusableDanceMotion.bodyLeanRad +=
+    (reusableTargetMotion.bodyLeanRad - reusableDanceMotion.bodyLeanRad) * smoothAlpha * 0.6;
   reusableDanceMotion.isBackFacing = reusableDanceMotion.turnScaleX < 0;
 
   return reusableDanceMotion;
@@ -1705,6 +2144,8 @@ export function drawBartenderBody(
       drawIdolHaloRing(ctx, cx, BARISTA_HEAD_Y + 20 + dance.bounceY * 0.4, elapsedSec, dance.blend);
     } else if (dance.style === 'party_hype') {
       drawPartyHypeSpotlights(ctx, dance.blend, elapsedSec, dance.beatPulse);
+    } else if (dance.style === 'lang_la') {
+      drawLangLaStageLight(ctx, cx, dance.blend);
     }
     drawDanceBackAura(ctx, cx, BARISTA_HEAD_Y + 26, danceTier, dance.style, elapsedSec);
   } else if (isFastBoost) {
@@ -1713,22 +2154,102 @@ export function drawBartenderBody(
 
   const walkStride = Math.sin(elapsedSec * 14) * walkSpeedNorm;
 
-  drawCentralBaristaTorsoAndHead(
-    ctx,
-    effectiveMood,
-    isCelebrating,
-    cx,
-    bob,
-    headTilt,
-    elapsedSec,
-    idle,
-    walkStride,
-    wakeUpProgress,
-    dance,
-    rushAction,
-    fx
-  );
+  const drawBody = (target: CanvasRenderingContext2D): void => {
+    drawCentralBaristaTorsoAndHead(
+      target,
+      effectiveMood,
+      isCelebrating,
+      cx,
+      bob,
+      headTilt,
+      elapsedSec,
+      idle,
+      walkStride,
+      wakeUpProgress,
+      dance,
+      rushAction,
+      fx
+    );
+  };
 
+  // Làng Lá phase 3: two tinted shadow clones (same pose) appear beside the barista once the smoke clears
+  if (dance.isDancing && dance.ninjaPhase === 3 && dance.ninjaPoof >= 1) {
+    drawShadowClones(ctx, dance, drawBody);
+  }
+
+  ctx.save();
+  if (dance.isDancing) applyDanceBodyLean(ctx, dance);
+  drawBody(ctx);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+let shadowCloneLayer: HTMLCanvasElement | null = null;
+
+function getShadowCloneLayer(width: number, height: number): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!shadowCloneLayer) shadowCloneLayer = document.createElement('canvas');
+  if (shadowCloneLayer.width !== width || shadowCloneLayer.height !== height) {
+    shadowCloneLayer.width = width;
+    shadowCloneLayer.height = height;
+  }
+  return shadowCloneLayer.getContext('2d');
+}
+
+/**
+ * Renders the barista (body + dance arms) once into a reused offscreen layer, tints it into a soft shadow
+ * and stamps it left / right of the real barista. One extra render per frame, no allocations.
+ */
+function drawShadowClones(
+  ctx: CanvasRenderingContext2D,
+  dance: DanceMotion,
+  drawBody: (target: CanvasRenderingContext2D) => void
+): void {
+  const L = LANG_LA_DANCE;
+  const layer = getShadowCloneLayer(ctx.canvas.width, ctx.canvas.height);
+  if (!layer || !shadowCloneLayer) return;
+  layer.setTransform(1, 0, 0, 1, 0, 0);
+  layer.clearRect(0, 0, shadowCloneLayer.width, shadowCloneLayer.height);
+  layer.setTransform(ctx.getTransform());
+  layer.lineCap = 'round';
+  layer.lineJoin = 'round';
+  drawBody(layer);
+  drawSynchronizedTikTokDanceArms(
+    layer,
+    BARISTA_CENTER_X + dance.swayX,
+    BARISTA_HEAD_Y + dance.bounceY,
+    BARISTA_TORSO_Y + dance.bounceY,
+    dance
+  );
+  layer.setTransform(1, 0, 0, 1, 0, 0);
+  layer.globalCompositeOperation = 'source-atop';
+  layer.fillStyle = L.CLONE_TINT;
+  layer.fillRect(0, 0, shadowCloneLayer.width, shadowCloneLayer.height);
+  layer.globalCompositeOperation = 'source-over';
+
+  const fadeIn = clamp01((dance.ninjaPhase3Sec - L.POOF_SEC) / 0.2);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = L.CLONE_ALPHA * fadeIn * dance.blend;
+  const scaleX = ctx.canvas.width / STAGE_METRICS.WIDTH;
+  for (let i = 0; i < L.CLONE_COUNT; i += 1) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const ring = Math.floor(i / 2) + 1;
+    ctx.drawImage(shadowCloneLayer, side * ring * L.CLONE_OFFSET_X * scaleX, 0);
+  }
+  ctx.restore();
+}
+
+/** Soft warm-green stage wash behind the ninja dance. */
+function drawLangLaStageLight(ctx: CanvasRenderingContext2D, cx: number, blend: number): void {
+  const glow = ctx.createRadialGradient(cx, BARISTA_HEAD_Y + 20, 20, cx, BARISTA_HEAD_Y + 20, 230);
+  glow.addColorStop(0, `rgba(168, 224, 108, ${(LANG_LA_DANCE.STAGE_LIGHT_ALPHA * 1.6 * blend).toFixed(3)})`);
+  glow.addColorStop(0.6, `rgba(255, 226, 122, ${(LANG_LA_DANCE.STAGE_LIGHT_ALPHA * 0.7 * blend).toFixed(3)})`);
+  glow.addColorStop(1, 'rgba(255, 226, 122, 0)');
+  ctx.save();
+  ctx.fillStyle = glow;
+  ctx.fillRect(cx - 240, BARISTA_HEAD_Y - 220, 480, 440);
   ctx.restore();
 }
 
@@ -2221,8 +2742,11 @@ function drawCentralBaristaTorsoAndHead(
   const headY = BARISTA_HEAD_Y + bob + dozeBlend * 22;
   const torsoY = BARISTA_TORSO_Y + bob;
 
+  // Party / Idol spins, and any dance pose that turns around (booty shake) scale the body on x
   const isTurnScaleActive = Boolean(
-    dance && dance.isDancing && (dance.style === 'party_hype' || dance.style === 'super_spin')
+    dance &&
+      dance.isDancing &&
+      (dance.style === 'party_hype' || dance.style === 'super_spin' || dance.turnScaleX < 0.98)
   );
   if (isTurnScaleActive) {
     const minScale =
@@ -2251,10 +2775,8 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fill();
   ctx.stroke();
 
-  // 1. Cute legs behind the counter (animated stride when walking or beat bounce in party_hype / super_spin)
-  const isDanceLegHop = Boolean(
-    dance && dance.isDancing && (dance.style === 'party_hype' || dance.style === 'super_spin')
-  );
+  // 1. Cute legs behind the counter (animated stride when walking, beat hop / kick while dancing)
+  const isDanceLegHop = Boolean(dance && dance.isDancing);
   const legHopL = isDanceLegHop ? Math.max(0, dance!.legBeatOffset) : Math.max(0, walkStride) * 4.5;
   const legHopR = isDanceLegHop ? Math.max(0, -dance!.legBeatOffset) : Math.max(0, -walkStride) * 4.5;
   const leftLegY = torsoY + 100 - legHopL;
@@ -2284,7 +2806,14 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fill();
   ctx.stroke();
 
-  // 2. Flared cocoa café skirt framing the waist and legs
+  // 2. Flared cocoa café skirt framing the waist and legs; while dancing it swings with the hips
+  const isHipSwinging = Boolean(dance && dance.isDancing);
+  ctx.save();
+  if (isHipSwinging) {
+    ctx.translate(cx + dance!.hipShakeX * 0.6, torsoY + 74);
+    ctx.rotate(dance!.hipTiltRad * 0.7);
+    ctx.translate(-cx, -(torsoY + 74));
+  }
   ctx.beginPath();
   ctx.moveTo(cx - 33, torsoY + 74);
   ctx.lineTo(cx - 40, torsoY + 106);
@@ -2304,6 +2833,7 @@ function drawCentralBaristaTorsoAndHead(
   ctx.moveTo(cx + 22, torsoY + 86);
   ctx.lineTo(cx + 25, torsoY + 104);
   ctx.stroke();
+  ctx.restore();
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = OUTLINE_W;
 
@@ -2463,6 +2993,7 @@ function drawCentralBaristaTorsoAndHead(
     fx
   );
   drawExpressionHeadIcons(ctx, fx, elapsedSec);
+  if (dance && dance.isDancing && dance.ninjaPhase > 0) drawNinjaHeadExtras(ctx, dance);
   ctx.restore();
 
   if (idle?.phase === 'DOZE' && wakeUpProgress <= 0) {
@@ -2987,6 +3518,59 @@ function drawRushModeFaceExpression(
   drawTiredExpressionAndSweat(ctx, elapsedSec);
 }
 
+/** In head-local coordinates: determined brows, and the leaf headband once the phase-3 smoke clears. */
+function drawNinjaHeadExtras(ctx: CanvasRenderingContext2D, dance: DanceMotion): void {
+  ctx.save();
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  if (dance.ninjaPhase === 1 || dance.ninjaPhase === 3) {
+    // Comically furrowed brows (inner ends low)
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-23, -4);
+    ctx.lineTo(-8, 0);
+    ctx.moveTo(23, -4);
+    ctx.lineTo(8, 0);
+    ctx.stroke();
+  }
+  if (dance.ninjaPhase === 3 && dance.ninjaPoof >= 1) {
+    ctx.lineWidth = OUTLINE_W;
+    // Cloth band across the forehead with tails at the back
+    ctx.beginPath();
+    ctx.moveTo(-37, -12);
+    ctx.quadraticCurveTo(0, -17, 37, -12);
+    ctx.lineTo(37, -5);
+    ctx.quadraticCurveTo(0, -10, -37, -5);
+    ctx.closePath();
+    ctx.fillStyle = '#4C6FB5';
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(36, -10);
+    ctx.quadraticCurveTo(48, -6, 52, 4);
+    ctx.lineTo(46, 6);
+    ctx.quadraticCurveTo(43, -1, 35, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Metal plate with a simple leaf emblem
+    roundedRectPath(ctx, -12, -17, 24, 13, 3);
+    ctx.fillStyle = '#D9DEE7';
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, -10.5, 6, 3, -0.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#7BD389';
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-4.5, -8);
+    ctx.lineTo(4.5, -13);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawCharacterFace(
   ctx: CanvasRenderingContext2D,
   mood: BartenderMood,
@@ -3230,6 +3814,8 @@ export function drawBartenderForegroundArmsAndSpeech(
   const dance = computeDanceMotion(effectiveIsDancing, danceStyle, danceStartedAt, elapsedSec);
 
   if (dance.isDancing) {
+    ctx.save();
+    applyDanceBodyLean(ctx, dance);
     drawSynchronizedTikTokDanceArms(
       ctx,
       BARISTA_CENTER_X + dance.swayX,
@@ -3237,6 +3823,7 @@ export function drawBartenderForegroundArmsAndSpeech(
       BARISTA_TORSO_Y + dance.bounceY,
       dance
     );
+    ctx.restore();
     drawTikTokDanceMusicNotesAndSparkles(ctx, dance, danceTier, elapsedSec);
 
     drawSpeechOrSubtitle(ctx, speech, danceTier, fx);
@@ -3303,6 +3890,9 @@ export function drawBartenderForegroundArmsAndSpeech(
   ctx.restore();
 }
 
+/** Temporarily hide the word-synced karaoke subtitle banner while speaking. */
+const SHOW_SPOKEN_SUBTITLE_BANNER = false;
+
 /** While the barista talks the bubble shows the spoken words (karaoke); otherwise the short speech text. */
 function drawSpeechOrSubtitle(
   ctx: CanvasRenderingContext2D,
@@ -3310,7 +3900,7 @@ function drawSpeechOrSubtitle(
   tier: GiftTier,
   fx: Readonly<BaristaFxFrame>
 ): void {
-  if (fx.subtitle) {
+  if (SHOW_SPOKEN_SUBTITLE_BANNER && fx.subtitle) {
     drawSpokenSubtitleBanner(ctx, fx.subtitle, tier);
     return;
   }
@@ -6595,7 +7185,8 @@ function drawSynchronizedTikTokDanceArms(
   torsoY: number,
   dance: DanceMotion
 ): void {
-  const usesTurnScale = dance.style === 'party_hype' || dance.style === 'super_spin';
+  const usesTurnScale =
+    dance.style === 'party_hype' || dance.style === 'super_spin' || dance.turnScaleX < 0.98;
   const shoulderSpan = 36 * (usesTurnScale ? dance.turnScaleX : 1);
   const shoulderShiftX = usesTurnScale && dance.isBackFacing ? dance.hipShakeX * 0.28 : 0;
   const shoulderAnchorX = cx + shoulderShiftX;
@@ -6810,6 +7401,17 @@ function drawTikTokDanceMusicNotesAndSparkles(
   ctx.save();
   ctx.globalAlpha = dance.blend;
 
+  if (dance.style === 'hay_hay') {
+    drawHayHayEffects(ctx, dance);
+    ctx.restore();
+    return;
+  }
+  if (dance.style === 'lang_la') {
+    drawLangLaEffects(ctx, dance, elapsedSec);
+    ctx.restore();
+    return;
+  }
+
   if (dance.style === 'heart_sway') {
     const cx = BARISTA_CENTER_X + dance.swayX * 0.4;
     const cy = dance.bounceY * 0.4;
@@ -6859,6 +7461,248 @@ function drawTikTokDanceMusicNotesAndSparkles(
     drawDanceSparkleStar(ctx, cx + 78, 384 - floatA, 6.5, '#F0788C');
   }
   ctx.restore();
+}
+
+/** Chant word for the Hây Hây shout bubble (set from the stage language by the render loop). */
+const danceOverlayText = { hayShout: 'HÂY!' };
+
+export function setDanceShoutText(text: string): void {
+  danceOverlayText.hayShout = text;
+}
+
+const HAY_FX = {
+  /** Counts (0-based, 2 beats each) where a fist punches and the "HÂY!" bubble pops. */
+  SHOUT_COUNTS: [0, 1, 2, 6],
+  WIPER_COUNT: 3,
+  BACK_CLAP_COUNT: 4,
+  BURST_POINTS: 12,
+  BURST_OUTER_R: 24,
+  BURST_INNER_R: 16,
+  RAINBOW: ['#FF5C8A', '#FFD166', '#5CE1E6'],
+} as const;
+
+const LANG_FX = {
+  RUN_COUNTS: [0, 1],
+  SEAL_COUNTS: [2, 3, 6],
+  THROW_RIGHT_COUNT: 4,
+  THROW_LEFT_COUNT: 5,
+  JUTSU_COUNT: 6,
+  LEAF_COUNT: 9,
+  LEAF_COLORS: ['#7BD389', '#5DBB63', '#A8E06C'],
+  SMOKE: '#F4F1EC',
+} as const;
+
+/** Current count (0..7, 2 beats each) and how far into the current beat we are (0..1). */
+function resolveDanceCount(dance: DanceMotion): { count: number; beatFrac: number; countFrac: number } {
+  const beatPos = dance.beatPhase / Math.PI;
+  danceCountScratch.count = Math.floor(beatPos / 2) % 8;
+  danceCountScratch.beatFrac = beatPos - Math.floor(beatPos);
+  danceCountScratch.countFrac = beatPos / 2 - Math.floor(beatPos / 2);
+  return danceCountScratch;
+}
+const danceCountScratch = { count: 0, beatFrac: 0, countFrac: 0 };
+
+function traceStarburst(ctx: CanvasRenderingContext2D, x: number, y: number, outerR: number, innerR: number): void {
+  const points = HAY_FX.BURST_POINTS;
+  ctx.beginPath();
+  for (let i = 0; i < points * 2; i += 1) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i * Math.PI) / points - Math.PI / 2;
+    const px = x + Math.cos(a) * r;
+    const py = y + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/** Hây Hây: comic "HÂY!" burst from the punching fist on every beat, impact lines, rainbow wiper trail. */
+function drawHayHayEffects(ctx: CanvasRenderingContext2D, dance: DanceMotion): void {
+  const { count, beatFrac } = resolveDanceCount(dance);
+  const pop = 1 - beatFrac;
+  const isLeftHigher = dance.leftHandY < dance.rightHandY;
+  const fistX = isLeftHigher ? dance.leftHandX : dance.rightHandX;
+  const fistY = Math.min(dance.leftHandY, dance.rightHandY);
+  const isBothUp = Math.abs(dance.leftHandY - dance.rightHandY) < 14;
+
+  if ((HAY_FX.SHOUT_COUNTS as readonly number[]).includes(count)) {
+    // Impact lines right at the punch
+    if (beatFrac < 0.4) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - beatFrac / 0.4;
+      ctx.strokeStyle = '#FFD166';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 6; i += 1) {
+        const a = -Math.PI / 2 + (i - 2.5) * 0.42;
+        const r0 = 14;
+        const r1 = 26 + (1 - beatFrac) * 6;
+        ctx.beginPath();
+        ctx.moveTo(fistX + Math.cos(a) * r0, fistY + Math.sin(a) * r0);
+        ctx.lineTo(fistX + Math.cos(a) * r1, fistY + Math.sin(a) * r1);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Comic shout bubble rising off the fist (centered when both fists are up)
+    const bx = isBothUp ? BARISTA_CENTER_X + dance.swayX : fistX + (isLeftHigher ? -18 : 18);
+    const by = fistY - 34 - beatFrac * 12;
+    const scale = 0.85 + pop * 0.3;
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, pop * 1.6);
+    ctx.translate(bx, by);
+    ctx.scale(scale, scale);
+    traceStarburst(ctx, 0, 0, HAY_FX.BURST_OUTER_R + 6, HAY_FX.BURST_INNER_R + 6);
+    ctx.fillStyle = '#FFE066';
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+    ctx.font = '900 15px "Fredoka", "Nunito", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#FFFDF9';
+    ctx.strokeText(danceOverlayText.hayShout, 0, 1);
+    ctx.fillStyle = '#E8335E';
+    ctx.fillText(danceOverlayText.hayShout, 0, 1);
+    ctx.restore();
+  }
+
+  if (count === HAY_FX.WIPER_COUNT) {
+    // Rainbow arc trailing the two sweeping hands
+    const midX = (dance.leftHandX + dance.rightHandX) / 2;
+    const topY = Math.min(dance.leftHandY, dance.rightHandY) - 6;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < HAY_FX.RAINBOW.length; i += 1) {
+      ctx.strokeStyle = HAY_FX.RAINBOW[i];
+      ctx.globalAlpha = 0.55 * dance.blend;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(midX, topY + 22 + i * 6, 64 - i * 6, 34 - i * 4, 0, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (count === HAY_FX.BACK_CLAP_COUNT && beatFrac < 0.5) {
+    const clapX = (dance.leftHandX + dance.rightHandX) / 2;
+    const clapY = Math.min(dance.leftHandY, dance.rightHandY) - 10;
+    drawDanceSparkleStar(ctx, clapX - 14, clapY - 4, 5 + pop * 3, '#FFD166');
+    drawDanceSparkleStar(ctx, clapX + 14, clapY - 8, 5 + pop * 3, '#5CE1E6');
+  }
+}
+
+function drawLeaf(ctx: CanvasRenderingContext2D, x: number, y: number, rot: number, size: number, color: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, size, size * 0.45, 0, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-size * 0.8, 0);
+  ctx.lineTo(size * 0.8, 0);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(59, 40, 32, 0.45)';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function traceShuriken(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number): void {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i += 1) {
+    const rr = i % 2 === 0 ? r : r * 0.32;
+    const a = rot + (i * Math.PI) / 4;
+    const px = x + Math.cos(a) * rr;
+    const py = y + Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/**
+ * Làng Lá effects by phase: leaves orbiting during the seals, white speed lines streaming behind the run,
+ * a chibi smoke poof (then drifting smoke) at the phase-3 transformation, gentle leaves to the end.
+ */
+function drawLangLaEffects(ctx: CanvasRenderingContext2D, dance: DanceMotion, elapsedSec: number): void {
+  const L = LANG_LA_DANCE;
+  const cx = BARISTA_CENTER_X + dance.swayX;
+  const cy = BARISTA_HEAD_Y + 46 + dance.bounceY;
+
+  // Leaves: orbiting the barista (phases 1 & 3), blown backwards past the runner (phase 2)
+  for (let i = 0; i < L.LEAF_COUNT; i += 1) {
+    const color = LANG_FX.LEAF_COLORS[i % LANG_FX.LEAF_COLORS.length];
+    const size = 6.5 + (i % 3);
+    if (dance.ninjaPhase === 2) {
+      const t = (elapsedSec * 1.1 + i * 0.11) % 1;
+      const x = cx + 150 - t * 320;
+      const y = cy - 90 + (i % 5) * 34 + Math.sin(t * 9 + i) * 8;
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, t * 5, (1 - t) * 5);
+      drawLeaf(ctx, x, y, t * 14 + i, size, color);
+      ctx.restore();
+    } else {
+      const a = elapsedSec * 1.25 + (i * Math.PI * 2) / L.LEAF_COUNT;
+      const wobble = Math.sin(elapsedSec * 2.1 + i) * 10;
+      const x = cx + Math.cos(a) * (L.LEAF_ORBIT_RX + wobble);
+      const y = cy + Math.sin(a) * (L.LEAF_ORBIT_RY + wobble * 0.5) - 20;
+      drawLeaf(ctx, x, y, a + Math.PI / 2, size, color);
+    }
+  }
+
+  if (dance.ninjaPhase === 2) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#FFFFFF';
+    for (let i = 0; i < L.SPEED_LINE_COUNT; i += 1) {
+      const slide = (elapsedSec * 3.4 + i * 0.19) % 1;
+      const y = cy - 70 + i * 28;
+      const x0 = cx - 40 - slide * 120;
+      ctx.globalAlpha = 0.85 * (1 - slide) * dance.blend;
+      ctx.lineWidth = 3 + (i % 2);
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x0 - 34 - (i % 3) * 14, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (dance.ninjaPhase === 3) {
+    const smokeEnd = L.POOF_SEC + L.POOF_LINGER_SEC;
+    if (dance.ninjaPhase3Sec < smokeEnd) {
+      const grow = clamp01(dance.ninjaPhase3Sec / L.POOF_SEC);
+      const fade = 1 - clamp01((dance.ninjaPhase3Sec - L.POOF_SEC) / L.POOF_LINGER_SEC);
+      ctx.save();
+      ctx.fillStyle = LANG_FX.SMOKE;
+      ctx.strokeStyle = 'rgba(59, 40, 32, 0.5)';
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = fade * dance.blend;
+      for (let i = 0; i < L.SMOKE_PUFF_COUNT; i += 1) {
+        const a = (i * Math.PI * 2) / L.SMOKE_PUFF_COUNT;
+        const reach = L.SMOKE_RADIUS_PX * (0.35 + grow * 0.65) + (1 - fade) * 24;
+        const r = 18 + grow * 16 + (i % 3) * 5;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * reach, cy - 20 + Math.sin(a) * reach * 0.8, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Dense core that hides the swap while the poof grows
+      if (grow < 1) {
+        ctx.beginPath();
+        ctx.arc(cx, cy - 20, 40 + grow * 30, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
 }
 
 function drawFloatingHeart(

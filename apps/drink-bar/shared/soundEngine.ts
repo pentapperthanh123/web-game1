@@ -1,6 +1,7 @@
 import { BARISTA_LIP_SYNC } from './baristaVoice';
 import { BgmShuffleBag } from './bgmShuffle';
-import { GAMEPLAY_LIMITS, SFX_LEVELS, SFX_SAMPLES } from './config';
+import { GAMEPLAY_LIMITS, LANG_LA_DANCE, SFX_LEVELS, SFX_SAMPLES } from './config';
+import { DANCE_CATALOG, DANCE_CATALOG_MAP, getDanceRoutineMs } from './danceCatalog';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
 const MIC_DUCK_FACTOR = 0.25;
@@ -50,11 +51,108 @@ const DANCE_IDOL_MELODY: readonly number[] = [
 ];
 const DANCE_IDOL_BASS: readonly number[] = [130.81, 130.81, 110.0, 110.0, 87.31, 87.31, 98.0, 98.0];
 
-const DANCE_BPM_MAP: Readonly<Record<DanceStyle, number>> = {
-  heart_sway: 126,
-  groove_wave: 114,
-  party_hype: 138,
-  super_spin: 150,
+
+/** Accent sound layered on a pattern track. */
+type PatternAccent = 'clap_hey' | 'woodblock' | 'meow' | 'bubble' | 'chop' | 'pluck';
+
+/**
+ * Data-driven synth track for the newer dances (all original melodies): an 8th-note lead line, one bass
+ * note per beat, kick / snare steps inside each 8-step bar, offbeat hats and a style accent.
+ */
+interface PatternTrackSpec {
+  melody: readonly number[];
+  leadWave: OscillatorType;
+  leadGain: number;
+  /** Lead note length as a share of an 8th note (short = plucky). */
+  leadLength: number;
+  octaveShimmer: number;
+  bass: readonly number[];
+  kickSteps: readonly number[];
+  snareSteps: readonly number[];
+  hatGain: number;
+  accent: PatternAccent;
+  accentSteps: readonly number[];
+}
+
+/** Hây Hây cheer track: bass per beat (C C F G per bar) and the brass stab chords for beats 3 / 4. */
+const HAY_HAY_BASS: readonly number[] = [65.41, 65.41, 87.31, 98.0];
+const HAY_HAY_STABS: readonly (readonly number[])[] = [
+  [261.63, 329.63, 392.0],
+  [349.23, 440.0, 523.25],
+];
+
+/**
+ * Làng Lá music, A minor pentatonic (A C D E G), arranged in the dance's 3 phases (LANG_LA_DANCE):
+ * koto-like arpeggio intro (seals) -> driving run with a riser -> drop with a catchy lead hook (clones).
+ */
+const LANG_LA_KOTO_ARP: readonly number[] = [440.0, 523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 523.25];
+/** Drop hook on 8th notes (2 bars), 0 = rest. */
+const LANG_LA_HOOK: readonly number[] = [
+  880.0, 0, 1046.5, 1174.66, 1318.51, 0, 1174.66, 1046.5,
+  880.0, 0, 783.99, 880.0, 1046.5, 0, 880.0, 0,
+  880.0, 0, 1046.5, 1174.66, 1567.98, 0, 1318.51, 1174.66,
+  1046.5, 0, 1174.66, 1046.5, 880.0, 0, 0, 0,
+];
+/** Bass root per bar (Am - F - G - Am). */
+const LANG_LA_BASS_ROOTS: readonly number[] = [110.0, 87.31, 98.0, 110.0];
+
+const PATTERN_TRACKS: Partial<Record<DanceStyle, PatternTrackSpec>> = {
+  // "Mèo Meo": bouncy staccato sine melody with a gliding "meow" on every bar end
+  meo_meo: {
+    melody: [698.46, 0, 880.0, 0, 1046.5, 880.0, 698.46, 0, 783.99, 0, 932.33, 0, 880.0, 698.46, 587.33, 0],
+    leadWave: 'sine',
+    leadGain: 0.16,
+    leadLength: 0.55,
+    octaveShimmer: 0.06,
+    bass: [174.61, 174.61, 233.08, 261.63],
+    kickSteps: [0, 4],
+    snareSteps: [2, 6],
+    hatGain: 0.06,
+    accent: 'meow',
+    accentSteps: [7],
+  },
+  // "Rửa Tay": bubbly triangle tune with rising soap-bubble pops on offbeats
+  rua_tay: {
+    melody: [659.25, 783.99, 659.25, 523.25, 587.33, 0, 587.33, 0, 659.25, 783.99, 880.0, 783.99, 659.25, 0, 0, 0],
+    leadWave: 'triangle',
+    leadGain: 0.15,
+    leadLength: 0.8,
+    octaveShimmer: 0.05,
+    bass: [130.81, 164.81, 146.83, 196.0],
+    kickSteps: [0, 2, 4, 6],
+    snareSteps: [2, 6],
+    hatGain: 0.07,
+    accent: 'bubble',
+    accentSteps: [1, 3, 5, 7],
+  },
+  // "Chặt Thịt": driving 4-on-the-floor with a sharp chopping-board hit on every beat
+  chat_thit: {
+    melody: [392.0, 0, 0, 392.0, 0, 466.16, 0, 392.0, 349.23, 0, 0, 349.23, 0, 311.13, 0, 349.23],
+    leadWave: 'square',
+    leadGain: 0.08,
+    leadLength: 0.6,
+    octaveShimmer: 0.035,
+    bass: [98.0, 98.0, 87.31, 77.78],
+    kickSteps: [0, 2, 4, 6],
+    snareSteps: [2, 6],
+    hatGain: 0.1,
+    accent: 'chop',
+    accentSteps: [0, 2, 4, 6],
+  },
+  // "Tình Tang": folk-pop pentatonic plucks (zither-like) with a soft rim shuffle
+  tinh_tang: {
+    melody: [783.99, 880.0, 1046.5, 880.0, 783.99, 659.25, 587.33, 0, 659.25, 783.99, 659.25, 587.33, 523.25, 0, 587.33, 0],
+    leadWave: 'triangle',
+    leadGain: 0.17,
+    leadLength: 0.5,
+    octaveShimmer: 0.07,
+    bass: [130.81, 146.83, 164.81, 130.81],
+    kickSteps: [0, 5],
+    snareSteps: [4],
+    hatGain: 0.05,
+    accent: 'pluck',
+    accentSteps: [3, 7],
+  },
 };
 
 export class WebAudioSoundEngine {
@@ -93,6 +191,8 @@ export class WebAudioSoundEngine {
   /** Exclusive samples currently playing (frother), so they are not stacked and can be faded out. */
   private readonly activeSamples = new Map<SfxKind, { source: AudioBufferSourceNode; gain: GainNode }>();
   private samplesPreloadStarted = false;
+  /** Optional dance tracks dropped in as admin/public/audio/dance-<style>.mp3 (decoded once; missing = synth track). */
+  private readonly danceTrackBuffers = new Map<DanceStyle, AudioBuffer>();
   private activeMusicNodes: AudioNode[] = [];
   private activeSfxNodes: AudioNode[] = [];
   private unlockBound = false;
@@ -709,6 +809,20 @@ export class WebAudioSoundEngine {
   private preloadSamples(ctx: AudioContext): void {
     if (this.samplesPreloadStarted || typeof fetch === 'undefined') return;
     this.samplesPreloadStarted = true;
+    for (const entry of DANCE_CATALOG) {
+      void fetch(entry.musicFile)
+        .then((res) => {
+          const isAudio = res.ok && (res.headers.get('content-type') ?? '').startsWith('audio');
+          return isAudio ? res.arrayBuffer() : Promise.reject(new Error('no dance file'));
+        })
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => {
+          this.danceTrackBuffers.set(entry.style, buffer);
+        })
+        .catch(() => {
+          // No custom file: this dance keeps its built-in synth track
+        });
+    }
     for (const [kind, sample] of Object.entries(SFX_SAMPLES) as [SfxKind, { url: string }][]) {
       if (!sample.url) continue;
       void fetch(sample.url)
@@ -788,8 +902,8 @@ export class WebAudioSoundEngine {
       if (!this.musicEnabled) return true;
       const styleMap: Record<GiftTier, DanceStyle> = {
         SMALL: 'heart_sway',
-        MEDIUM: 'groove_wave',
-        LARGE: 'party_hype',
+        MEDIUM: 'hay_hay',
+        LARGE: 'lang_la',
         SUPER: 'super_spin',
       };
       const resolvedStyle = danceStyle ?? styleMap[tier];
@@ -872,6 +986,9 @@ export class WebAudioSoundEngine {
         break;
       case 'wake_pop':
         this.playWakePop(ctx);
+        break;
+      case 'smoke_poof':
+        this.playSmokePoof(ctx);
         break;
     }
     return true;
@@ -1359,6 +1476,52 @@ export class WebAudioSoundEngine {
     osc.stop(now + 0.19);
   }
 
+  /** Cartoon "BÙM!" smoke poof: low thump + a burst of filtered noise sweeping down. */
+  private playSmokePoof(ctx: AudioContext): void {
+    if (!this.masterGain) return;
+    const now = ctx.currentTime;
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(150, now);
+    thump.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+    thumpGain.gain.setValueAtTime(0.001, now);
+    thumpGain.gain.linearRampToValueAtTime(0.42, now + 0.008);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    thump.connect(thumpGain);
+    thumpGain.connect(this.masterGain);
+    thump.onended = () => {
+      thump.disconnect();
+      thumpGain.disconnect();
+    };
+    thump.start(now);
+    thump.stop(now + 0.32);
+
+    const len = Math.floor(ctx.sampleRate * 0.45);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buffer.getChannelData(0);
+    for (let i = 0; i < len; i += 1) ch[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3200, now);
+    lp.frequency.exponentialRampToValueAtTime(260, now + 0.42);
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.001, now);
+    noiseGain.gain.linearRampToValueAtTime(0.3, now + 0.015);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    noise.connect(lp);
+    lp.connect(noiseGain);
+    noiseGain.connect(this.masterGain);
+    noise.onended = () => {
+      noise.disconnect();
+      lp.disconnect();
+      noiseGain.disconnect();
+    };
+    noise.start(now);
+  }
+
   public stopBrewingSfx(): void {
     this.stopNodeList(this.activeSfxNodes);
     this.activeSfxNodes = [];
@@ -1381,15 +1544,10 @@ export class WebAudioSoundEngine {
     trackGain.connect(this.musicGain);
     this.activeTrackGain = trackGain;
 
-    const durationMap: Record<GiftTier, number> = {
-      SMALL: GAMEPLAY_LIMITS.DANCE_SMALL_DURATION_MS / 1000,
-      MEDIUM: GAMEPLAY_LIMITS.DANCE_MEDIUM_DURATION_MS / 1000,
-      LARGE: GAMEPLAY_LIMITS.DANCE_LARGE_DURATION_MS / 1000,
-      SUPER: GAMEPLAY_LIMITS.DANCE_SUPER_DURATION_MS / 1000,
-    };
-    const totalSec = durationMap[tier];
+    // Same length as the dance itself: one full routine of this style
+    const totalSec = getDanceRoutineMs(style) / 1000;
     const now = ctx.currentTime + 0.015;
-    const beatSec = 60 / DANCE_BPM_MAP[style];
+    const beatSec = 60 / DANCE_CATALOG_MAP[style].bpm;
 
     this.isDanceMusicPlaying = true;
     this.syncBgmGain();
@@ -1401,6 +1559,28 @@ export class WebAudioSoundEngine {
       this.isDanceMusicPlaying = false;
       this.syncBgmGain();
     }, Math.ceil((totalSec + 0.1) * 1000));
+
+    // A custom mp3 for this dance (admin/public/audio/dance-<style>.mp3) wins over the synth track
+    const customTrack = this.danceTrackBuffers.get(style);
+    if (customTrack) {
+      this.scheduleCustomDanceTrack(ctx, customTrack, now, totalSec);
+      return true;
+    }
+
+    if (style === 'hay_hay') {
+      this.scheduleHayHayTrack(ctx, now, totalSec, beatSec);
+      return true;
+    }
+    if (style === 'lang_la') {
+      this.scheduleLangLaTrack(ctx, now, totalSec, beatSec);
+      return true;
+    }
+
+    const patternSpec = PATTERN_TRACKS[style];
+    if (patternSpec) {
+      this.schedulePatternTrack(ctx, now, totalSec, beatSec, patternSpec);
+      return true;
+    }
 
     if (style === 'heart_sway') {
       this.schedulePopCuteTrack(ctx, now, totalSec, beatSec);
@@ -1419,6 +1599,358 @@ export class WebAudioSoundEngine {
 
     this.scheduleEdmPhonkTrack(ctx, now, totalSec, beatSec);
     return true;
+  }
+
+  /** Plays a dropped-in dance mp3 for the dance's length (looping if shorter), fading out at the end. */
+  private scheduleCustomDanceTrack(ctx: AudioContext, buffer: AudioBuffer, now: number, totalSec: number): void {
+    const dest = this.getMusicDestination();
+    if (!dest) return;
+    const source = ctx.createBufferSource();
+    const fade = ctx.createGain();
+    source.buffer = buffer;
+    source.loop = buffer.duration < totalSec;
+    fade.gain.setValueAtTime(1, now);
+    fade.gain.setValueAtTime(1, now + Math.max(0, totalSec - 0.45));
+    fade.gain.linearRampToValueAtTime(0.0001, now + totalSec);
+    source.connect(fade);
+    fade.connect(dest);
+    source.start(now);
+    source.stop(now + totalSec + 0.05);
+    this.trackMusicNode(source);
+  }
+
+  /**
+   * "Hây Hây" cheer track: four-on-the-floor kick, claps on 2 & 4, a voiced "HÂY!" chant on beats 1 & 2 of
+   * every bar (matching the fist punches), short brass stabs on beats 3 & 4 and offbeat hats.
+   */
+  private scheduleHayHayTrack(ctx: AudioContext, now: number, totalSec: number, beatSec: number): void {
+    const totalBeats = Math.max(4, Math.floor(totalSec / beatSec));
+    this.scheduleVocalHey(ctx, now, 233.08);
+    for (let b = 0; b < totalBeats; b += 1) {
+      const t = now + b * beatSec;
+      const barBeat = b % 4;
+      this.scheduleKickDrum(ctx, t, 150, 45, 0.3, 0.14);
+      this.scheduleWarmSubBass(ctx, t + 0.01, HAY_HAY_BASS[barBeat], 0.26, beatSec * 0.85);
+      if (barBeat === 1 || barBeat === 3) {
+        this.scheduleMusicPercussion(ctx, t, 2300, 0.2, 0.07);
+        this.scheduleMusicPercussion(ctx, t + 0.012, 1200, 0.14, 0.06);
+      }
+      if (barBeat <= 1) {
+        this.scheduleVocalHey(ctx, t + 0.005, barBeat === 0 ? 220.0 : 246.94);
+      } else {
+        const chord = HAY_HAY_STABS[Math.floor(b / 4) % HAY_HAY_STABS.length];
+        this.scheduleBrassStab(ctx, t + beatSec * 0.5, chord, beatSec * 0.32);
+      }
+      this.scheduleMusicPercussion(ctx, t + beatSec * 0.5, 6800, 0.08, 0.03);
+    }
+  }
+
+  /**
+   * "Vũ Điệu Làng Lá" track, following the dance phases (LANG_LA_DANCE.SEAL_END / RUN_END):
+   * 1. seals: koto-like pentatonic arpeggio, soft taiko, shaker - a mysterious build;
+   * 2. run: four-on-the-floor, 16th hats, rolling 8th bass, riser + snare roll into the drop;
+   * 3. poof / clones: the drop - punchy kick, claps on 2 & 4, pumping bass, lead hook, taiko accents.
+   */
+  private scheduleLangLaTrack(ctx: AudioContext, now: number, totalSec: number, beatSec: number): void {
+    const totalBeats = Math.max(4, Math.floor(totalSec / beatSec));
+    const eighthSec = beatSec * 0.5;
+    const sixteenthSec = beatSec * 0.25;
+    const sealEndBeat = Math.round(totalBeats * LANG_LA_DANCE.SEAL_END);
+    const dropBeat = Math.round(totalBeats * LANG_LA_DANCE.RUN_END);
+    const riserBeats = Math.min(4, dropBeat - sealEndBeat);
+
+    this.scheduleTaiko(ctx, now, 0.3);
+    for (let b = 0; b < totalBeats; b += 1) {
+      const t = now + b * beatSec;
+      const barBeat = b % 4;
+      const root = LANG_LA_BASS_ROOTS[Math.floor(b / 4) % LANG_LA_BASS_ROOTS.length];
+
+      if (b < sealEndBeat) {
+        // Phase 1: mysterious build
+        if (barBeat === 0 || barBeat === 2) this.scheduleTaiko(ctx, t, barBeat === 0 ? 0.24 : 0.16);
+        if (barBeat === 0) this.scheduleWarmSubBass(ctx, t, root, 0.16, beatSec * 3.6);
+        for (let e = 0; e < 2; e += 1) {
+          const note = LANG_LA_KOTO_ARP[(b * 2 + e) % LANG_LA_KOTO_ARP.length];
+          this.scheduleKotoPluck(ctx, t + e * eighthSec, note, 0.085, eighthSec * 1.6);
+        }
+        this.scheduleMusicPercussion(ctx, t + eighthSec, 6200, 0.05, 0.03);
+        continue;
+      }
+
+      if (b < dropBeat) {
+        // Phase 2: driving run
+        this.scheduleKickDrum(ctx, t, 145, 46, 0.26, 0.12);
+        for (let e = 0; e < 2; e += 1) {
+          this.scheduleWarmSubBass(ctx, t + e * eighthSec + 0.01, root * (e === 1 ? 2 : 1), 0.2, eighthSec * 0.9);
+          const note = LANG_LA_KOTO_ARP[(b * 2 + e) % LANG_LA_KOTO_ARP.length];
+          this.scheduleKotoPluck(ctx, t + e * eighthSec, note * 2, 0.05, eighthSec);
+        }
+        for (let s16 = 1; s16 < 4; s16 += 1) {
+          this.scheduleMusicPercussion(ctx, t + s16 * sixteenthSec, 7000, s16 === 2 ? 0.08 : 0.05, 0.025);
+        }
+        if (barBeat === 1 || barBeat === 3) this.scheduleMusicPercussion(ctx, t, 2400, 0.14, 0.06);
+        const beatsToDrop = dropBeat - b;
+        if (beatsToDrop === riserBeats) this.scheduleRiser(ctx, t, riserBeats * beatSec);
+        if (beatsToDrop <= 2) {
+          // Snare roll speeding into the drop
+          const hits = beatsToDrop === 1 ? 4 : 2;
+          for (let h = 0; h < hits; h += 1) {
+            this.scheduleMusicPercussion(ctx, t + (h * beatSec) / hits, 2600, 0.1 + h * 0.03, 0.05);
+          }
+        }
+        continue;
+      }
+
+      // Phase 3: the drop (starts with the smoke poof)
+      const dropBar = Math.floor((b - dropBeat) / 4);
+      if (b === dropBeat) {
+        this.scheduleMusicPercussion(ctx, t, 3800, 0.2, 0.25);
+        this.scheduleTaiko(ctx, t, 0.36);
+      } else if (barBeat === 0) {
+        this.scheduleTaiko(ctx, t, 0.22);
+      }
+      this.scheduleKickDrum(ctx, t, 155, 42, 0.32, 0.14);
+      if (barBeat === 1 || barBeat === 3) {
+        this.scheduleMusicPercussion(ctx, t, 2300, 0.2, 0.07);
+        this.scheduleMusicPercussion(ctx, t + 0.012, 1200, 0.12, 0.06);
+      }
+      // Pumping offbeat bass + offbeat open hat
+      this.scheduleWarmSubBass(ctx, t + eighthSec, root, 0.28, eighthSec * 0.95);
+      this.scheduleMusicPercussion(ctx, t + eighthSec, 7400, 0.09, 0.06);
+      for (let e = 0; e < 2; e += 1) {
+        const hookIdx = ((b - dropBeat) * 2 + e) % LANG_LA_HOOK.length;
+        const note = LANG_LA_HOOK[hookIdx];
+        if (note > 0) this.scheduleLeadPluck(ctx, t + e * eighthSec, note, eighthSec * 0.95);
+      }
+      if (dropBar % 2 === 1 && barBeat === 3) this.scheduleMusicPercussion(ctx, t + eighthSec, 2600, 0.12, 0.05);
+    }
+  }
+
+  /** Koto-like pluck: bright triangle + soft octave, fast decay with a tiny pitch drop. */
+  private scheduleKotoPluck(ctx: AudioContext, t: number, freq: number, peakGain: number, durationSec: number): void {
+    const dest = this.getMusicDestination();
+    if (!dest) return;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(peakGain, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + durationSec);
+    gain.connect(dest);
+    const body = ctx.createOscillator();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(freq * 1.01, t);
+    body.frequency.exponentialRampToValueAtTime(freq, t + 0.04);
+    const ring = ctx.createOscillator();
+    const ringGain = ctx.createGain();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(freq * 2, t);
+    ringGain.gain.value = 0.35;
+    body.connect(gain);
+    ring.connect(ringGain);
+    ringGain.connect(gain);
+    body.start(t);
+    ring.start(t);
+    body.stop(t + durationSec + 0.02);
+    ring.stop(t + durationSec + 0.02);
+    this.trackMusicNode(body);
+    this.trackMusicNode(ring);
+  }
+
+  /** Lead hook voice: square + detuned saw through a closing low-pass (soft "anime synth" pluck). */
+  private scheduleLeadPluck(ctx: AudioContext, t: number, freq: number, durationSec: number): void {
+    const dest = this.getMusicDestination();
+    if (!dest) return;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(3600, t);
+    filter.frequency.exponentialRampToValueAtTime(1300, t + durationSec);
+    filter.Q.value = 2;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.085, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.02, t + durationSec * 0.6);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + durationSec);
+    filter.connect(gain);
+    gain.connect(dest);
+    const types: readonly OscillatorType[] = ['square', 'sawtooth'];
+    for (let i = 0; i < types.length; i += 1) {
+      const osc = ctx.createOscillator();
+      osc.type = types[i];
+      osc.frequency.setValueAtTime(freq * (i === 0 ? 1 : 1.006), t);
+      osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + durationSec + 0.02);
+      this.trackMusicNode(osc);
+    }
+  }
+
+  /** White-noise riser sweeping up into a drop. */
+  private scheduleRiser(ctx: AudioContext, t: number, durationSec: number): void {
+    const dest = this.getMusicDestination();
+    if (!dest) return;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buffer.getChannelData(0);
+    for (let i = 0; i < len; i += 1) ch[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(500, t);
+    bp.frequency.exponentialRampToValueAtTime(7000, t + durationSec);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.exponentialRampToValueAtTime(0.16, t + durationSec * 0.95);
+    gain.gain.linearRampToValueAtTime(0.001, t + durationSec);
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(dest);
+    noise.start(t);
+    this.trackMusicNode(noise);
+  }
+
+  /**
+   * Voiced chant ("HÂY!"): two detuned sawtooth voices through gliding vowel formants (ah -> ay), with a
+   * breathy "h" onset; reads as a short crowd shout.
+   */
+  private scheduleVocalHey(ctx: AudioContext, t: number, pitchHz: number): void {
+    const dest = this.getMusicDestination();
+    if (!dest) return;
+    const durationSec = 0.26;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.001, t);
+    out.gain.linearRampToValueAtTime(0.32, t + 0.03);
+    out.gain.setValueAtTime(0.32, t + 0.12);
+    out.gain.exponentialRampToValueAtTime(0.001, t + durationSec);
+    out.connect(dest);
+
+    const formants: readonly [number, number, number][] = [
+      [760, 420, 7],
+      [1250, 2150, 9],
+    ];
+    const voiceBus = ctx.createGain();
+    voiceBus.gain.value = 0.5;
+    for (const [from, to, q] of formants) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = q;
+      bp.frequency.setValueAtTime(from, t);
+      bp.frequency.linearRampToValueAtTime(to, t + durationSec * 0.8);
+      voiceBus.connect(bp);
+      bp.connect(out);
+    }
+    for (const detune of [1, 1.012]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(pitchHz * 1.08 * detune, t);
+      osc.frequency.exponentialRampToValueAtTime(pitchHz * 0.86 * detune, t + durationSec);
+      osc.connect(voiceBus);
+      osc.start(t);
+      osc.stop(t + durationSec + 0.02);
+      this.trackMusicNode(osc);
+    }
+    this.scheduleMusicPercussion(ctx, t, 1800, 0.07, 0.045);
+  }
+
+  private scheduleBrassStab(ctx: AudioContext, t: number, freqs: readonly number[], durationSec: number): void {
+    const dest = this.getMusicDestination();
+    if (!dest) return;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2600, t);
+    filter.frequency.exponentialRampToValueAtTime(900, t + durationSec);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.09, t + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + durationSec);
+    filter.connect(gain);
+    gain.connect(dest);
+    for (const f of freqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t);
+      osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + durationSec + 0.02);
+      this.trackMusicNode(osc);
+    }
+  }
+
+  /** Big low drum with a pitch drop and a skin-slap noise layer. */
+  private scheduleTaiko(ctx: AudioContext, t: number, peakGain: number): void {
+    this.scheduleKickDrum(ctx, t, 135, 52, peakGain, 0.42);
+    this.scheduleMusicPercussion(ctx, t, 420, peakGain * 0.5, 0.12);
+  }
+
+  /** Data-driven track for the newer dances (see PATTERN_TRACKS). */
+  private schedulePatternTrack(
+    ctx: AudioContext,
+    now: number,
+    totalSec: number,
+    beatSec: number,
+    spec: PatternTrackSpec
+  ): void {
+    const eighthSec = beatSec * 0.5;
+    const totalEighths = Math.max(8, Math.floor(totalSec / eighthSec));
+
+    // Short opening hit so the dance starts on a clear downbeat
+    this.scheduleKickDrum(ctx, now, 165, 42, 0.28, 0.18);
+    this.scheduleMusicPercussion(ctx, now, 3600, 0.14, 0.12);
+
+    for (let i = 0; i < totalEighths; i += 1) {
+      const t = now + i * eighthSec;
+      const step = i % 8;
+
+      const melFreq = spec.melody[i % spec.melody.length];
+      if (melFreq > 0) {
+        this.scheduleMusicTone(ctx, t, melFreq, spec.leadWave, spec.leadGain, eighthSec * spec.leadLength);
+        this.scheduleMusicTone(ctx, t, melFreq * 2, 'sine', spec.octaveShimmer, eighthSec * 0.45);
+      }
+
+      if (step % 2 === 0) {
+        const beatIdx = Math.floor(i / 2);
+        const bassFreq = spec.bass[beatIdx % spec.bass.length];
+        this.scheduleWarmSubBass(ctx, t + 0.012, bassFreq, 0.25, beatSec * 0.8);
+      }
+      if (spec.kickSteps.includes(step)) {
+        this.scheduleKickDrum(ctx, t, 150, 44, 0.26, 0.12);
+      }
+      if (spec.snareSteps.includes(step)) {
+        this.scheduleMusicPercussion(ctx, t, 2500, 0.17, 0.07);
+      }
+      if (step % 2 === 1) {
+        this.scheduleMusicPercussion(ctx, t, 6600, spec.hatGain, 0.035);
+      }
+      if (spec.accentSteps.includes(step)) {
+        this.schedulePatternAccent(ctx, t, spec.accent, eighthSec);
+      }
+    }
+  }
+
+  private schedulePatternAccent(ctx: AudioContext, t: number, accent: PatternAccent, eighthSec: number): void {
+    switch (accent) {
+      case 'clap_hey':
+        this.scheduleMusicPercussion(ctx, t, 2300, 0.2, 0.07);
+        this.schedulePopChirp(ctx, t + 0.01, 330, 620, 0.1, 0.11);
+        break;
+      case 'woodblock':
+        this.schedulePhonkCowbell(ctx, t, 1180, 0.08, 0.06);
+        break;
+      case 'meow':
+        this.schedulePopChirp(ctx, t, 980, 620, 0.11, eighthSec * 0.9);
+        break;
+      case 'bubble':
+        this.schedulePopChirp(ctx, t, 600, 1500, 0.07, 0.07);
+        break;
+      case 'chop':
+        this.scheduleMusicPercussion(ctx, t, 1350, 0.2, 0.05);
+        break;
+      case 'pluck':
+        this.scheduleMusicTone(ctx, t, 1567.98, 'triangle', 0.08, eighthSec * 0.4);
+        break;
+      default:
+        break;
+    }
   }
 
   private getMusicDestination(): AudioNode | null {

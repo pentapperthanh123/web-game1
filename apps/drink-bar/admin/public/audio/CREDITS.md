@@ -44,6 +44,27 @@ Each file was loudness-normalized to about -17 LUFS to match the other tracks.
 | kpop-seoul-skyline.mp3 | Seoul Skyline – Lofi K-pop Beats | Ultrafi | <https://pixabay.com/music/funk-seoul-skyline-lofi-k-pop-beats-for-focus-amp-study-476583/> |
 | kpop-sweet-escape.mp3 | Sweet Escape – K-pop Music | kontraa | <https://pixabay.com/music/upbeat-sweet-escape-k-pop-music-239117/> |
 
+# Dance music
+
+Every barista dance has its own built-in synth track (original melodies in `shared/soundEngine.ts`), so nothing
+here needs a license. To use a different song for a dance, save it as `dance-<style>.mp3` in this folder and
+reload the stage; it then plays instead of the synth track (looped or cut to the dance length). Remove the file
+to go back to the synth track. Only add songs you have the rights to stream: well-known TikTok hits are
+copyrighted and can get the live muted.
+
+| File name | Dance (gift) |
+|---|---|
+| dance-heart_sway.mp3 | Bắn Tim (Rose) |
+| dance-hay_hay.mp3 | Hây Hây (TikTok) |
+| dance-lang_la.mp3 | Làng Lá (GG) |
+| dance-meo_meo.mp3 | Mèo Meo (Ice Cream Cone) |
+| dance-rua_tay.mp3 | Rửa Tay (Thumbs Up) |
+| dance-groove_wave.mp3 | Sóng Tay (Finger Heart) |
+| dance-chat_thit.mp3 | Chặt Thịt (Okay) |
+| dance-tinh_tang.mp3 | Tình Tang (Peach) |
+| dance-party_hype.mp3 | Quẩy Nhiệt (Rosa) |
+| dance-super_spin.mp3 | Vũ Đạo Idol (Drip Brewing) |
+
 # Character sound effects
 
 `sfx-ready-bell.mp3`, `sfx-yawn.mp3` and `sfx-startled.mp3` (an anime-style "!" cue) are synthesized in-house by

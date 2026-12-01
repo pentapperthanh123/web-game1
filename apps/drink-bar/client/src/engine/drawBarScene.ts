@@ -1,3 +1,4 @@
+import { DANCE_CATALOG_MAP } from '@shared/danceCatalog';
 import {
   DRINK_BAR_PALETTE,
   FROG_MASCOT,
@@ -313,6 +314,10 @@ function renderBackdropInternal(
     archRimStroke = `rgba(127, 200, 217, ${(0.4 + archBeat * 0.35).toFixed(2)})`;
   } else if (equip.danceStyle === 'heart_sway') {
     archRimStroke = `rgba(244, 166, 190, ${(0.4 + archBeat * 0.35).toFixed(2)})`;
+  } else if (equip.danceStyle) {
+    // Newer dances: the arch rim takes the dance's accent color and pulses on the beat
+    archRimStroke = DANCE_CATALOG_MAP[equip.danceStyle].accentColors[0];
+    ctx.globalAlpha = 0.45 + archBeat * 0.4;
   }
   ctx.strokeStyle = archRimStroke;
   ctx.lineWidth = equip.danceStyle === 'super_spin' ? 3.0 + archBeat * 2.8 : equip.danceStyle === 'party_hype' ? 2.4 + archBeat * 2.2 : 2.4;
@@ -322,6 +327,7 @@ function renderBackdropInternal(
   ctx.moveTo(99, COUNTER_TOP_Y - 2);
   ctx.lineTo(99, 344);
   ctx.stroke();
+  ctx.globalAlpha = 1;
 
   // Soft warm ambient light halo behind back shelves (syncs gently to beat during Quẩy Nhiệt / Vũ Đạo Idol)
   const isHighEnergyDance = equip.danceStyle === 'party_hype' || equip.danceStyle === 'super_spin';

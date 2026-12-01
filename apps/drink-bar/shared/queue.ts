@@ -1,3 +1,4 @@
+import { DANCE_CATALOG_MAP, getDanceRoutineMs, resolveDanceStyleForGift } from './danceCatalog';
 import {
   formatHousePickLine,
   HOUSE_PICK_BUBBLE,
@@ -99,24 +100,19 @@ const TIER_RANK: Record<GiftTier, number> = {
 
 const TIER_TO_DANCE_STYLE: Record<GiftTier, DanceStyle> = {
   SMALL: 'heart_sway',
-  MEDIUM: 'groove_wave',
-  LARGE: 'party_hype',
+  MEDIUM: 'hay_hay',
+  LARGE: 'lang_la',
   SUPER: 'super_spin',
 };
 
-const DANCE_STYLE_TO_TIER: Record<DanceStyle, GiftTier> = {
-  heart_sway: 'SMALL',
-  groove_wave: 'MEDIUM',
-  party_hype: 'LARGE',
-  super_spin: 'SUPER',
-};
+/** Default dance per tier (Admin tier tests); gifts pick their dance by gift name (danceCatalog.ts). */
 
 export function resolveDanceStyleForTier(tier: GiftTier): DanceStyle {
   return TIER_TO_DANCE_STYLE[tier];
 }
 
 export function resolveTierForDanceStyle(style: DanceStyle): GiftTier {
-  return DANCE_STYLE_TO_TIER[style];
+  return DANCE_CATALOG_MAP[style].manualTier;
 }
 
 export interface QueueTtsHint {
@@ -213,14 +209,9 @@ export function computeCrowdShowcaseMs(_waitingCount: number, isTurboActive = fa
     : GAMEPLAY_LIMITS.SHOWCASE_DURATION_MS;
 }
 
-export function getDanceDurationMs(tier: GiftTier): number {
-  const durationMap: Record<GiftTier, number> = {
-    SMALL: GAMEPLAY_LIMITS.DANCE_SMALL_DURATION_MS,
-    MEDIUM: GAMEPLAY_LIMITS.DANCE_MEDIUM_DURATION_MS,
-    LARGE: GAMEPLAY_LIMITS.DANCE_LARGE_DURATION_MS,
-    SUPER: GAMEPLAY_LIMITS.DANCE_SUPER_DURATION_MS,
-  };
-  return durationMap[tier];
+/** A dance lasts one full routine of its style, so the barista always finishes the moves before stopping. */
+export function getDanceDurationMs(style: DanceStyle): number {
+  return getDanceRoutineMs(style);
 }
 
 function toActiveDrink(order: DrinkOrder, now: number, mishap: DrinkMishap | null = null): ActiveDrink {
@@ -1744,7 +1735,7 @@ function startLikeDanceOnState(
   now: number
 ): DrinkBarLiveState {
   const style = milestone.danceStyle ?? 'heart_sway';
-  const danceUntil = now + (milestone.durationMs ?? GAMEPLAY_LIMITS.DANCE_SMALL_DURATION_MS);
+  const danceUntil = now + getDanceDurationMs(style);
   const msg = getMessages(state.config.language);
   const text = milestone.kind === 'LIKE_DANCE_2' ? msg.likeMilestoneDance2Speech : msg.likeMilestoneDance1Speech;
   return {
@@ -1922,7 +1913,8 @@ export function applyGiftToState(
   user: ViewerProfile,
   coins: number,
   now: number,
-  eventId?: string
+  eventId?: string,
+  giftName?: string
 ): QueueTransitionResult {
   // Every stage instance (OBS + admin preview) receives the same gift and they sync snapshots;
   // skip a gift whose id is already in this state so a peer's snapshot plus our own copy count it once
@@ -2012,8 +2004,9 @@ export function applyGiftToState(
   );
 
   // Step 4: Queue or trigger TikTok Dance — if already dancing, queue as pending so current song & thank-you finish completely first
-  const danceDurationMs = getDanceDurationMs(tier);
-  const nextStyle = resolveDanceStyleForTier(tier);
+  // Each board gift has its own dance; other gifts pick one from the same price group (same pick on every stage)
+  const nextStyle = resolveDanceStyleForGift(giftName, coins, eventId ?? `${userId}_${now}`);
+  const danceDurationMs = getDanceDurationMs(nextStyle);
   const thanksText = formatShortThanks(
     normalizedUser.nickname,
     state.config.language,
@@ -2175,7 +2168,7 @@ export function triggerManualTikTokDance(
 ): QueueTransitionResult {
   const effectiveTier = requestedStyle ? resolveTierForDanceStyle(requestedStyle) : tier;
   const effectiveStyle = requestedStyle ?? resolveDanceStyleForTier(effectiveTier);
-  const danceDurationMs = getDanceDurationMs(effectiveTier);
+  const danceDurationMs = getDanceDurationMs(effectiveStyle);
   const thanksText = formatShortThanks(
     'TikTok Dance',
     state.config.language,

@@ -1,34 +1,32 @@
 import React, { useEffect, useState } from 'react';
 import { MessageCircle, Music, UserPlus, type LucideIcon } from 'lucide-react';
-import { GIFT_TIER_THRESHOLDS, MENU_ORDER_SPOTLIGHT_MS, MENU_TAB_CYCLE_MS } from '@shared/config';
+import { MENU_ORDER_SPOTLIGHT_MS, MENU_TAB_CYCLE_MS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
-import { getMessages } from '@shared/i18n';
+import { getDanceDisplayName, getMessages } from '@shared/i18n';
 import { DRINK_CATEGORIES, getRecipesByCategory, RECIPE_MAP } from '@shared/recipes';
 import { ToppingProductThumb } from '@shared/ToppingProductThumb';
 import { TOPPING_LIST } from '@shared/toppings';
-import type { RecipeId } from '@shared/types';
+import type { DanceStyle, RecipeId } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
-// Real TikTok gift icons (1 / 5 / 10 / 20 coins), bundled so the stage never depends on TikTok's CDN
+// Real TikTok gift icons (1 / 10 coins), bundled so the stage never depends on TikTok's CDN
 import GIFT_IMAGE_ROSE from '@shared/assets/gifts/rose.webp';
-import GIFT_IMAGE_FINGER_HEART from '@shared/assets/gifts/finger-heart.webp';
-import GIFT_IMAGE_ROSA from '@shared/assets/gifts/rosa.webp';
-import GIFT_IMAGE_PERFUME from '@shared/assets/gifts/perfume.webp';
+import GIFT_IMAGE_TIKTOK from '@shared/assets/gifts/tiktok.webp';
+import GIFT_IMAGE_GG from '@shared/assets/gifts/gg.webp';
+import GIFT_IMAGE_DRIP_BREWING from '@shared/assets/gifts/drip-brewing.webp';
 
 interface DanceGuideRow {
-  labelKey: 'btnDanceSmall' | 'btnDanceMedium' | 'btnDanceLarge' | 'btnDanceSuper';
-  /** Coin value that unlocks this dance (the tier minimum). */
-  minValue: number;
-  /** Real TikTok gift sold at exactly `minValue` coins, so viewers can picture what to send. */
+  style: DanceStyle;
+  /** The real TikTok gift that starts this dance (see DANCE_CATALOG in shared/danceCatalog.ts). */
   giftImage: string;
-  giftNameKey: 'giftRoseName' | 'giftFingerHeartName' | 'giftRosaName' | 'giftPerfumeName';
   rowClass: string;
 }
 
+/** The active dances (same order as ACTIVE_DANCE_CATALOG). */
 const DANCE_GUIDE_ROWS: readonly DanceGuideRow[] = [
-  { labelKey: 'btnDanceSmall', minValue: GIFT_TIER_THRESHOLDS.SMALL_MIN, giftImage: GIFT_IMAGE_ROSE, giftNameKey: 'giftRoseName', rowClass: 'bg-[#FFF2F6] text-[#9E3A5A]' },
-  { labelKey: 'btnDanceMedium', minValue: GIFT_TIER_THRESHOLDS.MEDIUM_MIN, giftImage: GIFT_IMAGE_FINGER_HEART, giftNameKey: 'giftFingerHeartName', rowClass: 'bg-[#E8F6FA] text-[#1E6A7E]' },
-  { labelKey: 'btnDanceLarge', minValue: GIFT_TIER_THRESHOLDS.LARGE_MIN, giftImage: GIFT_IMAGE_ROSA, giftNameKey: 'giftRosaName', rowClass: 'bg-[#FFF4C8] text-[#8A5200]' },
-  { labelKey: 'btnDanceSuper', minValue: GIFT_TIER_THRESHOLDS.SUPER_MIN, giftImage: GIFT_IMAGE_PERFUME, giftNameKey: 'giftPerfumeName', rowClass: 'bg-[#F9ECFF] text-[#802078]' },
+  { style: 'heart_sway', giftImage: GIFT_IMAGE_ROSE, rowClass: 'bg-[#FFF2F6] text-[#9E3A5A]' },
+  { style: 'hay_hay', giftImage: GIFT_IMAGE_TIKTOK, rowClass: 'bg-[#EAF7FB] text-[#1E6A7E]' },
+  { style: 'lang_la', giftImage: GIFT_IMAGE_GG, rowClass: 'bg-[#EDF8E6] text-[#3F6B22]' },
+  { style: 'super_spin', giftImage: GIFT_IMAGE_DRIP_BREWING, rowClass: 'bg-[#F9ECFF] text-[#802078]' },
 ];
 
 const BOARD_OUTLINE = '#3B2820';
@@ -297,27 +295,25 @@ export const LeftCtaGuidePanel: React.FC = () => {
           headerTo="#FAD878"
           isCompactBody
         >
-          {/* Same names as the Admin dance buttons; each row pictures the real gift at that coin value */}
+          {/* Each row: the real gift that starts the dance + the dance name (same names as the Admin buttons) */}
           <div className="space-y-[3px] leading-tight">
-            {DANCE_GUIDE_ROWS.map(({ labelKey, minValue, giftImage, giftNameKey, rowClass }) => (
-              <div
-                key={labelKey}
-                className={`rounded-full border border-[#3B2820]/35 pl-[2px] pr-[3px] py-[1px] flex items-center justify-between gap-1 ${rowClass}`}
-              >
-                <span className="flex items-center gap-[3px] text-[11.5px] font-black tracking-tight min-w-0">
+            {DANCE_GUIDE_ROWS.map(({ style, giftImage, rowClass }) => {
+              const danceName = getDanceDisplayName(style, language);
+              return (
+                <div
+                  key={style}
+                  className={`rounded-full border border-[#3B2820]/35 pl-[2px] pr-2 py-[1px] flex items-center gap-1 ${rowClass}`}
+                >
                   <img
                     src={giftImage}
-                    alt={msg[giftNameKey]}
+                    alt={danceName}
                     draggable={false}
                     className="w-[26px] h-[26px] object-contain shrink-0 drop-shadow-[0_1px_1px_rgba(59,40,32,0.3)]"
                   />
-                  <span className="truncate">{msg[labelKey]}</span>
-                </span>
-                <span className="shrink-0 min-w-[24px] text-center rounded-full bg-gradient-to-b from-[#FFF1C2] to-[#F7C95B] border border-[#3B2820]/60 px-1 py-[3px] text-[11px] font-black text-[#3B2820] leading-none">
-                  {minValue}
-                </span>
-              </div>
-            ))}
+                  <span className="truncate text-[11.5px] font-black tracking-tight leading-[1.3]">{danceName}</span>
+                </div>
+              );
+            })}
           </div>
         </CafeBoard>
       </aside>

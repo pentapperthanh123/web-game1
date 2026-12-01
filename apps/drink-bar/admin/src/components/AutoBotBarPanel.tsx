@@ -21,7 +21,8 @@ import {
 import { GAMEPLAY_LIMITS } from '@shared/config';
 import { pickVirtualGuestName } from '@shared/virtualGuests';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
-import { getMessages, getPaceLabel } from '@shared/i18n';
+import { getDanceDisplayName, getMessages, getPaceLabel } from '@shared/i18n';
+import { ACTIVE_DANCE_CATALOG } from '@shared/danceCatalog';
 import {
   DRINK_CATEGORIES,
   getRecipesByCategory,
@@ -85,37 +86,19 @@ const QUICK_CHAT_PRESETS: readonly string[] = [
   'soda nha đam',
 ];
 
-const DANCE_TIER_BUTTONS: readonly {
-  tier: GiftTier;
-  style: DanceStyle;
-  bgClass: string;
-  labelKey: 'btnDanceSmall' | 'btnDanceMedium' | 'btnDanceLarge' | 'btnDanceSuper';
-}[] = [
-  {
-    tier: 'SMALL',
-    style: 'heart_sway',
-    bgClass: 'bg-[#FDE0C6] hover:bg-[#FBD1AC] text-[#3B2820]',
-    labelKey: 'btnDanceSmall',
-  },
-  {
-    tier: 'MEDIUM',
-    style: 'groove_wave',
-    bgClass: 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235F70]',
-    labelKey: 'btnDanceMedium',
-  },
-  {
-    tier: 'LARGE',
-    style: 'party_hype',
-    bgClass: 'bg-[#F0788C] hover:bg-[#E5667B] text-[#FFFDF9]',
-    labelKey: 'btnDanceLarge',
-  },
-  {
-    tier: 'SUPER',
-    style: 'super_spin',
-    bgClass: 'bg-[#AB47BC] hover:bg-[#9C27B0] text-[#FFFDF9]',
-    labelKey: 'btnDanceSuper',
-  },
-];
+/** One test button per dance (same order and names as the stage dance board). */
+const DANCE_BUTTON_CLASSES: Readonly<Record<DanceStyle, string>> = {
+  heart_sway: 'bg-[#FDE0C6] hover:bg-[#FBD1AC] text-[#3B2820]',
+  hay_hay: 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235F70]',
+  lang_la: 'bg-[#FFE7CC] hover:bg-[#FFD9AD] text-[#7A4210]',
+  meo_meo: 'bg-[#FFE0EC] hover:bg-[#FFCFE0] text-[#8E3563]',
+  rua_tay: 'bg-[#DDF0FF] hover:bg-[#C9E6FF] text-[#2A5F8A]',
+  groove_wave: 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235F70]',
+  chat_thit: 'bg-[#FFE3D1] hover:bg-[#FFD3B8] text-[#8A3E18]',
+  tinh_tang: 'bg-[#FFE0E6] hover:bg-[#FFCCD6] text-[#9A3550]',
+  party_hype: 'bg-[#F0788C] hover:bg-[#E5667B] text-[#FFFDF9]',
+  super_spin: 'bg-[#AB47BC] hover:bg-[#9C27B0] text-[#FFFDF9]',
+};
 
 export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
   language,
@@ -485,15 +468,15 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-          {DANCE_TIER_BUTTONS.map((item) => (
+          {ACTIVE_DANCE_CATALOG.map((entry) => (
             <button
-              key={item.style}
+              key={entry.style}
               type="button"
-              onClick={() => triggerTikTokDanceTest(item.tier, item.style)}
-              className={`bar-btn ${item.bgClass} px-2 py-1.5 text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer`}
+              onClick={() => triggerTikTokDanceTest(entry.manualTier, entry.style)}
+              className={`bar-btn ${DANCE_BUTTON_CLASSES[entry.style]} px-2 py-1.5 text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer`}
             >
               <Music className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{msg[item.labelKey]}</span>
+              <span className="truncate">{getDanceDisplayName(entry.style, language)}</span>
             </button>
           ))}
         </div>

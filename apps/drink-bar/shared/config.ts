@@ -127,9 +127,8 @@ export interface LikeMilestoneSpec {
   kind: LikeMilestoneKind;
   /** Hearts within the current cycle at which this milestone fires. */
   threshold: number;
-  /** Like dances only: which gift dance animation to borrow and for how long. */
+  /** Like dances only: which gift dance to borrow (it runs its full routine). */
   danceStyle?: DanceStyle;
-  durationMs?: number;
 }
 
 /** One like cycle runs 0 → LIKE_CYCLE_MAX hearts; reaching it wraps the counter (remainder kept). */
@@ -138,8 +137,8 @@ export const LIKE_CYCLE_MAX = 1000;
 /** Ordered milestone ladder within one like cycle. Nhảy 3/4 stay gift-only on purpose. */
 export const LIKE_MILESTONES: readonly LikeMilestoneSpec[] = [
   { kind: 'SPEED_BOOST', threshold: 100 },
-  { kind: 'LIKE_DANCE_1', threshold: 500, danceStyle: 'heart_sway', durationMs: 5000 },
-  { kind: 'LIKE_DANCE_2', threshold: LIKE_CYCLE_MAX, danceStyle: 'groove_wave', durationMs: 8000 },
+  { kind: 'LIKE_DANCE_1', threshold: 500, danceStyle: 'heart_sway' },
+  { kind: 'LIKE_DANCE_2', threshold: LIKE_CYCLE_MAX, danceStyle: 'hay_hay' },
 ];
 
 /** Admin test buttons (+100 Tim / +500 Tim) for stepping through the like milestones. */
@@ -362,11 +361,8 @@ export const GAMEPLAY_LIMITS = {
   TURBO_BREW_DURATION_MS: 16000,
   TURBO_BREW_MULTIPLIER: 1.85,
   TURBO_SHOWCASE_DURATION_MS: 1850,
-  DANCE_SMALL_DURATION_MS: 4800,
-  DANCE_MEDIUM_DURATION_MS: 5600,
-  DANCE_LARGE_DURATION_MS: 6500,
-  DANCE_SUPER_DURATION_MS: 7800,
-  DANCE_MAX_DURATION_MS: 8800,
+  /** Safety cap; a dance normally lasts exactly one full routine of its style (see shared/danceCatalog.ts). */
+  DANCE_MAX_DURATION_MS: 12000,
   DANCE_BURST_EXTEND_MS: 1200,
   DANCE_TRANSITION_MS: 200,
   SPEECH_MAX_CHARS: 24,
@@ -744,6 +740,58 @@ export const SHAKER_MACHINE_MOTION = {
  * Sunflower frog mascot sitting on top of the silver tea shaker machine (left end of the counter).
  * Stage coordinates are in the 720x1080 design space; grips are relative to the seat.
  */
+/**
+ * "Vũ Điệu Làng Lá" (ninja dance) — 3 phases by share of the routine: hand seals with leaves, ninja run with
+ * speed lines, then a smoke poof into a leaf headband + 2 shadow clones bouncing to the bass.
+ */
+export const LANG_LA_DANCE = {
+  SEAL_END: 0.3,
+  RUN_END: 0.6,
+  /** Smoke poof length at the start of phase 3. */
+  POOF_SEC: 0.25,
+  /** Smoke keeps drifting off this long after the poof. */
+  POOF_LINGER_SEC: 0.45,
+  // Phase 1: hand seals
+  SEAL_HAND_Y: 30,
+  SEAL_CROSS_PX: 8,
+  SEAL_CROUCH_PX: 7,
+  SEAL_BOUNCE_PX: 5,
+  SEAL_KNEE_PX: 4,
+  // Phase 2: ninja run (~26 deg forward lean pivoting at the counter top, both arms straight back, fast legs)
+  RUN_LEAN_RAD: 0.45,
+  /** Lean pivot height above the counter top (the body tips as one piece, feet stay planted). */
+  RUN_LEAN_PIVOT_ABOVE_COUNTER_PX: 6,
+  /** Trailing hands, relative to the body center / torso top (negative x = behind the runner). */
+  RUN_BACK_HAND_NEAR_X: -58,
+  RUN_BACK_HAND_NEAR_Y: 70,
+  RUN_BACK_HAND_FAR_X: -90,
+  RUN_BACK_HAND_FAR_Y: 46,
+  RUN_STEPS_PER_BEAT: 2,
+  RUN_LEG_KICK_PX: 10,
+  RUN_BOB_PX: 5,
+  // Phase 3: bass bounce
+  BASS_BOUNCE_PX: 9,
+  BASS_SHOULDER_PX: 4,
+  BASS_ARM_X: 50,
+  BASS_ARM_Y: 36,
+  BASS_ARM_SWING_PX: 28,
+  BASS_HIP_PX: 8,
+  BASS_LEG_PX: 6,
+  // Shadow clones
+  CLONE_COUNT: 2,
+  CLONE_OFFSET_X: 104,
+  CLONE_ALPHA: 0.5,
+  CLONE_TINT: 'rgba(118, 104, 196, 0.55)',
+  // Effects
+  LEAF_COUNT: 10,
+  LEAF_ORBIT_RX: 96,
+  LEAF_ORBIT_RY: 58,
+  SPEED_LINE_COUNT: 6,
+  SMOKE_PUFF_COUNT: 9,
+  SMOKE_RADIUS_PX: 66,
+  STAGE_LIGHT_ALPHA: 0.2,
+} as const;
+
 export const FROG_MASCOT = {
   DEFAULT_ENABLED: true,
   /** Seat: center x and top surface y of the shaker machine body. */

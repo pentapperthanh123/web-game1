@@ -848,7 +848,7 @@ export class DrinkBarCoreReceiver {
       case 'GIFT': {
         const user = event.user ?? { id: `gift_${Date.now()}`, nickname: 'VIP' };
         const coins = Math.max(1, event.coinValue ?? 1);
-        store.processGift(user, coins, event.eventId);
+        store.processGift(user, coins, event.eventId, event.giftName);
         break;
       }
       default:

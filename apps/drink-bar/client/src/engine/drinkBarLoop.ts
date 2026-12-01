@@ -1,3 +1,4 @@
+import { getMessages } from '@shared/i18n';
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
 import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
@@ -76,6 +77,7 @@ import {
   resetDanceJointTransition,
   resolveShakerMachineFillRatio,
   resolveTargetBaristaX,
+  setDanceShoutText,
   stepDanceKinematics,
   WAKE_UP_DURATION_MS,
   type DanceMotion,
@@ -84,6 +86,7 @@ import { BaristaExpressionDirector, createBaristaFxFrame } from './baristaExpres
 import { drawBarDrinkCups } from './drawDrinkCup';
 import { IdleDirector } from './idleDirector';
 import { getActiveFrogMascotTest, resolveFrogCheer, type FrogDanceInput } from './frogMascotState';
+import { DANCE_CATALOG_MAP } from '@shared/danceCatalog';
 import { drinkParticles, type CupStationId } from './particlePool';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
@@ -248,6 +251,10 @@ export class DrinkBarCanvasLoop {
   private prevDanceStartedAt = 0;
   private prevDanceBeatIndex = -1;
   private danceFrameCounter = 0;
+  /** Làng Lá phase seen last frame (plays the poof sound on entering phase 3). */
+  private prevNinjaPhase = 0;
+  /** Stage language the dance shout text was last set for. */
+  private danceShoutLanguage: string | null = null;
   // Smooth horizontal barista walk position & velocity (zero per-frame allocations)
   private baristaPosX = BARISTA_CENTER_X;
   private baristaWalkVelocity = 0;
@@ -446,6 +453,11 @@ export class DrinkBarCanvasLoop {
       this.elapsedSec,
       dtSec
     );
+    // Làng Lá: "BÙM!" smoke poof sound right as the transformation phase starts
+    if (danceMotion.ninjaPhase === 3 && this.prevNinjaPhase !== 3) {
+      drinkBarAudio.play('smoke_poof');
+    }
+    this.prevNinjaPhase = danceMotion.ninjaPhase;
 
     if (pendingForceSleepRequest) {
       pendingForceSleepRequest = false;
@@ -599,6 +611,10 @@ export class DrinkBarCanvasLoop {
     this.equipmentState.isLikePartyLights =
       isDancing && state.danceSource === 'like' && state.danceStyle === LIKE_PARTY_DANCE_STYLE;
     this.equipmentState.language = state.config.language;
+    if (state.config.language !== this.danceShoutLanguage) {
+      this.danceShoutLanguage = state.config.language;
+      setDanceShoutText(getMessages(state.config.language).danceHayShout);
+    }
     this.equipmentState.danceStyle = isDancing ? state.danceStyle : null;
     this.equipmentState.danceBeatPulse = isDancing ? danceMotion.beatPulse : 0;
     const excitedRemainingMs = Math.max(0, state.manekiExcitedUntil - nowEpoch);
@@ -1053,6 +1069,54 @@ export class DrinkBarCanvasLoop {
           6.0 + Math.random() * 3.0,
           0.95,
           idolColors[i % idolColors.length]
+        );
+      }
+      return;
+    }
+
+    if (dance.style === 'lang_la') {
+      // Làng Lá draws its own leaves / smoke / shuriken in drawBartender
+      return;
+    }
+    if (dance.style === 'hay_hay') {
+      // Confetti pops out of the raised fist(s) on every punch beat
+      if (!isNewBeat) return;
+      const colors = DANCE_CATALOG_MAP.hay_hay.accentColors;
+      const isLeftHigher = dance.leftHandY < dance.rightHandY;
+      const fistX = isLeftHigher ? dance.leftHandX : dance.rightHandX;
+      const fistY = Math.min(dance.leftHandY, dance.rightHandY);
+      for (let i = 0; i < 5; i += 1) {
+        const angle = -Math.PI / 2 + (i - 2) * 0.5;
+        const speed = 50 + Math.random() * 30;
+        drinkParticles.spawnDanceParticle(
+          'star',
+          fistX,
+          fistY - 6,
+          Math.cos(angle) * speed,
+          Math.sin(angle) * speed,
+          4.2 + Math.random() * 1.6,
+          0.7,
+          colors[i % colors.length]
+        );
+      }
+      return;
+    }
+    if (dance.style !== 'party_hype') {
+      // Newer dances: a small beat burst from both hands in the dance's own colors
+      if (!isNewBeat) return;
+      const colors = DANCE_CATALOG_MAP[dance.style].accentColors;
+      const kind = dance.style === 'meo_meo' || dance.style === 'tinh_tang' ? 'heart' : dance.style === 'rua_tay' ? 'sparkle' : 'star';
+      for (let i = 0; i < 3; i += 1) {
+        const fromLeft = i % 2 === 0;
+        drinkParticles.spawnDanceParticle(
+          kind,
+          (fromLeft ? dance.leftHandX : dance.rightHandX) + (Math.random() - 0.5) * 8,
+          (fromLeft ? dance.leftHandY : dance.rightHandY) - 6,
+          (fromLeft ? -1 : 1) * (14 + Math.random() * 18),
+          -(34 + Math.random() * 22),
+          4.8 + Math.random() * 1.8,
+          0.75,
+          colors[i % colors.length]
         );
       }
       return;

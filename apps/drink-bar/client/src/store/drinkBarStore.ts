@@ -499,7 +499,7 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   tick: (dtSec: number) => void;
   processChat: (user: ViewerProfile, text: string) => void;
   processLikes: (count: number) => void;
-  processGift: (user: ViewerProfile, coins: number, eventId?: string) => void;
+  processGift: (user: ViewerProfile, coins: number, eventId?: string, giftName?: string) => void;
   updateViewerCount: (viewerCount: number) => void;
   processRoomJoin: (
     user: ViewerProfile,
@@ -1043,10 +1043,10 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       runSideEffects(state, effects);
     },
 
-    processGift: (user, coins, eventId) => {
+    processGift: (user, coins, eventId, giftName) => {
       const now = Date.now();
       const currSnapshot = get().getSnapshot();
-      const { state, effects } = applyGiftToState(currSnapshot, user, coins, now, eventId);
+      const { state, effects } = applyGiftToState(currSnapshot, user, coins, now, eventId, giftName);
       if (state === currSnapshot) return;
       commitLiveState(state, effects);
       runSideEffects(state, effects, () => get().activatePendingDance());

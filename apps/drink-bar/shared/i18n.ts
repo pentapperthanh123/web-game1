@@ -78,15 +78,6 @@ export interface DrinkBarMessages {
   btnSendTestChat: string;
   btnRandomViewer: string;
   donateDanceTitle: string;
-  btnDanceSmall: string;
-  btnDanceMedium: string;
-  btnDanceLarge: string;
-  btnDanceSuper: string;
-  /** Names of the real TikTok gifts pictured on the stage dance guide (image alt text). */
-  giftRoseName: string;
-  giftFingerHeartName: string;
-  giftRosaName: string;
-  giftPerfumeName: string;
   soldOutBadge: string;
   soldOutSpeech: string;
   station1Label: string;
@@ -189,6 +180,14 @@ export interface DrinkBarMessages {
   danceNameWave: string;
   danceNameHype: string;
   danceNameSuper: string;
+  danceNameHayHay: string;
+  danceNameLangLa: string;
+  danceNameMeoMeo: string;
+  danceNameRuaTay: string;
+  danceNameChatThit: string;
+  danceNameTinhTang: string;
+  /** Chant word popping out of the fist in the Hây Hây dance. */
+  danceHayShout: string;
   ttsIdlePhrases: readonly string[];
   /** Spoken only as the idle barista nods off after a yawn, so the words match the animation. */
   ttsSleepyIdlePhrase: string;
@@ -272,7 +271,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   ctaOrderTitle: 'MENU',
   ctaOrderChatHint: 'Comment a drink:',
   ctaOrderCustomizeHint: 'less ice · less sugar · no ice',
-  ctaDonateTitle: 'TIPS FOR DANCE',
+  ctaDonateTitle: 'DANCE',
   ctaDanceSmall: 'VIP + Heart Sway',
   ctaDanceMedium: 'VIP + Groove Wave',
   ctaDanceLarge: 'Top 1 + Party Hype',
@@ -318,14 +317,6 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnSendTestChat: 'Send Comment',
   btnRandomViewer: 'Random Name',
   donateDanceTitle: 'Send Gifts & TikTok Dance (4 Hot Styles)',
-  btnDanceSmall: 'Dance 1: Heart Sway',
-  btnDanceMedium: 'Dance 2: Groove Wave',
-  btnDanceLarge: 'Dance 3: Party Hype',
-  btnDanceSuper: 'Dance 4: Idol Spin',
-  giftRoseName: 'Rose',
-  giftFingerHeartName: 'Finger Heart',
-  giftRosaName: 'Rosa',
-  giftPerfumeName: 'Perfume',
   soldOutBadge: 'Sold Out',
   soldOutSpeech: 'Sold out! Pick another!',
   station1Label: 'NV1',
@@ -446,6 +437,13 @@ const EN_MESSAGES: DrinkBarMessages = {
   danceNameWave: 'Groove Wave',
   danceNameHype: 'Party Hype',
   danceNameSuper: 'Idol Spin',
+  danceNameHayHay: 'Hey Hey',
+  danceNameLangLa: 'Leaf Village Dance',
+  danceNameMeoMeo: 'Kitty Meow',
+  danceNameRuaTay: 'Hand Wash',
+  danceNameChatThit: 'Chopping',
+  danceNameTinhTang: 'Tinh Tang',
+  danceHayShout: 'HEY!',
   ttsIdlePhrases: getBaristaPhrases('EN', 'idle'),
   ttsSleepyIdlePhrase: getBaristaPhrases('EN', 'sleepy')[0],
   masterVolumeLabel: 'Master Volume',
@@ -528,7 +526,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   ctaOrderTitle: 'MENU',
   ctaOrderChatHint: 'Gõ tên món vào chat:',
   ctaOrderCustomizeHint: 'ít đá · ít đường · không đá',
-  ctaDonateTitle: 'TIẾT MỤC NHẢY',
+  ctaDonateTitle: 'DANCE',
   ctaDanceSmall: 'VIP + Nhảy Bắn Tim',
   ctaDanceMedium: 'VIP + Nhảy Sóng Tay',
   ctaDanceLarge: 'Top 1 + Quẩy Nhiệt',
@@ -574,14 +572,6 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnSendTestChat: 'Gửi Comment',
   btnRandomViewer: 'Đổi tên',
   donateDanceTitle: 'Tặng Quà & Nhảy TikTok (4 Điệu Hot)',
-  btnDanceSmall: 'Nhảy 1: Bắn Tim',
-  btnDanceMedium: 'Nhảy 2: Sóng Tay',
-  btnDanceLarge: 'Nhảy 3: Quẩy Nhiệt',
-  btnDanceSuper: 'Nhảy 4: Vũ Đạo Idol',
-  giftRoseName: 'Hoa hồng',
-  giftFingerHeartName: 'Bắn tim',
-  giftRosaName: 'Rosa',
-  giftPerfumeName: 'Nước hoa',
   soldOutBadge: 'Hết hàng',
   soldOutSpeech: 'Tạm hết món này nha!',
   station1Label: 'NV1',
@@ -702,6 +692,13 @@ const VI_MESSAGES: DrinkBarMessages = {
   danceNameWave: 'Sóng Tay',
   danceNameHype: 'Quẩy Nhiệt',
   danceNameSuper: 'Vũ Đạo Idol',
+  danceNameHayHay: 'Hây Hây',
+  danceNameLangLa: 'Vũ Điệu Làng Lá',
+  danceNameMeoMeo: 'Mèo Meo',
+  danceNameRuaTay: 'Rửa Tay',
+  danceNameChatThit: 'Chặt Thịt',
+  danceNameTinhTang: 'Tình Tang',
+  danceHayShout: 'HÂY!',
   ttsIdlePhrases: getBaristaPhrases('VI', 'idle'),
   ttsSleepyIdlePhrase: getBaristaPhrases('VI', 'sleepy')[0],
   masterVolumeLabel: 'Âm lượng tổng',
@@ -826,6 +823,12 @@ export function getDanceDisplayName(style: DanceStyle, language: Language): stri
     groove_wave: msg.danceNameWave,
     party_hype: msg.danceNameHype,
     super_spin: msg.danceNameSuper,
+    hay_hay: msg.danceNameHayHay,
+    lang_la: msg.danceNameLangLa,
+    meo_meo: msg.danceNameMeoMeo,
+    rua_tay: msg.danceNameRuaTay,
+    chat_thit: msg.danceNameChatThit,
+    tinh_tang: msg.danceNameTinhTang,
   };
   return nameMap[style];
 }

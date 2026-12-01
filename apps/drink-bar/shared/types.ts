@@ -120,7 +120,17 @@ export type AutoBotPace = 'SLOW' | 'NORMAL' | 'FAST';
 
 export type GiftTier = 'SMALL' | 'MEDIUM' | 'LARGE' | 'SUPER';
 
-export type DanceStyle = 'heart_sway' | 'groove_wave' | 'party_hype' | 'super_spin';
+export type DanceStyle =
+  | 'heart_sway'
+  | 'groove_wave'
+  | 'party_hype'
+  | 'super_spin'
+  | 'hay_hay'
+  | 'lang_la'
+  | 'meo_meo'
+  | 'rua_tay'
+  | 'chat_thit'
+  | 'tinh_tang';
 
 /** Who started the current dance: a gift (donor name + spotlight, top priority) or a like milestone. */
 export type DanceSource = 'gift' | 'like';
@@ -203,6 +213,7 @@ export type SfxKind =
   | 'wake_pop'
   | 'yawn'
   | 'startled'
+  | 'smoke_poof'
   | 'dance_jingle';
 
 export type CoreEventType =
