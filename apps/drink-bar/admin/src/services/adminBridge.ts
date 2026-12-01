@@ -10,6 +10,7 @@ import {
   TIKTOK_API_ENDPOINTS,
 } from '@shared/config';
 import { MENU_RECIPE_LIST, RECIPE_MAP } from '@shared/recipes';
+import { buildVirtualGuestId, pickVirtualGuestName } from '@shared/virtualGuests';
 import { isRecipeAvailable } from '@shared/inventory';
 import { shouldAcceptExternalSnapshot } from '@shared/queue';
 import { sharedSoundEngine } from '@shared/soundEngine';
@@ -47,12 +48,13 @@ function buildViewerAvatarUrl(seed: string): string {
   return `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${SIM_AVATAR_BG_LIST}`;
 }
 
+let randomGuestSeq = 0;
+
 function randomGuestProfile(): ViewerProfile {
-  const name = DEMO_BOT_NAMES[Math.floor(Math.random() * DEMO_BOT_NAMES.length)];
-  const suffix = Math.floor(10 + Math.random() * 89);
-  const nickname = `${name} ${suffix}`;
+  const nickname = pickVirtualGuestName();
+  randomGuestSeq += 1;
   return {
-    id: `guest_${name.toLowerCase().replace(/\s+/g, '_')}_${suffix}`,
+    id: buildVirtualGuestId('guest_', nickname, randomGuestSeq),
     nickname,
     avatarUrl: buildViewerAvatarUrl(nickname),
   };

@@ -1,4 +1,5 @@
-import { DEMO_BOT_NAMES, IDLE_AUTO_ORDER_RULES } from '@shared/config';
+import { IDLE_AUTO_ORDER_RULES } from '@shared/config';
+import { buildVirtualGuestId, pickVirtualGuestName } from '@shared/virtualGuests';
 import { isRecipeAvailable } from '@shared/inventory';
 import { MENU_RECIPE_LIST, type DrinkRecipe } from '@shared/recipes';
 import { TOPPING_LIST, type ToppingSpec } from '@shared/toppings';
@@ -108,7 +109,6 @@ export class IdleAutoOrderDirector {
     IDLE_AUTO_ORDER_RULES.MAX_IDLE_SEC
   );
   private wasEnabled = false;
-  private lastGuestName = '';
   private guestSeq = 0;
   private readonly recentRecipeIds: RecipeId[] = [];
 
@@ -206,25 +206,11 @@ export class IdleAutoOrderDirector {
   }
 
   private buildGuestProfile(): ViewerProfile {
-    const namePool =
-      DEMO_BOT_NAMES.length > 1
-        ? DEMO_BOT_NAMES.filter((name) => name !== this.lastGuestName)
-        : DEMO_BOT_NAMES;
-    const name = pickRandomItem(namePool);
-    this.lastGuestName = name;
-
-    const suffix = Math.floor(10 + Math.random() * 89);
-    const nickname = `${name} ${suffix}`;
+    const nickname = pickVirtualGuestName();
     this.guestSeq += 1;
-    const slug = name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_|_$/g, '');
 
     return {
-      id: `${IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX}${slug}_${suffix}_${this.guestSeq}`,
+      id: buildVirtualGuestId(IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX, nickname, this.guestSeq),
       nickname,
       avatarUrl: buildVirtualAvatarUrl(nickname),
     };

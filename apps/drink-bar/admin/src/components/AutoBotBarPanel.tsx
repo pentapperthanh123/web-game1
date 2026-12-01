@@ -16,7 +16,8 @@ import {
   Unlock,
   UserPlus,
 } from 'lucide-react';
-import { DEMO_BOT_NAMES, GAMEPLAY_LIMITS } from '@shared/config';
+import { GAMEPLAY_LIMITS } from '@shared/config';
+import { pickVirtualGuestName } from '@shared/virtualGuests';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getMessages, getPaceLabel } from '@shared/i18n';
 import {
@@ -132,9 +133,7 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
     selectedCategory === 'all' ? MENU_RECIPE_LIST : getRecipesByCategory(selectedCategory);
 
   const handleRandomViewerName = () => {
-    const picked = DEMO_BOT_NAMES[Math.floor(Math.random() * DEMO_BOT_NAMES.length)];
-    const suffix = Math.floor(10 + Math.random() * 89);
-    setViewerName(`${picked} ${suffix}`);
+    setViewerName(pickVirtualGuestName());
   };
 
   const handleSendTestComment = (e: React.FormEvent) => {
