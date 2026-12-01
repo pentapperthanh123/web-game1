@@ -1,4 +1,11 @@
-import { DRINK_BAR_PALETTE, SHOP_PLAQUE_TITLE, STAGE_METRICS } from '@shared/config';
+import {
+  DRINK_BAR_PALETTE,
+  FROG_MASCOT,
+  SHAKER_MACHINE_MOTION,
+  SHOP_PLAQUE_TITLE,
+  STAGE_METRICS,
+} from '@shared/config';
+import type { FrogMascotTestMode } from '@shared/frogMascot';
 import {
   COUNTER_BULLETIN_LABEL,
   COUNTER_BULLETIN_PAUSED_SUBLINE,
@@ -28,6 +35,8 @@ import {
   drawMotionArcs,
   drawRealisticBobaShaker,
 } from './brewEffects';
+import { drawFrogMascot } from './drawFrogMascot';
+import { isFrogMascotEnabled, resolveFrogMascotMode } from './frogMascotState';
 
 const { WIDTH, HEIGHT, COUNTER_TOP_Y, COUNTER_END_Y } = STAGE_METRICS;
 const COUNTER_SURFACE_HEIGHT = 48;
@@ -125,6 +134,14 @@ export const MANEKI_NEKO_ANCHOR = {
   BELL_Y: ESPRESSO_MACHINE_TOP_Y - 21,
 } as const;
 
+/** Oscillator phase of the machine's shaker (the frog mascot reads the same phase to shake in sync). */
+export function resolveShakerMachinePhase(isFastBoost: boolean, elapsedSec: number): number {
+  return (
+    elapsedSec *
+    (isFastBoost ? SHAKER_MACHINE_MOTION.BOOST_FREQ_RAD_PER_SEC : SHAKER_MACHINE_MOTION.FREQ_RAD_PER_SEC)
+  );
+}
+
 export interface BarEquipmentState {
   activeRecipeId: RecipeId | null;
   activeAction: BrewPhaseAction | null;
@@ -164,6 +181,10 @@ export interface BarEquipmentState {
   /** Fridge flan cups: highlighted while being fetched, one missing until it lands on the drink. */
   isFetchingFlan: boolean;
   isFlanTaken: boolean;
+  /** Admin frog test running now (also runs the shaker machine), null otherwise. */
+  frogTestMode: FrogMascotTestMode | null;
+  /** A brewing mishap is playing (the frog panics while shaking). */
+  isMishapActive: boolean;
 }
 
 const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
@@ -200,6 +221,8 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   activeTrayTopping: null,
   isFetchingFlan: false,
   isFlanTaken: false,
+  frogTestMode: null,
+  isMishapActive: false,
 };
 
 export function roundedRectPath(
@@ -1665,8 +1688,13 @@ export function drawBarCounter(
       equip.activeAction === 'tool_prep' ||
       equip.blenderFillRatio > 0);
 
+  // An Admin frog test runs the shaker machine too, so frog and bottle shake together
+  const frogTestMode = isFrogMascotEnabled() ? equip.frogTestMode : null;
+  const isShakerMoving = isShakingMilkTea || frogTestMode !== null;
+  const isShakerBoost = equip.isFastBoost || frogTestMode === 'FRANTIC';
+
   const isCounterPropsAtRest =
-    !isShakingMilkTea &&
+    !isShakerMoving &&
     !equip.isShakerDetached &&
     equip.shakerFillRatio === 0 &&
     !equip.isPressingSugarButton &&
@@ -1702,11 +1730,11 @@ export function drawBarCounter(
       ctx,
       12,
       COUNTER_TOP_Y + 14,
-      isShakingMilkTea,
+      isShakerMoving,
       equip.isShakerDetached,
       equip.shakerFillRatio,
       shakerLiquidColor,
-      equip.isFastBoost,
+      isShakerBoost,
       elapsedSec
     );
     drawSugarJarAndButton(ctx, 108, COUNTER_TOP_Y + 16, equip.isPressingSugarButton, elapsedSec);
@@ -1738,6 +1766,18 @@ export function drawBarCounter(
       elapsedSec
     );
     drawFrotherStandAndPlant(ctx, 646, COUNTER_TOP_Y + 16, equip.isUsingFrother);
+  }
+
+  if (isFrogMascotEnabled()) {
+    const isShakerInClamp = isShakerMoving && !equip.isShakerDetached;
+    const frogMode = resolveFrogMascotMode(
+      frogTestMode,
+      isShakerInClamp,
+      equip.isFastBoost || equip.isMishapActive
+    );
+    const shakePhase = resolveShakerMachinePhase(isShakerBoost, elapsedSec);
+    const shakerDy = isShakerInClamp ? Math.sin(shakePhase) * SHAKER_MACHINE_MOTION.AMP_PX : 0;
+    drawFrogMascot(ctx, FROG_MASCOT.SEAT_X, FROG_MASCOT.SEAT_BASE_Y, frogMode, elapsedSec, shakerDy, shakePhase);
   }
 
   drawManekiNeko(
@@ -2131,9 +2171,9 @@ function drawDoubleShakerMachine(
     return;
   }
 
-  const shakeFreq = isFastBoost ? 28 : 20;
-  const shakeDy = isShaking ? Math.sin(elapsedSec * shakeFreq) * 10 : 0;
-  const shakeRot = isShaking ? Math.cos(elapsedSec * shakeFreq) * 0.08 : 0;
+  const shakePhase = resolveShakerMachinePhase(isFastBoost, elapsedSec);
+  const shakeDy = isShaking ? Math.sin(shakePhase) * SHAKER_MACHINE_MOTION.AMP_PX : 0;
+  const shakeRot = isShaking ? Math.cos(shakePhase) * SHAKER_MACHINE_MOTION.ROT_RAD : 0;
 
   ctx.save();
   ctx.translate(rightColX, baseY - 38 + shakeDy);

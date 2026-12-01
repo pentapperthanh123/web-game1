@@ -35,6 +35,7 @@ import {
   MISHAP_RULES,
 } from '@shared/config';
 import { getMessages } from '@shared/i18n';
+import { FrogMascotControls } from './FrogMascotControls';
 import { MENU_RECIPE_LIST } from '@shared/recipes';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
@@ -432,6 +433,8 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
               </button>
             </div>
           </div>
+
+          <FrogMascotControls language={config.language} />
         </div>
       </div>
 

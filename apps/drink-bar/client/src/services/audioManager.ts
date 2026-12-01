@@ -46,6 +46,11 @@ class DrinkBarAudioManager {
     soundEngine.stopBrewingSfx();
   }
 
+  /** Fade out a long recorded SFX (frother) when its brewing step is over. */
+  public stopSample(kind: SfxKind): void {
+    soundEngine.stopSample(kind);
+  }
+
   public stopDanceMusic(): void {
     soundEngine.stopDanceMusic();
   }

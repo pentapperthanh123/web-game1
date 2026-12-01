@@ -483,7 +483,9 @@ export type DrinkBarAdminActionName =
   | 'TEST_BARISTA_EXPRESSION'
   | 'SET_MISHAP_RATE'
   | 'TEST_MISHAP'
-  | 'SET_TTS_SETTINGS';
+  | 'SET_TTS_SETTINGS'
+  | 'SET_FROG_MASCOT'
+  | 'TEST_FROG_MASCOT';
 
 export interface DrinkBarAdminActionPayload {
   language?: Language;
@@ -517,6 +519,10 @@ export interface DrinkBarAdminActionPayload {
   showSpeechBubble?: boolean;
   /** Voice engine chain chosen in the Admin (SET_TTS_SETTINGS). */
   ttsSettings?: TtsEngineSettings;
+  /** Sunflower frog mascot on/off (SET_FROG_MASCOT). */
+  frogMascotEnabled?: boolean;
+  /** Frog animation to preview for a few seconds (TEST_FROG_MASCOT). */
+  frogMascotTestMode?: 'SHAKING' | 'FRANTIC';
   userId?: string;
   unlocked?: boolean;
 }

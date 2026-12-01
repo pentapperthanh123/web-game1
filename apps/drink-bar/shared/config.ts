@@ -35,6 +35,7 @@ export const DRINK_BAR_STORAGE_KEYS = {
   UNLOCKED_TOPPING_USERS: 'drink_bar_unlocked_topping_users_v1',
   MISHAP_RATE: 'drink_bar_mishap_rate',
   IDLE_AUTO_ORDER: 'drink_bar_idle_auto_order_v1',
+  FROG_MASCOT: 'drink_bar_frog_mascot_v1',
 } as const;
 
 export const DEFAULT_TIKTOK_USERNAME = 'bap.daily.lifestyle99' as const;
@@ -443,12 +444,39 @@ export const GAMEPLAY_LIMITS = {
  * audio context starts, then replayed from memory; a kind with no loaded file falls back to its synth version
  * (or stays silent). Drop in a real recording under the same file name to replace one.
  */
-export const SFX_SAMPLES: Readonly<Partial<Record<SfxKind, { url: string; gain: number; minIntervalMs: number }>>> = {
-  // "Ting ting" when a drink is ready (unthrottled & clear over TTS/BGM)
-  chime: { url: '/audio/sfx-ready-bell.mp3', gain: 0.95, minIntervalMs: 0 },
+/** Frother recording bundled with the shared code, so the overlay and the Admin both get it. */
+const FROTHER_SFX_URL = (() => {
+  try {
+    return new URL('./audio/sfx-frother.mp3', import.meta.url).href;
+  } catch {
+    return '';
+  }
+})();
+
+export interface SfxSampleSpec {
+  url: string;
+  gain: number;
+  minIntervalMs: number;
+  /** Long recording: never stacked (a new play is skipped while one is still running). */
+  exclusive?: boolean;
+}
+
+export const SFX_SAMPLES: Readonly<Partial<Record<SfxKind, SfxSampleSpec>>> = {
+  // "Ting ting" when a drink is ready (unthrottled, kept soft under the voice)
+  chime: { url: '/audio/sfx-ready-bell.mp3', gain: 0.45, minIntervalMs: 0 },
+  // Electric milk frother ("máy đánh tan"): plays while frothing, fades out when the step ends
+  whip_froth: { url: FROTHER_SFX_URL, gain: 0.8, minIntervalMs: 0, exclusive: true },
   yawn: { url: '/audio/sfx-yawn.mp3', gain: 0.75, minIntervalMs: 2000 },
   startled: { url: '/audio/sfx-startled.mp3', gain: 0.7, minIntervalMs: 1500 },
 };
+
+/** Synth fallbacks / tails (used when a sample file is not available). */
+export const SFX_LEVELS = {
+  /** Peak gain of each note in the synth "ting ting" completion chime. */
+  COMPLETION_CHIME_PEAK: 0.16,
+  /** Fade-out when a long sample (frother) is cut at the end of its step. */
+  SAMPLE_STOP_FADE_SEC: 0.12,
+} as const;
 
 export const GIFT_TIER_THRESHOLDS = {
   SMALL_MIN: 1,
@@ -661,6 +689,52 @@ export const DEMO_BOT_NAMES: readonly string[] = [
   'Jenny',
   'Tommy',
 ];
+
+/** Motion of the boba shaker clamped in the tea shaker machine (the frog mascot shakes in sync with it). */
+export const SHAKER_MACHINE_MOTION = {
+  FREQ_RAD_PER_SEC: 20,
+  BOOST_FREQ_RAD_PER_SEC: 28,
+  AMP_PX: 10,
+  ROT_RAD: 0.08,
+} as const;
+
+/**
+ * Sunflower frog mascot sitting on top of the silver tea shaker machine (left end of the counter).
+ * Stage coordinates are in the 720x1080 design space; grips are relative to the seat.
+ */
+export const FROG_MASCOT = {
+  DEFAULT_ENABLED: true,
+  /** Seat: center x and top surface y of the shaker machine body. */
+  SEAT_X: 56,
+  SEAT_BASE_Y: 576,
+  /** Legs hang down the machine's left / right edges. */
+  LEG_HANG_X: 40,
+  LEG_FOOT_Y: 50,
+  /** Left hand holds the left clamp, right hand the shaker cap bracket (the cap moves with the shaker). */
+  LEFT_GRIP_X: -20,
+  LEFT_GRIP_Y: 30,
+  RIGHT_GRIP_X: 20,
+  RIGHT_GRIP_Y: 26,
+  /** How long an Admin test (shake / frantic) runs; the machine's shaker runs with it. */
+  TEST_DURATION_MS: 6000,
+  SHAKING: {
+    /** Share of the shaker's up/down travel the body follows (same phase). */
+    BODY_FOLLOW: 0.3,
+    BODY_SWAY_PX: 1.2,
+    /** Head jolts a little later than the body (inertia). */
+    HEAD_JOLT_PX: 1.6,
+    HEAD_LAG_RAD: 0.9,
+    LEG_SWING_PX: 3,
+    PETAL_JITTER_RAD: 0.06,
+    MOTION_ARC_ALPHA: 0.95,
+  },
+  FRANTIC: {
+    AMP_MULT: 2,
+    PETAL_SPIN_RAD_PER_SEC: 1.6,
+    SWEAT_CYCLE_SEC: 0.9,
+    SPARK_CYCLE_SEC: 0.7,
+  },
+} as const;
 
 export const VIRTUAL_GUEST_RULES = {
   /** A name is not reused until this many other virtual guests have shown up. */

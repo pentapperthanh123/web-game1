@@ -1983,9 +1983,9 @@ const PIPELINE_BREW_PHASES: Record<RecipePipelineType, readonly BrewStepInfo[]> 
       minProgress: 20,
       maxProgress: 42,
       labelVi: 'Lắc đều trà trái cây mát lạnh',
-      labelEn: 'Mixing fresh fruit tea',
-      shortVi: 'Pha trà',
-      shortEn: 'Mixing',
+      labelEn: 'Shaking fresh fruit tea',
+      shortVi: 'Lắc trà',
+      shortEn: 'Shaking',
     },
     {
       step: 3,

@@ -1,5 +1,5 @@
 import { BARISTA_LIP_SYNC } from './baristaVoice';
-import { GAMEPLAY_LIMITS, SFX_SAMPLES } from './config';
+import { GAMEPLAY_LIMITS, SFX_LEVELS, SFX_SAMPLES } from './config';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
 const MIC_DUCK_FACTOR = 0.25;
@@ -89,6 +89,8 @@ export class WebAudioSoundEngine {
   private lastPlayedAt: Partial<Record<SfxKind, number>> = {};
   /** Decoded SFX files, filled once per audio context by preloadSamples(). */
   private readonly sampleBuffers = new Map<SfxKind, AudioBuffer>();
+  /** Exclusive samples currently playing (frother), so they are not stacked and can be faded out. */
+  private readonly activeSamples = new Map<SfxKind, { source: AudioBufferSourceNode; gain: GainNode }>();
   private samplesPreloadStarted = false;
   private activeMusicNodes: AudioNode[] = [];
   private activeSfxNodes: AudioNode[] = [];
@@ -701,6 +703,7 @@ export class WebAudioSoundEngine {
     if (this.samplesPreloadStarted || typeof fetch === 'undefined') return;
     this.samplesPreloadStarted = true;
     for (const [kind, sample] of Object.entries(SFX_SAMPLES) as [SfxKind, { url: string }][]) {
+      if (!sample.url) continue;
       void fetch(sample.url)
         .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
         .then((data) => ctx.decodeAudioData(data))
@@ -719,6 +722,7 @@ export class WebAudioSoundEngine {
     const sample = SFX_SAMPLES[kind];
     const targetBus = bypassDucking ? (this.voiceGain ?? this.masterGain) : this.masterGain;
     if (!buffer || !sample || !targetBus) return false;
+    if (sample.exclusive && this.activeSamples.has(kind)) return true;
     if (sample.minIntervalMs > 0 && this.shouldThrottle(kind, sample.minIntervalMs)) return true;
     const source = ctx.createBufferSource();
     const gain = ctx.createGain();
@@ -726,12 +730,30 @@ export class WebAudioSoundEngine {
     gain.gain.value = sample.gain;
     source.connect(gain);
     gain.connect(targetBus);
+    if (sample.exclusive) this.activeSamples.set(kind, { source, gain });
     source.onended = () => {
+      if (this.activeSamples.get(kind)?.source === source) this.activeSamples.delete(kind);
       source.disconnect();
       gain.disconnect();
     };
     source.start();
     return true;
+  }
+
+  /** Fade out and stop a long sample of this kind if it is playing (e.g. the frother when its step ends). */
+  public stopSample(kind: SfxKind): void {
+    const active = this.activeSamples.get(kind);
+    if (!active || !this.ctx) return;
+    this.activeSamples.delete(kind);
+    const now = this.ctx.currentTime;
+    try {
+      active.gain.gain.cancelScheduledValues(now);
+      active.gain.gain.setValueAtTime(active.gain.gain.value, now);
+      active.gain.gain.linearRampToValueAtTime(0, now + SFX_LEVELS.SAMPLE_STOP_FADE_SEC);
+      active.source.stop(now + SFX_LEVELS.SAMPLE_STOP_FADE_SEC + 0.02);
+    } catch {
+      // Already stopped
+    }
   }
 
   private shouldThrottle(kind: SfxKind, minIntervalMs: number): boolean {
@@ -796,7 +818,8 @@ export class WebAudioSoundEngine {
         if (!this.shouldThrottle(kind, AMBIENT_THROTTLE_MS)) this.playChasen(ctx);
         break;
       case 'whip_froth':
-        if (!this.shouldThrottle(kind, AMBIENT_THROTTLE_MS)) this.playWhipFroth(ctx);
+        // Recorded frother first; the synth buzz only when the file is not available
+        if (!this.playSample(ctx, kind) && !this.shouldThrottle(kind, AMBIENT_THROTTLE_MS)) this.playWhipFroth(ctx);
         break;
       case 'shaker':
         if (!this.shouldThrottle(kind, SHAKER_THROTTLE_MS)) this.playShaker(ctx);
@@ -1253,7 +1276,7 @@ export class WebAudioSoundEngine {
     const now = ctx.currentTime;
     // Rewarding sparkling completion ting-ting chime (un-ducked over TTS)
     const notes = [659.25, 830.61, 987.77, 1318.5];
-    this.playArpeggioNotes(ctx, now, notes, 0.065, 0.34, 0.45, true);
+    this.playArpeggioNotes(ctx, now, notes, 0.065, SFX_LEVELS.COMPLETION_CHIME_PEAK, 0.45, true);
   }
 
   private playSignatureFanfare(ctx: AudioContext): void {
@@ -1332,6 +1355,7 @@ export class WebAudioSoundEngine {
   public stopBrewingSfx(): void {
     this.stopNodeList(this.activeSfxNodes);
     this.activeSfxNodes = [];
+    for (const kind of Array.from(this.activeSamples.keys())) this.stopSample(kind);
   }
 
   public stopDanceMusic(): void {

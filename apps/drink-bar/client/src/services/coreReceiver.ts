@@ -1,4 +1,6 @@
 import { normalizeTtsSettings, storeTtsSettings } from '@shared/tts/ttsSettings';
+import { isFrogMascotTestMode, storeFrogMascotEnabled } from '@shared/frogMascot';
+import { setFrogMascotEnabled, startFrogMascotTest } from '../engine/frogMascotState';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { io, type Socket } from 'socket.io-client';
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
@@ -520,6 +522,17 @@ export class DrinkBarCoreReceiver {
           const ttsSettings = normalizeTtsSettings(payload.ttsSettings);
           sharedTtsPlayer.setSettings(ttsSettings);
           storeTtsSettings(ttsSettings);
+        }
+        break;
+      case 'SET_FROG_MASCOT':
+        if (typeof payload.frogMascotEnabled === 'boolean') {
+          setFrogMascotEnabled(payload.frogMascotEnabled);
+          storeFrogMascotEnabled(payload.frogMascotEnabled);
+        }
+        break;
+      case 'TEST_FROG_MASCOT':
+        if (isFrogMascotTestMode(payload.frogMascotTestMode)) {
+          startFrogMascotTest(payload.frogMascotTestMode);
         }
         break;
       case 'TEST_BARISTA_EXPRESSION':

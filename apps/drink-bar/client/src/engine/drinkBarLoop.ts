@@ -83,6 +83,7 @@ import {
 import { BaristaExpressionDirector, createBaristaFxFrame } from './baristaExpression';
 import { drawBarDrinkCups } from './drawDrinkCup';
 import { IdleDirector } from './idleDirector';
+import { getActiveFrogMascotTest } from './frogMascotState';
 import { drinkParticles, type CupStationId } from './particlePool';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
@@ -142,7 +143,9 @@ function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind |
       if (pipeline === 'soda') return 'soda_fizz';
       return 'pour';
     case 'tool_prep':
-      if (pipeline === 'fruit_tea' && !recipe.usesShaker) return 'whip_froth';
+      // Any drink made in the shaker machine (incl. coconut coffee) sounds like the shaker, not the frother
+      if (recipe.usesShaker) return 'shaker';
+      if (pipeline === 'fruit_tea') return 'whip_froth';
       return PIPELINE_STEP2_PREP_SFX_MAP[pipeline];
     case 'add_ice':
       return drink.iceLevel === 'NONE' ? null : 'ice_clink';
@@ -307,6 +310,8 @@ export class DrinkBarCanvasLoop {
     activeTrayTopping: null,
     isFetchingFlan: false,
     isFlanTaken: false,
+    frogTestMode: null,
+    isMishapActive: false,
   };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -598,6 +603,8 @@ export class DrinkBarCanvasLoop {
       ? 0.75 + Math.sin(this.idleDirector.frame.phaseElapsed * 6.0) * 0.25
       : clamp01(excitedRemainingMs / GAMEPLAY_LIMITS.MANEKI_NEKO_EXCITED_MS);
     this.equipmentState.manekiExcitedProgress = nekoProgress;
+    this.equipmentState.frogTestMode = getActiveFrogMascotTest(nowEpoch);
+    this.equipmentState.isMishapActive = this.baristaFx.mishapKind !== null;
 
     if (primary && primary.phase === 'BREWING') {
       if (primary.progress >= GAMEPLAY_LIMITS.TTS_READY_PREWARM_PROGRESS) {
@@ -1079,12 +1086,15 @@ export class DrinkBarCanvasLoop {
 
   private checkStationPhaseSfx(drink: ActiveDrink | null, prevKey: string): string {
     if (!drink || drink.phase !== 'BREWING') {
+      if (prevKey) drinkBarAudio.stopSample('whip_froth');
       return '';
     }
     const step = getBrewStep(drink.progress, drink.recipeId);
     const nextKey = resolveSubstepKey(drink, step.step);
 
     if (nextKey !== prevKey) {
+      // The frother recording only runs during its own step
+      drinkBarAudio.stopSample('whip_froth');
       const sfx = resolvePhaseSfx(drink, step.action);
       if (sfx) {
         drinkBarAudio.play(sfx);

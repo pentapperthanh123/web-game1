@@ -145,6 +145,12 @@ export interface DrinkBarMessages {
   mishapRandomOption: string;
   btnTestMishap: string;
   mishapTestGuestName: string;
+  frogMascotSectionTitle: string;
+  frogMascotToggle: string;
+  frogMascotOn: string;
+  frogMascotOff: string;
+  btnTestFrogShake: string;
+  btnTestFrogFrantic: string;
   mishapNames: Readonly<Record<MishapKind, string>>;
   /** Fun tag shown under the finished cup. */
   mishapTags: Readonly<Record<MishapKind, string>>;
@@ -373,6 +379,12 @@ const EN_MESSAGES: DrinkBarMessages = {
   mishapRandomOption: 'Random',
   btnTestMishap: 'Test Mishap',
   mishapTestGuestName: 'Test Guest',
+  frogMascotSectionTitle: 'Sunflower Frog Mascot',
+  frogMascotToggle: '🐸 Show the Shaking Frog mascot (right corner)',
+  frogMascotOn: 'On',
+  frogMascotOff: 'Off',
+  btnTestFrogShake: '📳 Test Frog Shake',
+  btnTestFrogFrantic: '🌀 Test Frog Frenzy',
   mishapNames: {
     forgot_topping: 'Forgot topping',
     wrong_ice: 'Ice by mistake',
@@ -613,6 +625,12 @@ const VI_MESSAGES: DrinkBarMessages = {
   mishapRandomOption: 'Ngẫu nhiên',
   btnTestMishap: 'Test Pha Lỗi',
   mishapTestGuestName: 'Khách Test',
+  frogMascotSectionTitle: 'Linh vật Ếch Hoa Hướng Dương',
+  frogMascotToggle: '🐸 Hiện linh vật Ếch Lắc Nước (Góc phải)',
+  frogMascotOn: 'Bật',
+  frogMascotOff: 'Tắt',
+  btnTestFrogShake: '📳 Test Ếch Lắc',
+  btnTestFrogFrantic: '🌀 Test Ếch Hoảng Loạn',
   mishapNames: {
     forgot_topping: 'Quên bỏ topping',
     wrong_ice: 'Bỏ nhầm đá',

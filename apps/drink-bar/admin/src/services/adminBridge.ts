@@ -647,6 +647,16 @@ export function saveStoredIdleAutoOrder(enabled: boolean): void {
   }
 }
 
+/** Show / hide the sunflower frog on the espresso machine (overlay keeps it in its own localStorage). */
+export function triggerFrogMascotEnabled(frogMascotEnabled: boolean): void {
+  drinkBarAdminBridge.emitAdminAction('SET_FROG_MASCOT', { frogMascotEnabled });
+}
+
+/** Play the frog's shake / frenzy animation for a few seconds on the overlay. */
+export function triggerFrogMascotTest(frogMascotTestMode: 'SHAKING' | 'FRANTIC'): void {
+  drinkBarAdminBridge.emitAdminAction('TEST_FROG_MASCOT', { frogMascotTestMode });
+}
+
 /** Queue a sample order that always gets this mishap (ignores rate & cooldown). */
 export function triggerMishapTest(mishapKind: MishapKind | 'random'): void {
   drinkBarAdminBridge.emitAdminAction('TEST_MISHAP', { mishapKind });
