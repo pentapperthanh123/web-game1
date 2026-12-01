@@ -84,24 +84,27 @@ function drawLeg(ctx: CanvasRenderingContext2D, side: -1 | 1, swingPx: number): 
   fillAndOutline(ctx, FROG_COLORS.SKIN);
 }
 
-/** Arm reaching down from the shoulder to a grip point on the machine, with a round hand on top. */
-function drawArmToGrip(
+/** Arm from the shoulder to a hand point. */
+function drawArm(
   ctx: CanvasRenderingContext2D,
   side: -1 | 1,
   bodyDx: number,
   bodyDy: number,
-  gripX: number,
-  gripY: number
+  handX: number,
+  handY: number
 ): void {
   const L = FROG_LAYOUT;
   const shoulderX = side * L.SHOULDER_X + bodyDx;
   const shoulderY = L.SHOULDER_Y + bodyDy;
   ctx.beginPath();
   ctx.moveTo(shoulderX, shoulderY);
-  ctx.quadraticCurveTo(side * (L.SHOULDER_X + 9) + bodyDx, (shoulderY + gripY) * 0.5, gripX, gripY);
+  ctx.quadraticCurveTo(side * (L.SHOULDER_X + 9) + bodyDx, (shoulderY + handY) * 0.5, handX, handY);
   strokeLimb(ctx, L.ARM_WIDTH, FROG_COLORS.SKIN);
+}
+
+function drawHand(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   ctx.beginPath();
-  ctx.arc(gripX, gripY, L.HAND_R, 0, TAU);
+  ctx.arc(x, y, FROG_LAYOUT.HAND_R, 0, TAU);
   fillAndOutline(ctx, FROG_COLORS.SKIN);
 }
 
@@ -322,9 +325,11 @@ export function drawFrogMascot(
 
   if (isShaking) drawMotionArcs(ctx, bodyDx, bodyDy, shakePhase);
 
-  // Left hand on the machine's left clamp, right hand on the shaker cap (moves with the bottle)
-  drawArmToGrip(ctx, -1, bodyDx, bodyDy, FROG_MASCOT.LEFT_GRIP_X, FROG_MASCOT.LEFT_GRIP_Y);
-  drawArmToGrip(ctx, 1, bodyDx, bodyDy, FROG_MASCOT.RIGHT_GRIP_X, FROG_MASCOT.RIGHT_GRIP_Y + shakerDy);
+  // Both hands hold the shaker caps and move with them
+  drawArm(ctx, -1, bodyDx, bodyDy, FROG_MASCOT.LEFT_GRIP_X, FROG_MASCOT.LEFT_GRIP_Y + shakerDy);
+  drawHand(ctx, FROG_MASCOT.LEFT_GRIP_X, FROG_MASCOT.LEFT_GRIP_Y + shakerDy);
+  drawArm(ctx, 1, bodyDx, bodyDy, FROG_MASCOT.RIGHT_GRIP_X, FROG_MASCOT.RIGHT_GRIP_Y + shakerDy);
+  drawHand(ctx, FROG_MASCOT.RIGHT_GRIP_X, FROG_MASCOT.RIGHT_GRIP_Y + shakerDy);
 
   if (mode === 'FRANTIC') drawFranticExtras(ctx, hx, hy, elapsedSec);
 

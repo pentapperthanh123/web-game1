@@ -123,6 +123,12 @@ export function resolveSyrupPumpHandY(slot: SyrupSlot): number {
   return pos.shelfY - SYRUP_PUMP_HAND_LIFT_PX * pos.scale;
 }
 
+/** Shaker machine placement (x, base y) and its left column, where the frog mascot's second shaker sits. */
+const SHAKER_MACHINE_X = 12;
+const SHAKER_MACHINE_BASE_Y = COUNTER_TOP_Y + 14;
+const SHAKER_MACHINE_LEFT_COL_X = SHAKER_MACHINE_X + 24;
+const SHAKER_MACHINE_LEFT_LIQUID = '#D89E68';
+
 const ESPRESSO_MACHINE_X = 554;
 const ESPRESSO_MACHINE_W = 82;
 const ESPRESSO_MACHINE_H = 98;
@@ -1777,6 +1783,17 @@ export function drawBarCounter(
     );
     const shakePhase = resolveShakerMachinePhase(isShakerBoost, elapsedSec);
     const shakerDy = isShakerInClamp ? Math.sin(shakePhase) * SHAKER_MACHINE_MOTION.AMP_PX : 0;
+    // The frog holds the machine's left shaker too (white, empty): it fills the left column and shakes along
+    drawClampedShaker(
+      ctx,
+      SHAKER_MACHINE_LEFT_COL_X,
+      SHAKER_MACHINE_BASE_Y,
+      isShakerInClamp,
+      isShakerBoost,
+      SHAKER_MACHINE_LEFT_LIQUID,
+      0,
+      elapsedSec
+    );
     drawFrogMascot(ctx, FROG_MASCOT.SEAT_X, FROG_MASCOT.SEAT_BASE_Y, frogMode, elapsedSec, shakerDy, shakePhase);
   }
 
@@ -2171,12 +2188,27 @@ function drawDoubleShakerMachine(
     return;
   }
 
+  drawClampedShaker(ctx, rightColX, baseY, isShaking, isFastBoost, shakerLiquidColor, shakerFillRatio, elapsedSec);
+  ctx.restore();
+}
+
+/** A boba shaker clamped in one column of the shaker machine; shakes while `isShaking` (same motion for both columns). */
+function drawClampedShaker(
+  ctx: CanvasRenderingContext2D,
+  colX: number,
+  baseY: number,
+  isShaking: boolean,
+  isFastBoost: boolean,
+  liquidColor: string,
+  fillRatio: number,
+  elapsedSec: number
+): void {
   const shakePhase = resolveShakerMachinePhase(isFastBoost, elapsedSec);
   const shakeDy = isShaking ? Math.sin(shakePhase) * SHAKER_MACHINE_MOTION.AMP_PX : 0;
   const shakeRot = isShaking ? Math.cos(shakePhase) * SHAKER_MACHINE_MOTION.ROT_RAD : 0;
 
   ctx.save();
-  ctx.translate(rightColX, baseY - 38 + shakeDy);
+  ctx.translate(colX, baseY - 38 + shakeDy);
   ctx.rotate(shakeRot);
 
   if (isShaking) {
@@ -2185,8 +2217,8 @@ function drawDoubleShakerMachine(
 
   // Realistic 3-piece tapered 700ml boba shaker clamped in the shaker arm
   drawRealisticBobaShaker(ctx, {
-    liquidColor: shakerLiquidColor,
-    fillRatio: shakerFillRatio,
+    liquidColor,
+    fillRatio,
     isCapClosed: true,
     isPouringTilted: false,
     isShaking,
@@ -2206,7 +2238,6 @@ function drawDoubleShakerMachine(
   ctx.fill();
   ctx.stroke();
 
-  ctx.restore();
   ctx.restore();
 }
 

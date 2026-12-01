@@ -710,9 +710,9 @@ export const FROG_MASCOT = {
   /** Legs hang down the machine's left / right edges. */
   LEG_HANG_X: 40,
   LEG_FOOT_Y: 50,
-  /** Left hand holds the left clamp, right hand the shaker cap bracket (the cap moves with the shaker). */
+  /** Hands hold the cap brackets of the machine's two shakers (left one is decorative while the frog sits there). */
   LEFT_GRIP_X: -20,
-  LEFT_GRIP_Y: 30,
+  LEFT_GRIP_Y: 26,
   RIGHT_GRIP_X: 20,
   RIGHT_GRIP_Y: 26,
   /** How long an Admin test (shake / frantic) runs; the machine's shaker runs with it. */
