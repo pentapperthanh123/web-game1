@@ -10,6 +10,7 @@ import type { DrinkOrder, FinishedDrink, Language, RecipeId } from '@shared/type
 import { MiniDrinkSvg } from './MiniDrinkSvg';
 import type { CelebratingGuestState, GuestLaneIndex } from '../store/drinkBarStore';
 import { useDrinkBarStore } from '../store/drinkBarStore';
+import { useAvatarSrc } from './useAvatarSrc';
 
 interface DisplayGuestSlot {
   id: string;
@@ -809,12 +810,13 @@ const AvatarPortraitImg: React.FC<{
   bgColor: string;
 }> = ({ nickname, avatarUrl, bgColor }) => {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showPhoto = Boolean(avatarUrl && failedUrl !== avatarUrl);
+  const src = useAvatarSrc(avatarUrl);
+  const showPhoto = Boolean(src && failedUrl !== avatarUrl);
 
   if (showPhoto) {
     return (
       <img
-        src={avatarUrl}
+        src={src}
         alt={nickname}
         referrerPolicy="no-referrer"
         draggable={false}

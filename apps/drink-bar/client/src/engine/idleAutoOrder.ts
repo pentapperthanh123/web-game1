@@ -1,5 +1,5 @@
 import { IDLE_AUTO_ORDER_RULES } from '@shared/config';
-import { buildVirtualGuestId, pickVirtualGuestName } from '@shared/virtualGuests';
+import { buildVirtualGuestAvatarUrl, buildVirtualGuestId, pickVirtualGuestName } from '@shared/virtualGuests';
 import { isRecipeAvailable } from '@shared/inventory';
 import { MENU_RECIPE_LIST, type DrinkRecipe } from '@shared/recipes';
 import { TOPPING_LIST, type ToppingSpec } from '@shared/toppings';
@@ -51,10 +51,6 @@ function rollBetween(min: number, max: number): number {
 
 function pickRandomItem<T>(items: readonly T[]): T {
   return items[Math.floor(Math.random() * items.length)];
-}
-
-function buildVirtualAvatarUrl(seed: string): string {
-  return `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${IDLE_AUTO_ORDER_RULES.AVATAR_BG_LIST}`;
 }
 
 function pickModifierPhrase(recipe: DrinkRecipe, language: Language): string {
@@ -212,7 +208,7 @@ export class IdleAutoOrderDirector {
     return {
       id: buildVirtualGuestId(IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX, nickname, this.guestSeq),
       nickname,
-      avatarUrl: buildVirtualAvatarUrl(nickname),
+      avatarUrl: buildVirtualGuestAvatarUrl(nickname),
     };
   }
 }

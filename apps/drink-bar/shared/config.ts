@@ -476,8 +476,6 @@ export const IDLE_AUTO_ORDER_RULES = {
   EXTERNAL_PEER_TTL_MS: 6000,
   /** User ID prefix identifying client-generated idle virtual guests. */
   USER_ID_PREFIX: 'idle_guest_',
-  /** Avatar background palette for DiceBear virtual guest avatars. */
-  AVATAR_BG_LIST: 'ffd5dc,d1d4f9,c0aede,b6e3f4,ffdfbf',
   /** Number of recent recipes remembered to avoid immediate back-to-back repeats. */
   RECENT_RECIPE_MEMORY: 3,
 } as const;
@@ -667,6 +665,55 @@ export const DEMO_BOT_NAMES: readonly string[] = [
 export const VIRTUAL_GUEST_RULES = {
   /** A name is not reused until this many other virtual guests have shown up. */
   RECENT_NAME_MEMORY: 40,
+} as const;
+
+/**
+ * Virtual guest avatars: style, background and "no photo" are picked from a hash of the nickname, so every guest
+ * looks different (like a real live crowd) while the same name always comes back with the same face.
+ * Drawn locally by the overlay (no network, no rate limit); the profile only carries a short `virtual-avatar:` code.
+ */
+export const VIRTUAL_GUEST_AVATAR = {
+  SCHEME: 'virtual-avatar:',
+  /** DiceBear collection style keys (camelCase export names). */
+  STYLES: [
+    'adventurer',
+    'avataaars',
+    'bigSmile',
+    'lorelei',
+    'micah',
+    'notionists',
+    'openPeeps',
+    'personas',
+    'pixelArt',
+    'funEmoji',
+    'thumbs',
+    'bigEars',
+    'miniavs',
+    'croodles',
+    'initials',
+    'shapes',
+  ],
+  /** Rendered avatars kept in memory (data URIs, a few KB each). */
+  CACHE_MAX: 200,
+  /** Background pairs (hex, no #): one color is used, or both as a gradient. */
+  BACKGROUNDS: [
+    ['ffd5dc', 'ffb3c6'],
+    ['b6e3f4', '8ecae6'],
+    ['c0aede', 'a78bfa'],
+    ['d1f4d9', '95d5b2'],
+    ['ffdfbf', 'ffb703'],
+    ['fef3c7', 'fde68a'],
+    ['e5e7eb', '9ca3af'],
+    ['1f2937', '4b5563'],
+    ['fca5a5', 'ef4444'],
+    ['93c5fd', '3b82f6'],
+    ['f5d0fe', 'e879f9'],
+    ['ffffff', 'f3f4f6'],
+  ],
+  /** Share of guests with no profile photo (overlay draws its chibi placeholder). */
+  NO_PHOTO_CHANCE: 0.12,
+  /** Share of photo avatars with a gradient instead of a flat background. */
+  GRADIENT_CHANCE: 0.3,
 } as const;
 
 export const MANUAL_TTS_PRESET_PHRASES_VI: readonly string[] = [
