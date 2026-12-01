@@ -20,6 +20,10 @@ import { registerPlayerLeaderboardRoutes } from './routes/playerLeaderboardRoute
 import { registerTikTokRoutes } from './routes/tiktokRoutes.js';
 import { registerCasterRoutes, registerCasterSocketHandlers } from './routes/casterRoutes.js';
 import { registerTtsProxyRoute } from './routes/ttsProxyRoute.js';
+import { TTS_ENV, TTS_MODULE } from './tts/ttsConfig.js';
+import { loadStaticPhrases, TtsOrchestrator } from './tts/ttsOrchestrator.js';
+import { createDefaultTtsRegistry } from './tts/ttsRegistry.js';
+import { registerModularTtsRoutes } from './tts/ttsRoutes.js';
 import { createCasterTtsService } from './services/caster/casterTtsService.js';
 import { createTtsProviderChain } from './services/caster/ttsProviders.js';
 import {
@@ -136,6 +140,20 @@ registerCasterRoutes(app, casterTts, SERVER_ROOT, ctx);
 registerCasterSocketHandlers(io, casterTts);
 console.log(`[CasterTTS] voice: ${casterTts.providerName}${casterTts.fallbackName ? ` (fallback ${casterTts.fallbackName})` : ''}`);
 registerTtsProxyRoute(app, casterTts);
+
+// Modular TTS (Drink Bar barista voice): provider registry + two-tier cache + per-provider breaker
+const ttsRegistry = createDefaultTtsRegistry();
+const ttsPrewarmProviders = (process.env[TTS_ENV.PREWARM_PROVIDERS] ?? TTS_MODULE.DEFAULT_PREWARM_PROVIDERS.join(','))
+  .split(',')
+  .map((id) => id.trim())
+  .filter((id) => id && id !== 'none');
+const ttsOrchestrator = new TtsOrchestrator(
+  ttsRegistry,
+  loadStaticPhrases(SERVER_ROOT, process.env),
+  path.resolve(SERVER_ROOT, process.env[TTS_ENV.CACHE_DIR]?.trim() || TTS_MODULE.CACHE_DIR),
+  ttsPrewarmProviders
+);
+registerModularTtsRoutes(app, ttsRegistry, ttsOrchestrator);
 registerPlayerLeaderboardRoutes(app, playerProfileService);
 registerSocketHub(ctx, duelService, tiktokService, playerProfileService, liveOpsService);
 
@@ -161,6 +179,10 @@ attachServerLifecycle(httpServer, io, PORT, () => {
 httpServer.listen(PORT, '0.0.0.0', () => {
   logServerListeningBanner(PORT);
   void opsAlerts.sendOpsAlert(OPS_ALERT_KIND.SERVER_START);
+  // Background: disk -> RAM for the static barista lines, then render the missing ones one by one
+  for (const providerId of ttsPrewarmProviders) {
+    void ttsOrchestrator.prewarmStaticCache(providerId);
+  }
 
   if (process.env.AUTO_CONNECT_TIKTOK === 'true' && initialTikTokUsername) {
     console.log(`[TikTok Live] AUTO_CONNECT_TIKTOK is enabled. Auto-connecting to @${initialTikTokUsername}...`);

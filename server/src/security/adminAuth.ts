@@ -11,6 +11,8 @@ const ORIGIN_LIST_SEPARATOR = ',';
 const HTTP_STATUS_UNAUTHORIZED = 401;
 const UNAUTHORIZED_MESSAGE = 'Unauthorized: missing or invalid admin token';
 const PROTECTED_HTTP_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** POST routes the overlay calls without the admin token: they only read (synthesize a voice line). */
+const PUBLIC_API_POST_PATHS: ReadonlySet<string> = new Set(['/api/tts/synthesize', '/api/tts/static-phrases']);
 
 export type CorsOrigin = string | string[];
 
@@ -63,6 +65,7 @@ export const requireAdminForApiWrites: RequestHandler = (
 ): void => {
   if (!PROTECTED_HTTP_METHODS.has(req.method)) return next();
   if (!req.path.startsWith(API_PATH_PREFIX)) return next();
+  if (req.method === 'POST' && PUBLIC_API_POST_PATHS.has(req.path)) return next();
   if (isValidAdminToken(req.header(ADMIN_TOKEN_HEADER))) return next();
   res.status(HTTP_STATUS_UNAUTHORIZED).json({ error: UNAUTHORIZED_MESSAGE });
 };

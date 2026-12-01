@@ -18,6 +18,7 @@ dist-ssr
 # Python TTS
 .tts-venv/
 data/tts-cache/
+cache/tts-static/
 
 # Editor directories and files
 .vscode/*
