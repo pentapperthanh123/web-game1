@@ -1,8 +1,12 @@
+import { formatHousePickLine, HOUSE_PICK_TTS } from '@shared/quickOrder';
 import { GAMEPLAY_LIMITS } from '@shared/config';
 import {
   formatMultiDrinkLabel,
   formatTtsDonateMessage,
   formatTtsFatigueMessage,
+  ensureTtsMentionsCupLabel,
+  formatDrinkOrderLabel,
+  sanitizeTtsNickname,
   formatTtsFollowHintMessage,
   formatTtsFollowWelcomeMessage,
   formatTtsGenericOrderFallback,
@@ -27,7 +31,6 @@ import {
   type GroupedOrderTtsEntry,
 } from '@shared/i18n';
 import { getRecipeLabel, MENU_RECIPE_LIST } from '@shared/recipes';
-import { getToppingLabel } from '@shared/toppings';
 import { sharedTtsPlayer, selectPreferredSpeechVoice } from '@shared/ttsPlayer';
 import type {
   DanceStyle,
@@ -367,14 +370,25 @@ class DrinkBarTtsEngine {
     hasChatSizeRequest?: boolean,
     hasChatToppingRequest?: boolean,
     toppings?: readonly ToppingId[],
-    secretComboName?: string
+    secretComboName?: string,
+    lockedToppings?: readonly ToppingId[],
+    isHousePick = false
   ): void {
-    if (!this.enabled || this.isOrderStormActive) return;
     const now = Date.now();
+    if (isHousePick) {
+      // The bar's pick replies to the viewer: hold the idle chatter back like any real interaction
+      this.idleQuietUntil = now + GAMEPLAY_LIMITS.IDLE_TTS_MIN_MS;
+      this.nextIdleSpeakAt = Math.max(this.nextIdleSpeakAt, this.idleQuietUntil);
+    }
+    if (!this.enabled || this.isOrderStormActive) return;
     const userKey = nickname.trim().toLowerCase();
     if (userKey) {
       const prevAt = this.lastOrderTtsAtByUser.get(userKey) ?? 0;
       if (now - prevAt < TTS_SAME_USER_COOLDOWN_MS) {
+        // The order line is skipped for a repeat orderer, but the Follow/Share topping line still answers them
+        if (lockedToppings && lockedToppings.length > 0) {
+          this.enqueueFollowHint(nickname, language, lockedToppings);
+        }
         return;
       }
       if (this.lastOrderTtsAtByUser.size >= MAX_TRACKED_TTS_USERS) {
@@ -408,7 +422,8 @@ class DrinkBarTtsEngine {
         : [shortNameFallback, singleFallback];
 
     // If another order intro is already queued, coalesce them into a single batch speech to prevent flooding
-    const existingPendingOrder = this.queue.find((q) => q.slotKind === 'order');
+    // (the bar's pick keeps its own line: it teaches the viewer how to order by name)
+    const existingPendingOrder = isHousePick ? undefined : this.queue.find((q) => q.slotKind === 'order');
     if (existingPendingOrder) {
       const merged = [
         ...(existingPendingOrder.orderEntries ?? []),
@@ -429,6 +444,9 @@ class DrinkBarTtsEngine {
       existingPendingOrder.fallbackTexts = [mergedFallback, mergedShortNameFallback, singleFallback];
       existingPendingOrder.createdAt = now;
       this.scheduleCoalescedOrderPrewarm([mergedText], language);
+      if (lockedToppings && lockedToppings.length > 0) {
+        this.enqueueFollowHint(nickname, language, lockedToppings);
+      }
       return;
     }
 
@@ -450,12 +468,25 @@ class DrinkBarTtsEngine {
         batchCupsCount: orderedIds.length,
       }
     );
+    // A cup with toppings is always named in full ("Trà vải thêm trân châu đen"), whatever banter line was picked
+    let namedText =
+      orderedIds.length === 1 && toppings && toppings.length > 0
+        ? ensureTtsMentionsCupLabel(text, firstLabel, language)
+        : text;
+    if (isHousePick) {
+      namedText = formatHousePickLine(HOUSE_PICK_TTS[language], sanitizeTtsNickname(nickname, language), firstLabel);
+    }
+    // Locked viewer: the order line also says which toppings Follow/Share would add
+    const spokenText =
+      lockedToppings && lockedToppings.length > 0
+        ? `${namedText} ${formatTtsFollowHintMessage(nickname, language, lockedToppings)}`
+        : namedText;
     // Never interrupt an active order, ready, or donate speech mid-sentence!
     const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
     this.enqueue({
       priority: PRIORITY_ORDER_DELIVER,
       slotKind: 'order',
-      text,
+      text: spokenText,
       fallbackTexts,
       language,
       orderEntries: [{ nickname, drinkLabel: summaryLabel }],
@@ -467,7 +498,8 @@ class DrinkBarTtsEngine {
     nickname: string,
     recipeId: RecipeId,
     language: Language = this.language,
-    secretComboName?: string
+    secretComboName?: string,
+    toppings?: readonly ToppingId[]
   ): void {
     if (!this.enabled || this.isOrderStormActive) return;
     // When queue is busy or orders are pending, skip start_brew announcements so they do not crowd out order/ready speeches
@@ -475,7 +507,7 @@ class DrinkBarTtsEngine {
       return;
     }
     this.isBaristaDozing = false;
-    const drinkLabel = secretComboName || getRecipeLabel(recipeId, language, true);
+    const drinkLabel = formatDrinkOrderLabel(recipeId, toppings, language, secretComboName);
     const text = formatTtsStartBrewMessage(nickname, drinkLabel, language);
     const fallbackTexts = [this.buildGenericOrderFallback(drinkLabel, language)];
     const shouldPreempt = this.isSpeaking && this.currentPriority === PRIORITY_IDLE;
@@ -495,17 +527,7 @@ class DrinkBarTtsEngine {
     toppings?: readonly ToppingId[],
     secretComboName?: string
   ): string {
-    if (secretComboName) {
-      return secretComboName;
-    }
-    const baseLabel = getRecipeLabel(recipeId, language, true);
-    if (!toppings || toppings.length === 0) {
-      return baseLabel;
-    }
-    const joiner = language === 'EN' ? ' and ' : ' và ';
-    const connector = language === 'EN' ? 'with' : 'thêm';
-    const toppingNames = toppings.map((id) => getToppingLabel(id, language)).join(joiner);
-    return `${baseLabel} ${connector} ${toppingNames}`;
+    return formatDrinkOrderLabel(recipeId, toppings, language, secretComboName);
   }
 
   public prewarmReady(
@@ -580,7 +602,8 @@ class DrinkBarTtsEngine {
 
   public enqueueFollowHint(
     nickname: string,
-    language: Language = this.language
+    language: Language = this.language,
+    lockedToppings: readonly ToppingId[] = []
   ): void {
     if (!this.enabled) return;
     const now = Date.now();
@@ -592,9 +615,10 @@ class DrinkBarTtsEngine {
       }
       this.lastFollowHintAtByUser.set(userKey, now);
     }
-    const text = formatTtsFollowHintMessage(nickname, language);
+    const text = formatTtsFollowHintMessage(nickname, language, lockedToppings);
     this.enqueue({
-      priority: PRIORITY_IDLE,
+      // Naming the viewer's own toppings answers their chat, so it is not dropped like idle chatter
+      priority: lockedToppings.length > 0 ? PRIORITY_START_BREW : PRIORITY_IDLE,
       slotKind: 'idle',
       text,
       language,

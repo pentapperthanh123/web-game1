@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Crown, Heart, MessageCircle, Music, Sparkles, Star, UserPlus, type LucideIcon } from 'lucide-react';
-import { GAMEPLAY_LIMITS, GIFT_TIER_THRESHOLDS } from '@shared/config';
+import { GIFT_TIER_THRESHOLDS, MENU_ORDER_SPOTLIGHT_MS, MENU_TAB_CYCLE_MS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getMessages } from '@shared/i18n';
-import { DRINK_CATEGORIES, getRecipesByCategory } from '@shared/recipes';
+import { DRINK_CATEGORIES, getRecipesByCategory, RECIPE_MAP } from '@shared/recipes';
 import { ToppingProductThumb } from '@shared/ToppingProductThumb';
 import { TOPPING_LIST } from '@shared/toppings';
+import type { RecipeId } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 
 interface DanceGuideRow {
@@ -25,6 +26,8 @@ const DANCE_GUIDE_ROWS: readonly DanceGuideRow[] = [
 ];
 
 const BOARD_OUTLINE = '#3B2820';
+/** Pastel background of the MENU pill that was just ordered. */
+const MENU_SPOTLIGHT_PILL_BG = '#FFE3EC';
 
 interface WallSignHangerProps {
   width?: number;
@@ -127,18 +130,31 @@ const CafeBoard: React.FC<CafeBoardProps> = ({ title, Icon, iconClass, headerFro
 
 export const LeftCtaGuidePanel: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
+  const orderSpotlight = useDrinkBarStore((s) => s.menuOrderSpotlight);
   const [slideIndex, setSlideIndex] = useState<number>(0);
+  const [spotlightRecipeId, setSpotlightRecipeId] = useState<RecipeId | null>(null);
   const msg = getMessages(language);
 
+  // A fresh order (chat or Admin) jumps to its category tab and lights its pill
   useEffect(() => {
-    const timerId = window.setInterval(() => {
-      setSlideIndex((prev) => (prev + 1) % DRINK_CATEGORIES.length);
-    }, GAMEPLAY_LIMITS.CTA_SLIDE_INTERVAL_MS);
+    if (!orderSpotlight) return undefined;
+    const categoryIndex = DRINK_CATEGORIES.findIndex(
+      (category) => category.id === RECIPE_MAP[orderSpotlight.recipeId]?.category
+    );
+    if (categoryIndex >= 0) setSlideIndex(categoryIndex);
+    setSpotlightRecipeId(orderSpotlight.recipeId);
+    const timerId = window.setTimeout(() => setSpotlightRecipeId(null), MENU_ORDER_SPOTLIGHT_MS);
+    return () => window.clearTimeout(timerId);
+  }, [orderSpotlight]);
 
-    return () => {
-      window.clearInterval(timerId);
-    };
-  }, []);
+  // Auto-flip through the tabs; paused while a pill is lit, restarted after every flip or jump
+  useEffect(() => {
+    if (spotlightRecipeId) return undefined;
+    const timerId = window.setTimeout(() => {
+      setSlideIndex((prev) => (prev + 1) % DRINK_CATEGORIES.length);
+    }, MENU_TAB_CYCLE_MS);
+    return () => window.clearTimeout(timerId);
+  }, [slideIndex, spotlightRecipeId]);
 
   const activeCategory = DRINK_CATEGORIES[slideIndex] ?? DRINK_CATEGORIES[0];
   const categoryRecipes = getRecipesByCategory(activeCategory.id);
@@ -161,22 +177,23 @@ export const LeftCtaGuidePanel: React.FC = () => {
             <div className="space-y-1">
               {/* Category name + slide dots */}
               <div
-                className="flex items-center justify-between gap-1 rounded-full border-[1.4px] border-[#3B2820] pl-1.5 pr-1 py-[2.5px]"
+                className="flex items-center justify-between gap-1 rounded-full border-[1.4px] border-[#3B2820] pl-1.5 pr-1 py-[1px]"
                 style={{ backgroundColor: activeCategory.headerBg }}
               >
-                <span className="inline-flex items-center gap-1 text-[9px] font-black text-[#3B2820] leading-none truncate">
+                {/* Line height above 1: a clipped (truncate) line box would cut the Vietnamese marks off capitals */}
+                <span className="inline-flex items-center gap-1 min-w-0 text-[8.5px] font-black text-[#3B2820] leading-[1.45]">
                   <span aria-hidden="true">{activeCategory.icon}</span>
-                  <span className="truncate">{slideTitle}</span>
+                  <span className="truncate leading-[1.45]">{slideTitle}</span>
                 </span>
 
-                <div className="flex items-center gap-[2px] shrink-0" aria-hidden="true">
+                <div className="flex items-center gap-[1.5px] shrink-0" aria-hidden="true">
                   {DRINK_CATEGORIES.map((cat, idx) => {
                     const isActiveDot = idx === slideIndex;
                     return (
                       <span
                         key={cat.id}
-                        className={`h-[5px] rounded-full border border-[#3B2820] transition-all duration-300 ${
-                          isActiveDot ? 'w-[10px] bg-[#F48BA3]' : 'w-[5px] bg-[#FFFDF9]'
+                        className={`h-[4px] rounded-full border border-[#3B2820] transition-all duration-300 ${
+                          isActiveDot ? 'w-[8px] bg-[#F48BA3]' : 'w-[4px] bg-[#FFFDF9]'
                         }`}
                       />
                     );
@@ -186,20 +203,28 @@ export const LeftCtaGuidePanel: React.FC = () => {
 
               {/* Auto-sliding 2-column drink pills */}
               <div key={activeCategory.id} className="grid grid-cols-2 gap-[3px] animate-order-slide">
-                {categoryRecipes.map((recipe) => (
-                  <div
-                    key={recipe.id}
-                    className="flex items-center justify-start gap-1 px-1 rounded-[7px] border border-[#3B2820]/15 overflow-hidden h-[26px]"
-                    style={{ backgroundColor: activeCategory.pillBg }}
-                  >
-                    <span className="w-[16px] h-[23px] shrink-0 flex items-center justify-center">
-                      <DrinkProductThumb recipeId={recipe.id} alt={recipe.menuCommand} tight />
-                    </span>
-                    <span className="font-display font-black text-[8.5px] tracking-tight text-[#3B2820] leading-[1.05] break-words line-clamp-2 min-w-0">
-                      {recipe.menuCommand}
-                    </span>
-                  </div>
-                ))}
+                {categoryRecipes.map((recipe) => {
+                  const isSpotlit = recipe.id === spotlightRecipeId;
+                  return (
+                    <div
+                      key={recipe.id}
+                      className={`flex items-center justify-start gap-1 px-1 rounded-[7px] overflow-hidden h-[26px] ${
+                        isSpotlit
+                          ? 'border-[1.6px] border-[#E84A6F] animate-menu-spotlight'
+                          : 'border border-[#3B2820]/15'
+                      }`}
+                      style={{ backgroundColor: isSpotlit ? MENU_SPOTLIGHT_PILL_BG : activeCategory.pillBg }}
+                    >
+                      <span className="w-[16px] h-[23px] shrink-0 flex items-center justify-center">
+                        <DrinkProductThumb recipeId={recipe.id} alt={recipe.menuCommand} tight />
+                      </span>
+                      {/* Nunito: Fredoka has no Vietnamese glyphs, so accented names would lose their marks */}
+                      <span className="font-black text-[8.5px] tracking-tight text-[#3B2820] leading-[1.18] break-words line-clamp-2 min-w-0">
+                        {recipe.menuCommand}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </CafeBoard>

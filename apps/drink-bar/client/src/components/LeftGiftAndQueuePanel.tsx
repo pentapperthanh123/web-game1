@@ -90,6 +90,8 @@ const NextQueueStrip: React.FC<{
                   style={{ backgroundColor: swatch }}
                 />
                 <span className="text-[10px] font-black text-[#3B2820] truncate">
+                  {/* 🎲 = the bar picked this drink (quick random order) */}
+                  {order.isHousePick && '🎲 '}
                   {order.user.nickname}
                 </span>
               </span>

@@ -1,4 +1,5 @@
 import { DRINK_BAR_PALETTE } from '@shared/config';
+import { FRUIT_ART_SEEDS, getFruitArt, type FruitArtSpec } from '@shared/fruitArt';
 import { getRecipeCreamSpec } from '@shared/ingredients';
 import { TOP_LAYER_TOPPINGS } from '@shared/toppings';
 import { RECIPE_BREW_PHASES, RECIPE_MAP } from '@shared/recipes';
@@ -252,6 +253,28 @@ export const BROWN_SUGAR_COAT_START_PROGRESS = 42;
 export const BROWN_SUGAR_COAT_END_PROGRESS = 47.5;
 export const BROWN_SUGAR_BOBA_START_PROGRESS = 47.5;
 export const BROWN_SUGAR_BOBA_END_PROGRESS = 52.5;
+/** Length of the pearl scoop when it opens a recipe's own ice step (e.g. cà phê sữa adds ice last). */
+const PEARL_SCOOP_SPAN = BOBA_SCOOP_END_PROGRESS - BOBA_SCOOP_START_PROGRESS;
+const pearlScoopWindowCache = new Map<RecipeId, readonly [number, number]>();
+
+/**
+ * When pearls are ladled into the cup: right before the ice. Brown sugar milk does it after the wall coat;
+ * cà phê sữa (milkFirstWhisk) whisks at 40–62% and adds ice last, so its pearls go in at the start of that ice step.
+ */
+export function resolvePearlScoopWindow(recipeId: RecipeId): readonly [number, number] {
+  const cached = pearlScoopWindowCache.get(recipeId);
+  if (cached) return cached;
+  const recipe = RECIPE_MAP[recipeId];
+  let window: readonly [number, number] = [BOBA_SCOOP_START_PROGRESS, BOBA_SCOOP_END_PROGRESS];
+  if (recipe.hasTigerStripe) {
+    window = [BROWN_SUGAR_BOBA_START_PROGRESS, BROWN_SUGAR_BOBA_END_PROGRESS];
+  } else if (recipe.milkFirstWhisk) {
+    const [iceStart] = resolvePhaseRange(recipeId, 'add_ice');
+    window = [iceStart, iceStart + PEARL_SCOOP_SPAN];
+  }
+  pearlScoopWindowCache.set(recipeId, window);
+  return window;
+}
 export const SHAKER_LIFT_END_PROGRESS = 60;
 export const THAI_TEA_POUR_END_PROGRESS = 74;
 export const LID_PICKUP_END_PROGRESS = 90;
@@ -1546,6 +1569,102 @@ export function drawRealisticBobaShaker(
 }
 
 /**
+ * Config-driven fruit (FRUIT_ART) centred on the origin, about 12px across; callers translate / scale.
+ * Same chibi language as the hand-drawn fruits: pastel fills, #3B2820 outline.
+ */
+export function drawFruitArtShape(ctx: CanvasRenderingContext2D, art: FruitArtSpec): void {
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineJoin = 'round';
+  switch (art.shape) {
+    case 'slice': {
+      ctx.beginPath();
+      ctx.arc(0, 2, 12, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fillStyle = art.skin;
+      ctx.fill();
+      ctx.lineWidth = 2.3;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 2, 9.2, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fillStyle = art.flesh;
+      ctx.fill();
+      if (art.seed) {
+        ctx.fillStyle = art.seed;
+        for (let i = 0; i < 3; i += 1) {
+          const [sx, sy] = FRUIT_ART_SEEDS[i];
+          ctx.beginPath();
+          ctx.arc(sx * 7.5, 2 + sy * 6.5, 0.95, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+    case 'wheel': {
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fillStyle = art.skin;
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 7.2, 0, Math.PI * 2);
+      ctx.fillStyle = art.flesh;
+      ctx.fill();
+      if (art.seed) {
+        ctx.fillStyle = art.seed;
+        for (const [sx, sy] of FRUIT_ART_SEEDS) {
+          ctx.beginPath();
+          ctx.ellipse(sx * 6, sy * 6, 1.2, 0.8, sx, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+    case 'leaf': {
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(-3, 1, 8.6, 4.4, -0.55, 0, Math.PI * 2);
+      ctx.fillStyle = art.skin;
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(4, -3, 7, 3.8, 0.6, 0, Math.PI * 2);
+      ctx.fillStyle = art.flesh;
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 253, 249, 0.85)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-9, 5);
+      ctx.lineTo(3, -2.5);
+      ctx.stroke();
+      break;
+    }
+    case 'cluster': {
+      ctx.lineWidth = 1.5;
+      const beads: readonly (readonly [number, number])[] = [
+        [0, 6], [-3.6, 2.5], [3.6, 2.5], [-2.2, -1.5], [2.2, -1.5], [0, -4.6],
+      ];
+      for (let i = 0; i < beads.length; i += 1) {
+        ctx.beginPath();
+        ctx.arc(beads[i][0], beads[i][1], 3.3, 0, Math.PI * 2);
+        ctx.fillStyle = i % 2 === 0 ? art.skin : art.flesh;
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#7FB86B';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(0, -7.5);
+      ctx.lineTo(1.5, -11);
+      ctx.stroke();
+      break;
+    }
+  }
+}
+
+/**
  * Draws a distinct chibi fruit piece matching the fridge & cup garnish styles.
  * Reused across fridge grab, juicer feed/chamber, and rim garnish placement.
  */
@@ -1567,6 +1686,14 @@ export function drawChibiFruitPiece(
     ctx.scale(scale, scale);
   }
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+  // Fruits without a hand-drawn sprite come from the FRUIT_ART config
+  const fruitArt = getFruitArt(fruitType);
+  if (fruitArt) {
+    drawFruitArtShape(ctx, fruitArt);
+    ctx.restore();
+    return;
+  }
 
   switch (fruitType) {
     case 'berry': {

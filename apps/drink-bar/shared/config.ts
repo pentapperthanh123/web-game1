@@ -436,7 +436,6 @@ export const GAMEPLAY_LIMITS = {
   CAFE_BGM_BASE_GAIN: 0.42,
   CAFE_BGM_DANCE_DUCK_GAIN: 0,
   MANEKI_NEKO_EXCITED_MS: 1500,
-  CTA_SLIDE_INTERVAL_MS: 6500,
 } as const;
 
 /**
@@ -577,3 +576,7 @@ export const MANUAL_TTS_PRESET_PHRASES_EN: readonly string[] = [
   'Thank you so much for the likes and hanging out at the cafe!',
   'You can customize with less sugar, less ice or no ice right in chat!',
 ];
+
+/** MENU board on the live overlay: 6 category tabs auto-flip; a fresh order jumps to its tab and lights its pill. */
+export const MENU_TAB_CYCLE_MS = 3800;
+export const MENU_ORDER_SPOTLIGHT_MS = 2500;

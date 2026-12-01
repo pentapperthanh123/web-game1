@@ -1,3 +1,5 @@
+import { LOBBY_IDLE_SUBLINE } from '@shared/bulletin';
+import { HOUSE_PICK_BADGE } from '@shared/quickOrder';
 import React, { useState } from 'react';
 import { Crown, Heart, Sparkles } from 'lucide-react';
 import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
@@ -18,6 +20,7 @@ interface DisplayGuestSlot {
   bottomColor: string;
   isVip: boolean;
   isSignature: boolean;
+  isHousePick: boolean;
   cupCount: number;
   bubbleText?: string;
   bubbleKey?: string;
@@ -867,6 +870,8 @@ interface GuestCharacterViewProps {
   styleIdx: number;
   isVip: boolean;
   isSignature: boolean;
+  /** Quick random order: "🎲 Quán chọn giúp" tag above the name. */
+  housePickLabel?: string;
   isHeadOfQueue?: boolean;
   cupCount?: number;
   isHappy?: boolean;
@@ -888,6 +893,7 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
   styleIdx,
   isVip,
   isSignature,
+  housePickLabel,
   isHeadOfQueue = false,
   cupCount = 1,
   isHappy = false,
@@ -951,6 +957,11 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
         />
       </div>
 
+      {housePickLabel && (
+        <span className="-mt-[6px] mb-[2px] z-10 rounded-full border-[1.8px] border-[#3B2820] bg-[#E6EEFF] px-2 py-[1.5px] text-[10px] font-black leading-none text-[#2F4A8A] whitespace-nowrap shadow-[0_1.5px_0_#3B2820]">
+          {housePickLabel}
+        </span>
+      )}
       <div
         className={`-mt-[4px] px-2.5 py-[3px] rounded-full border-[2.4px] border-[#3B2820] shadow-[0_2px_0_#3B2820] max-w-[162px] flex items-center justify-center gap-1 ${
           isSignature ? 'bg-[#FFF1C2]' : 'bg-[#FFFDF9]'
@@ -975,6 +986,7 @@ interface GroupedWaitingOrder {
   cupCount: number;
   isVip: boolean;
   isSignature: boolean;
+  isHousePick: boolean;
   celeb?: CelebratingGuestState;
 }
 
@@ -997,6 +1009,7 @@ function groupWaitingOrdersByUser(
       existing.cupCount += 1;
       if (order.isVip) existing.isVip = true;
       if (order.isSignature) existing.isSignature = true;
+      if (order.isHousePick) existing.isHousePick = true;
       if (!existing.celeb && orderCeleb) existing.celeb = orderCeleb;
       continue;
     }
@@ -1007,6 +1020,7 @@ function groupWaitingOrdersByUser(
       cupCount: 1,
       isVip: order.isVip,
       isSignature: order.isSignature,
+      isHousePick: Boolean(order.isHousePick),
       celeb: orderCeleb,
     });
   }
@@ -1065,6 +1079,9 @@ const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = 
             <p className={`text-[14.5px] font-black leading-tight tracking-tight ${ordersPaused ? 'text-[#881337]' : 'text-[#5C2A3A]'}`}>
               {ordersPaused ? msg.ordersPausedLobbyHint : msg.lobbyIdleHint}
             </p>
+            {!ordersPaused && (
+              <p className="-mt-[3px] text-[11px] font-bold leading-tight text-[#7A5C50]">{LOBBY_IDLE_SUBLINE[language]}</p>
+            )}
             {!ordersPaused && (
               <div className="flex items-center gap-1.5">
                 {LOBBY_SUGGESTED_RECIPES.map((recipeId) => (
@@ -1139,6 +1156,7 @@ export const WaitingGuestsStrip: React.FC = () => {
   const activeAvatarUrl = useDrinkBarStore((s) => s.activeDrink?.user.avatarUrl);
   const activeIsVip = useDrinkBarStore((s) => Boolean(s.activeDrink?.isVip));
   const activeIsSignature = useDrinkBarStore((s) => Boolean(s.activeDrink?.isSignature));
+  const activeIsHousePick = useDrinkBarStore((s) => Boolean(s.activeDrink?.isHousePick));
   const vipQueue = useDrinkBarStore((s) => s.vipQueue);
   const normalQueue = useDrinkBarStore((s) => s.normalQueue);
   const guestLaneByUserKey = useDrinkBarStore((s) => s.guestLaneByUserKey);
@@ -1199,6 +1217,7 @@ export const WaitingGuestsStrip: React.FC = () => {
         bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
         isVip: group.isVip,
         isSignature: group.isSignature,
+        isHousePick: group.isHousePick,
         cupCount: group.cupCount,
         bubbleText: celeb?.text,
         bubbleKey: celeb ? `celeb_${order.orderId}` : undefined,
@@ -1227,6 +1246,7 @@ export const WaitingGuestsStrip: React.FC = () => {
             bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
             isVip: activeIsVip,
             isSignature: activeIsSignature,
+            isHousePick: activeIsHousePick,
             cupCount: 1 + queuedForActiveUser,
             styleIdx,
           };
@@ -1265,6 +1285,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                 styleIdx={activeBrewingGuest.styleIdx}
                 isVip={activeBrewingGuest.isVip}
                 isSignature={activeBrewingGuest.isSignature}
+                housePickLabel={activeBrewingGuest.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
                 cupCount={activeBrewingGuest.cupCount}
               />
             </div>
@@ -1304,6 +1325,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                   styleIdx={guest.styleIdx}
                   isVip={guest.isVip}
                   isSignature={guest.isSignature}
+                  housePickLabel={guest.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
                   isHeadOfQueue={guest.isHeadOfQueue}
                   cupCount={guest.cupCount}
                   isHappy={guest.isHappy}
@@ -1361,6 +1383,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                 styleIdx={styleIdx}
                 isVip={dep.order.isVip}
                 isSignature={dep.order.isSignature}
+                housePickLabel={dep.order.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
                 cupCount={dep.deliveredCupsCount ?? (1 + depQueuedRemaining)}
                 isHappy={!isReaching}
                 isReaching={isReaching}

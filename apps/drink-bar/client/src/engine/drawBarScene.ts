@@ -1,4 +1,11 @@
 import { DRINK_BAR_PALETTE, SHOP_PLAQUE_TITLE, STAGE_METRICS } from '@shared/config';
+import {
+  COUNTER_BULLETIN_LABEL,
+  COUNTER_BULLETIN_PAUSED_SUBLINE,
+  COUNTER_BULLETIN_SUBLINE,
+  COUNTER_BULLETIN_TICKER,
+  COUNTER_BULLETIN_TIMING,
+} from '@shared/bulletin';
 import { getMessages } from '@shared/i18n';
 import {
   CHOCO_SAUCE_INGREDIENT,
@@ -8,10 +15,12 @@ import {
   type CreamIngredientId,
   type CreamIngredientSpec,
   type SyrupIngredientSpec,
+  type SyrupSlot,
 } from '@shared/ingredients';
+import { getFruitArt } from '@shared/fruitArt';
 import { RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
 import { TOPPING_SWATCH } from '@shared/toppings';
-import type { DanceStyle, Language, RecipeId, ToppingId, VipLeaderEntry } from '@shared/types';
+import type { DanceStyle, FruitGarnishType, Language, RecipeId, ToppingId, VipLeaderEntry } from '@shared/types';
 import {
   clamp01,
   drawChibiFruitPiece,
@@ -59,6 +68,51 @@ export const BAR_STATION_COORDS = {
   FRIDGE_X: 620,
   FRIDGE_TOP_Y: 376,
 } as const;
+
+export interface SyrupBottlePosition {
+  /** Bottle center x. */
+  x: number;
+  /** Surface the bottle stands on. */
+  shelfY: number;
+  /** Draw scale (fridge-top bottles are compact). */
+  scale: number;
+  /** Where the barista stands to pump it. */
+  standX: number;
+}
+
+/** Fridge-top syrup row (slots 6–10): compact bottles lined up across the fridge roof. */
+const FRIDGE_TOP_SYRUP = { FIRST_X: 632, STEP_X: 16, SCALE: 0.74, STAND_X: 600 } as const;
+
+function fridgeTopSyrup(index: number): SyrupBottlePosition {
+  return {
+    x: FRIDGE_TOP_SYRUP.FIRST_X + index * FRIDGE_TOP_SYRUP.STEP_X,
+    shelfY: BAR_STATION_COORDS.FRIDGE_TOP_Y,
+    scale: FRIDGE_TOP_SYRUP.SCALE,
+    standX: FRIDGE_TOP_SYRUP.STAND_X,
+  };
+}
+
+/** Every syrup bottle's home: slots 1–5 on the back shelf, 6–10 on top of the fridge. */
+export const SYRUP_BOTTLE_POSITIONS: Readonly<Record<SyrupSlot, SyrupBottlePosition>> = {
+  1: { x: BAR_STATION_COORDS.SYRUP_1_X, shelfY: BAR_STATION_COORDS.SHELF_Y, scale: 1, standX: 346 },
+  2: { x: BAR_STATION_COORDS.SYRUP_2_X, shelfY: BAR_STATION_COORDS.SHELF_Y, scale: 1, standX: 370 },
+  3: { x: BAR_STATION_COORDS.SYRUP_3_X, shelfY: BAR_STATION_COORDS.SHELF_Y, scale: 1, standX: 394 },
+  4: { x: BAR_STATION_COORDS.SYRUP_4_X, shelfY: BAR_STATION_COORDS.SHELF_Y, scale: 1, standX: 418 },
+  5: { x: BAR_STATION_COORDS.SYRUP_5_X, shelfY: BAR_STATION_COORDS.SHELF_Y, scale: 1, standX: 436 },
+  6: fridgeTopSyrup(0),
+  7: fridgeTopSyrup(1),
+  8: fridgeTopSyrup(2),
+  9: fridgeTopSyrup(3),
+  10: fridgeTopSyrup(4),
+};
+
+/** Height of the pump head above the bottle's shelf at full scale (the barista's pumping hand lands here). */
+const SYRUP_PUMP_HAND_LIFT_PX = 48;
+
+export function resolveSyrupPumpHandY(slot: SyrupSlot): number {
+  const pos = SYRUP_BOTTLE_POSITIONS[slot];
+  return pos.shelfY - SYRUP_PUMP_HAND_LIFT_PX * pos.scale;
+}
 
 const ESPRESSO_MACHINE_X = 554;
 const ESPRESSO_MACHINE_W = 82;
@@ -312,15 +366,23 @@ function renderBackdropInternal(
   const pumpPress = Math.abs(Math.sin(elapsedSec * 8)) * 4;
   for (const syrup of SYRUP_INGREDIENTS) {
     const isActive = activeSyrupSlot === syrup.slot;
+    const pos = SYRUP_BOTTLE_POSITIONS[syrup.slot];
+    ctx.save();
+    if (pos.scale !== 1) {
+      ctx.translate(pos.x, pos.shelfY);
+      ctx.scale(pos.scale, pos.scale);
+      ctx.translate(-pos.x, -pos.shelfY);
+    }
     drawSyrupShelfBottle(
       ctx,
-      SYRUP_BOTTLE_LEFT_X[syrup.slot - 1],
-      BAR_STATION_COORDS.SHELF_Y,
+      pos.x - SYRUP_BOTTLE_W / 2,
+      pos.shelfY,
       syrup,
       isActive ? pumpPress : 0,
       isActive,
       elapsedSec
     );
+    ctx.restore();
   }
 
   // Prominent Shelf Matcha Tin ("MATCHA" ceramic canister with bamboo lid — hides while barista lifts it!)
@@ -1043,15 +1105,8 @@ function drawStainlessTeaUrn(
   ctx.restore();
 }
 
-/** Left edge of each syrup bottle (index = slot - 1); bottle center = SYRUP_n_X. */
+/** Syrup bottle width at full scale; the bottle center sits on SYRUP_BOTTLE_POSITIONS[slot].x. */
 const SYRUP_BOTTLE_W = 20;
-const SYRUP_BOTTLE_LEFT_X: readonly number[] = [
-  BAR_STATION_COORDS.SYRUP_1_X - SYRUP_BOTTLE_W / 2,
-  BAR_STATION_COORDS.SYRUP_2_X - SYRUP_BOTTLE_W / 2,
-  BAR_STATION_COORDS.SYRUP_3_X - SYRUP_BOTTLE_W / 2,
-  BAR_STATION_COORDS.SYRUP_4_X - SYRUP_BOTTLE_W / 2,
-  BAR_STATION_COORDS.SYRUP_5_X - SYRUP_BOTTLE_W / 2,
-];
 const SYRUP_ACTIVE_LIFT_PX = 3;
 
 /**
@@ -1134,6 +1189,9 @@ function drawSyrupShelfBottle(
   ctx.fillRect(x + 3.5, bodyTopY + 4, 2.2, Math.max(4, bodyH * 0.22));
   ctx.restore();
 }
+
+/** Chibi fruit drawn inside the round syrup label (label radius 6.2px). */
+const SYRUP_LABEL_FRUIT_SCALE = 0.4;
 
 function drawSyrupFruitIcon(
   ctx: CanvasRenderingContext2D,
@@ -1222,6 +1280,11 @@ function drawSyrupFruitIcon(
       ctx.fillStyle = '#3F4FB0';
       ctx.fill();
       ctx.stroke();
+      break;
+    }
+    default: {
+      // Fruits added later (guava, soursop, mint, mulberry, kiwi) reuse the shared chibi fruit art
+      drawChibiFruitPiece(ctx, cx, cy, SYRUP_LABEL_FRUIT_SCALE, spec.fruit as FruitGarnishType);
       break;
     }
   }
@@ -1478,7 +1541,7 @@ function renderCounterStructure(
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  drawCounterGuideBanner(ctx, trimY, language, ordersPaused);
+  // The bulletin plaque is drawn live on top (drawCounterBulletin): its first line rotates
 
   // Bottom kickplate baseboard
   const kickY = COUNTER_END_Y - 18;
@@ -1579,14 +1642,10 @@ export function drawBarCounter(
 
   if (structureCanvas) {
     ctx.drawImage(structureCanvas, 0, 0);
-    // Cached layer holds the normal plaque; repaint it only for the orders-paused variant
-    if (ordersPaused) {
-      const trimY = COUNTER_TOP_Y + COUNTER_SURFACE_HEIGHT + 42;
-      drawCounterGuideBanner(ctx, trimY, language, ordersPaused);
-    }
   } else {
     renderCounterStructure(ctx, language, ordersPaused);
   }
+  drawCounterBulletin(ctx, language, ordersPaused, elapsedSec);
 
   // 3. Full-width Balanced Countertop Equipment (zero overlap with center cup/badge x=318..402)
   const counterRecipe = equip.activeRecipeId ? RECIPE_MAP[equip.activeRecipeId] : null;
@@ -2868,11 +2927,25 @@ function drawCounterScallopedTrim(ctx: CanvasRenderingContext2D, bodyY: number):
 // Order call-to-action plaque on the counter front: a pastel pill tied to the rail with two ribbon bows.
 // Only the order guide: an unanswered gift call-to-action makes a quiet stream look flopped.
 const COUNTER_GUIDE_RAIL_OFFSET_Y = 21;
-const COUNTER_GUIDE_PLAQUE_H = 26;
 const COUNTER_GUIDE_BADGE_W = 74;
 const COUNTER_GUIDE_BADGE_H = 18;
-const COUNTER_GUIDE_TEXT_FONT = '800 10.5px "Fredoka", "Nunito", sans-serif';
-const COUNTER_GUIDE_BADGE_FONT = '900 8.5px "Fredoka", "Nunito", sans-serif';
+// Nunito first: Fredoka has no Vietnamese glyphs, so accented letters would fall back glyph by glyph
+const COUNTER_GUIDE_TEXT_FONT = '800 11px "Nunito", "Fredoka", sans-serif';
+const COUNTER_GUIDE_SUBTEXT_FONT = '700 10.5px "Nunito", "Fredoka", sans-serif';
+const COUNTER_GUIDE_BADGE_FONT = '900 9px "Nunito", "Fredoka", sans-serif';
+/** Two-line bulletin plaque: rotating line on top, fixed line in the other language below. */
+const COUNTER_BULLETIN_PLAQUE_H = 36;
+const COUNTER_BULLETIN_LINE_OFFSET_Y = 7.5;
+const COUNTER_BULLETIN_MAIN_TEXT = '#3B2820';
+const COUNTER_BULLETIN_SUB_TEXT = '#7A5C50';
+const COUNTER_BULLETIN_TRIM_Y = COUNTER_TOP_Y + COUNTER_SURFACE_HEIGHT + COUNTER_GUIDE_RAIL_OFFSET_Y;
+/** Plaque centre below the rail line: leaves room for the labels stacked under the served cup. */
+const COUNTER_BULLETIN_CENTER_OFFSET_Y = 9;
+/** Each cached plaque bitmap covers this band around the plaque (bows and shadow included). */
+const COUNTER_BULLETIN_BAND_H = 64;
+const COUNTER_BULLETIN_BAND_TOP = Math.round(
+  COUNTER_BULLETIN_TRIM_Y + COUNTER_BULLETIN_CENTER_OFFSET_Y - COUNTER_BULLETIN_BAND_H / 2
+);
 
 interface CounterGuidePalette {
   plaqueFill: string;
@@ -2954,78 +3027,158 @@ function drawRibbonBow(ctx: CanvasRenderingContext2D, cx: number, cy: number, co
   ctx.restore();
 }
 
-function drawMiniCupIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.lineWidth = 1.25;
-
-  // Mini takeaway cup with dome lid + straw
-  ctx.beginPath();
-  ctx.moveTo(1.2, -3.2);
-  ctx.lineTo(2.8, -6.4);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(-3.4, -2.5);
-  ctx.lineTo(3.4, -2.5);
-  ctx.lineTo(2.5, 4.6);
-  ctx.lineTo(-2.5, 4.6);
-  ctx.closePath();
-  ctx.fillStyle = '#FFFDF9';
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.ellipse(0, -2.6, 3.9, 1.6, 0, Math.PI, 0);
-  ctx.fillStyle = '#FFE4EC';
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.restore();
+interface CounterBulletinCache {
+  /** One plaque bitmap per ticker line (index = line). */
+  open: HTMLCanvasElement[];
+  paused: HTMLCanvasElement | null;
 }
 
-function drawCounterGuideBanner(
-  ctx: CanvasRenderingContext2D,
-  trimY: number,
-  language: Language = 'VI',
-  ordersPaused = false
-): void {
-  const msg = getMessages(language);
-  const palette = ordersPaused ? COUNTER_GUIDE_PAUSED : COUNTER_GUIDE_OPEN;
-  const padX = 4;
-  const textGap = 10;
-  const heartAreaW = 22;
+const counterBulletinCache: Partial<Record<Language, CounterBulletinCache>> = {};
 
+/**
+ * "📢 BẢNG TIN" plaque on the counter rail: line 1 rotates through COUNTER_BULLETIN_TICKER every ROTATE_MS
+ * (cross-fading), line 2 is the fixed line in the other language. Every variant is pre-rendered once, so a frame
+ * only blits one or two bitmaps (no text layout per frame).
+ */
+function drawCounterBulletin(
+  ctx: CanvasRenderingContext2D,
+  language: Language,
+  ordersPaused: boolean,
+  elapsedSec: number
+): void {
+  const cache = resolveCounterBulletinCache(language);
+  if (!cache) {
+    const msg = getMessages(language);
+    drawCounterBulletinPlaque(
+      ctx,
+      language,
+      ordersPaused,
+      ordersPaused ? msg.counterOrderPausedText : COUNTER_BULLETIN_TICKER[language][0],
+      ordersPaused ? COUNTER_BULLETIN_PAUSED_SUBLINE[language] : COUNTER_BULLETIN_SUBLINE[language],
+      resolveCounterBulletinWidth(ctx, language)
+    );
+    return;
+  }
+  if (ordersPaused) {
+    if (cache.paused) ctx.drawImage(cache.paused, 0, COUNTER_BULLETIN_BAND_TOP);
+    return;
+  }
+  const lineCount = cache.open.length;
+  const elapsedMs = elapsedSec * 1000;
+  const lineIndex = Math.floor(elapsedMs / COUNTER_BULLETIN_TIMING.ROTATE_MS) % lineCount;
+  const phaseMs = elapsedMs % COUNTER_BULLETIN_TIMING.ROTATE_MS;
+  if (phaseMs < COUNTER_BULLETIN_TIMING.FADE_MS && elapsedMs >= COUNTER_BULLETIN_TIMING.ROTATE_MS) {
+    const prevIndex = (lineIndex + lineCount - 1) % lineCount;
+    ctx.drawImage(cache.open[prevIndex], 0, COUNTER_BULLETIN_BAND_TOP);
+    ctx.save();
+    ctx.globalAlpha = phaseMs / COUNTER_BULLETIN_TIMING.FADE_MS;
+    ctx.drawImage(cache.open[lineIndex], 0, COUNTER_BULLETIN_BAND_TOP);
+    ctx.restore();
+    return;
+  }
+  ctx.drawImage(cache.open[lineIndex], 0, COUNTER_BULLETIN_BAND_TOP);
+}
+
+function createCounterBulletinBand(): { canvas: HTMLCanvasElement; bandCtx: CanvasRenderingContext2D } | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = COUNTER_BULLETIN_BAND_H;
+  const bandCtx = canvas.getContext('2d');
+  if (!bandCtx) return null;
+  bandCtx.translate(0, -COUNTER_BULLETIN_BAND_TOP);
+  return { canvas, bandCtx };
+}
+
+function resolveCounterBulletinCache(language: Language): CounterBulletinCache | null {
+  const cached = counterBulletinCache[language];
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+  const measureBand = createCounterBulletinBand();
+  if (!measureBand) return null;
+  const plaqueW = resolveCounterBulletinWidth(measureBand.bandCtx, language);
+  const open: HTMLCanvasElement[] = [];
+  for (const line of COUNTER_BULLETIN_TICKER[language]) {
+    const band = createCounterBulletinBand();
+    if (!band) return null;
+    drawCounterBulletinPlaque(band.bandCtx, language, false, line, COUNTER_BULLETIN_SUBLINE[language], plaqueW);
+    open.push(band.canvas);
+  }
+  const pausedBand = createCounterBulletinBand();
+  if (pausedBand) {
+    drawCounterBulletinPlaque(
+      pausedBand.bandCtx,
+      language,
+      true,
+      getMessages(language).counterOrderPausedText,
+      COUNTER_BULLETIN_PAUSED_SUBLINE[language],
+      plaqueW
+    );
+  }
+  const entry: CounterBulletinCache = { open, paused: pausedBand?.canvas ?? null };
+  counterBulletinCache[language] = entry;
+  return entry;
+}
+
+const COUNTER_BULLETIN_PAD_X = 6;
+const COUNTER_BULLETIN_TEXT_GAP = 10;
+const COUNTER_BULLETIN_HEART_AREA_W = 22;
+
+/** One width for every line of a language, so the plaque never jumps when the ticker rotates. */
+function resolveCounterBulletinWidth(ctx: CanvasRenderingContext2D, language: Language): number {
   ctx.save();
   ctx.font = COUNTER_GUIDE_TEXT_FONT;
-  // Size for the wider of both texts so the plaque keeps one width when orders get paused
-  const maxTextW = Math.max(
-    ctx.measureText(msg.counterOrderText).width,
-    ctx.measureText(msg.counterOrderPausedText).width
+  let maxTextW = ctx.measureText(getMessages(language).counterOrderPausedText).width;
+  for (const line of COUNTER_BULLETIN_TICKER[language]) {
+    maxTextW = Math.max(maxTextW, ctx.measureText(line).width);
+  }
+  ctx.font = COUNTER_GUIDE_SUBTEXT_FONT;
+  maxTextW = Math.max(
+    maxTextW,
+    ctx.measureText(COUNTER_BULLETIN_SUBLINE[language]).width,
+    ctx.measureText(COUNTER_BULLETIN_PAUSED_SUBLINE[language]).width
   );
-  const plaqueW = Math.min(
-    540,
-    Math.max(330, Math.ceil(padX * 2 + COUNTER_GUIDE_BADGE_W + textGap + maxTextW + heartAreaW))
+  ctx.restore();
+  return Math.min(
+    WIDTH - 60,
+    Math.max(
+      330,
+      Math.ceil(
+        COUNTER_BULLETIN_PAD_X * 2 +
+          COUNTER_GUIDE_BADGE_W +
+          COUNTER_BULLETIN_TEXT_GAP +
+          maxTextW +
+          COUNTER_BULLETIN_HEART_AREA_W
+      )
+    )
   );
-  const plaqueH = COUNTER_GUIDE_PLAQUE_H;
+}
+
+function drawCounterBulletinPlaque(
+  ctx: CanvasRenderingContext2D,
+  language: Language,
+  ordersPaused: boolean,
+  mainText: string,
+  subText: string,
+  plaqueW: number
+): void {
+  const palette = ordersPaused ? COUNTER_GUIDE_PAUSED : COUNTER_GUIDE_OPEN;
+  const plaqueH = COUNTER_BULLETIN_PLAQUE_H;
   const plaqueX = Math.round(WIDTH * 0.5 - plaqueW * 0.5);
-  const plaqueY = Math.round(trimY + 5 - plaqueH * 0.5);
-  const radius = plaqueH * 0.5;
+  const plaqueY = Math.round(COUNTER_BULLETIN_TRIM_Y + COUNTER_BULLETIN_CENTER_OFFSET_Y - plaqueH * 0.5);
+  const radius = 14;
   const midY = plaqueY + plaqueH * 0.5;
 
+  ctx.save();
   // Soft cartoon drop shadow
   roundedRectPath(ctx, plaqueX, plaqueY + 2.5, plaqueW, plaqueH, radius);
   ctx.fillStyle = 'rgba(59, 40, 32, 0.24)';
   ctx.fill();
 
-  // Cream pill body
+  // Cream plaque body
   roundedRectPath(ctx, plaqueX, plaqueY, plaqueW, plaqueH, radius);
   ctx.fillStyle = palette.plaqueFill;
   ctx.fill();
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.5;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
@@ -3039,8 +3192,8 @@ function drawCounterGuideBanner(
   ctx.stroke();
   ctx.restore();
 
-  // Candy-pink order badge with a mini cup
-  const badgeX = plaqueX + padX;
+  // Candy-pink label badge ("📢 BẢNG TIN" / paused label)
+  const badgeX = plaqueX + COUNTER_BULLETIN_PAD_X;
   const badgeY = midY - COUNTER_GUIDE_BADGE_H * 0.5;
   const badgeGrad = ctx.createLinearGradient(0, badgeY, 0, badgeY + COUNTER_GUIDE_BADGE_H);
   badgeGrad.addColorStop(0, palette.badgeTop);
@@ -3051,35 +3204,33 @@ function drawCounterGuideBanner(
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
-  // Glossy highlight on the badge
   roundedRectPath(ctx, badgeX + 5, badgeY + 2.5, COUNTER_GUIDE_BADGE_W - 10, 4, 2);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
   ctx.fill();
-
-  drawMiniCupIcon(ctx, badgeX + 12, midY + 0.5);
 
   ctx.font = COUNTER_GUIDE_BADGE_FONT;
   ctx.fillStyle = palette.badgeText;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    ordersPaused ? msg.counterOrderPausedBadge : msg.counterOrderBadge,
-    badgeX + 12 + (COUNTER_GUIDE_BADGE_W - 12) * 0.5,
+    ordersPaused ? getMessages(language).counterOrderPausedBadge : COUNTER_BULLETIN_LABEL[language],
+    badgeX + COUNTER_GUIDE_BADGE_W * 0.5,
     midY + 0.6
   );
 
-  ctx.font = COUNTER_GUIDE_TEXT_FONT;
-  ctx.fillStyle = palette.text;
+  // Line 1 (rotating, bold) + line 2 (fixed, the other language)
+  const textX = badgeX + COUNTER_GUIDE_BADGE_W + COUNTER_BULLETIN_TEXT_GAP;
   ctx.textAlign = 'left';
-  ctx.fillText(
-    ordersPaused ? msg.counterOrderPausedText : msg.counterOrderText,
-    badgeX + COUNTER_GUIDE_BADGE_W + textGap,
-    midY + 0.6
-  );
+  ctx.font = COUNTER_GUIDE_TEXT_FONT;
+  ctx.fillStyle = ordersPaused ? palette.text : COUNTER_BULLETIN_MAIN_TEXT;
+  ctx.fillText(mainText, textX, midY - COUNTER_BULLETIN_LINE_OFFSET_Y + 0.5);
+  ctx.font = COUNTER_GUIDE_SUBTEXT_FONT;
+  ctx.fillStyle = COUNTER_BULLETIN_SUB_TEXT;
+  ctx.fillText(subText, textX, midY + COUNTER_BULLETIN_LINE_OFFSET_Y + 0.5);
 
   // Tiny heart at the right end
   ctx.beginPath();
-  traceHeart(ctx, plaqueX + plaqueW - heartAreaW * 0.5 - 2, midY + 0.5, 9);
+  traceHeart(ctx, plaqueX + plaqueW - COUNTER_BULLETIN_HEART_AREA_W * 0.5 - 3, midY + 0.5, 9);
   ctx.fillStyle = palette.heart;
   ctx.fill();
   ctx.lineWidth = 1.3;
@@ -3089,7 +3240,6 @@ function drawCounterGuideBanner(
   // Ribbon bows tying both ends to the rail
   drawRibbonBow(ctx, plaqueX - 2, midY, palette.bow);
   drawRibbonBow(ctx, plaqueX + plaqueW + 2, midY, palette.bow);
-
   ctx.restore();
 }
 
@@ -3232,6 +3382,135 @@ function drawCustomerFloorMat(ctx: CanvasRenderingContext2D, hasQueuedGuests = t
 }
 
 const JUICER_FRUIT_VISIBLE_END = 0.44;
+
+/** Blender jar mounted on the juicer's motor base for smoothies. */
+const BLENDER_JAR = { H: 48, BOTTOM_HALF_W: 12, TOP_HALF_W: 17, LID_H: 6, MAX_FILL_PX: 38 } as const;
+
+function traceBlenderJar(ctx: CanvasRenderingContext2D, cx: number, bottomY: number): void {
+  const topY = bottomY - BLENDER_JAR.H;
+  ctx.beginPath();
+  ctx.moveTo(cx - BLENDER_JAR.BOTTOM_HALF_W, bottomY - 4);
+  ctx.lineTo(cx - BLENDER_JAR.TOP_HALF_W, topY);
+  ctx.lineTo(cx + BLENDER_JAR.TOP_HALF_W, topY);
+  ctx.lineTo(cx + BLENDER_JAR.BOTTOM_HALF_W, bottomY - 4);
+  ctx.closePath();
+}
+
+function drawBlenderJarAttachment(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  bottomY: number,
+  fruitType: FruitGarnishType,
+  liquidColor: string,
+  accentColor: string,
+  isFruitLoaded: boolean,
+  isBlending: boolean,
+  stepProgress: number,
+  fillRatio: number,
+  speed: number,
+  elapsedSec: number
+): void {
+  const topY = bottomY - BLENDER_JAR.H;
+  ctx.save();
+  ctx.lineWidth = OUTLINE_MEDIUM;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+  // Coupling collar on the motor
+  roundedRectPath(ctx, cx - BLENDER_JAR.BOTTOM_HALF_W - 3, bottomY - 6, (BLENDER_JAR.BOTTOM_HALF_W + 3) * 2, 8, 3);
+  ctx.fillStyle = '#4C3D38';
+  ctx.fill();
+  ctx.stroke();
+
+  // Handle on the right
+  ctx.beginPath();
+  ctx.moveTo(cx + BLENDER_JAR.TOP_HALF_W - 2, topY + 8);
+  ctx.quadraticCurveTo(cx + BLENDER_JAR.TOP_HALF_W + 12, topY + 12, cx + BLENDER_JAR.BOTTOM_HALF_W + 6, bottomY - 14);
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#5B4C47';
+  ctx.stroke();
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = OUTLINE_MEDIUM;
+
+  // Clear jar body
+  traceBlenderJar(ctx, cx, bottomY);
+  ctx.fillStyle = 'rgba(244, 249, 253, 0.82)';
+  ctx.fill();
+
+  ctx.save();
+  traceBlenderJar(ctx, cx, bottomY);
+  ctx.clip();
+  // Smoothie rising while blending, swirling vortex on top
+  const fill = clamp01(fillRatio);
+  if (fill > 0.02) {
+    const level = bottomY - 4 - fill * BLENDER_JAR.MAX_FILL_PX + Math.sin(elapsedSec * speed) * 1.6;
+    ctx.fillStyle = liquidColor;
+    ctx.globalAlpha = 0.9;
+    ctx.fillRect(cx - BLENDER_JAR.TOP_HALF_W, level, BLENDER_JAR.TOP_HALF_W * 2, bottomY - level);
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = accentColor;
+    ctx.beginPath();
+    ctx.ellipse(cx, level + 2, BLENDER_JAR.BOTTOM_HALF_W, 2.6, Math.sin(elapsedSec * speed) * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  // Fruit chunks: dropped in during the feed, tumbling and shrinking while the blades start
+  const isCrushing = isBlending && stepProgress < JUICER_FRUIT_VISIBLE_END;
+  if (isFruitLoaded || isCrushing) {
+    const crushT = isCrushing ? clamp01(stepProgress / JUICER_FRUIT_VISIBLE_END) : 0;
+    const spin = isCrushing ? elapsedSec * speed : 0;
+    const scale = 0.55 * (1 - crushT * 0.65);
+    ctx.globalAlpha = clamp01(1 - crushT * 0.85);
+    drawChibiFruitPiece(ctx, cx - 5 + Math.sin(spin) * 3, bottomY - 14 - Math.cos(spin) * 3, scale, fruitType, accentColor, spin * 0.4);
+    drawChibiFruitPiece(ctx, cx + 5 - Math.sin(spin) * 3, bottomY - 20 + Math.cos(spin) * 2, scale, fruitType, accentColor, -spin * 0.5);
+    ctx.globalAlpha = 1;
+  }
+  // Blades
+  const bladeAngle = isBlending ? elapsedSec * speed * 3 : 0.4;
+  ctx.strokeStyle = '#9AA6B2';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - Math.cos(bladeAngle) * 8, bottomY - 8 - Math.sin(bladeAngle) * 1.5);
+  ctx.lineTo(cx + Math.cos(bladeAngle) * 8, bottomY - 8 + Math.sin(bladeAngle) * 1.5);
+  ctx.stroke();
+  ctx.restore();
+
+  traceBlenderJar(ctx, cx, bottomY);
+  ctx.stroke();
+  // Measuring ticks + glass highlight
+  ctx.strokeStyle = 'rgba(59, 40, 32, 0.35)';
+  ctx.lineWidth = 1.1;
+  for (let i = 1; i <= 3; i += 1) {
+    const tickY = bottomY - 4 - i * 10;
+    ctx.beginPath();
+    ctx.moveTo(cx - BLENDER_JAR.BOTTOM_HALF_W - i * 1.2 + 2, tickY);
+    ctx.lineTo(cx - BLENDER_JAR.BOTTOM_HALF_W - i * 1.2 + 7, tickY);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(cx + BLENDER_JAR.TOP_HALF_W - 6, topY + 5);
+  ctx.lineTo(cx + BLENDER_JAR.BOTTOM_HALF_W - 4, bottomY - 10);
+  ctx.stroke();
+
+  // Lid goes on only while blending (the feed drops fruit into the open jar)
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = OUTLINE_MEDIUM;
+  if (isBlending) {
+    roundedRectPath(ctx, cx - BLENDER_JAR.TOP_HALF_W - 2, topY - BLENDER_JAR.LID_H, (BLENDER_JAR.TOP_HALF_W + 2) * 2, BLENDER_JAR.LID_H, 3);
+    ctx.fillStyle = '#3E302C';
+    ctx.fill();
+    ctx.stroke();
+    roundedRectPath(ctx, cx - 5, topY - BLENDER_JAR.LID_H - 4, 10, 5, 2);
+    ctx.fillStyle = '#5B4C47';
+    ctx.fill();
+    ctx.stroke();
+    drawMotionArcs(ctx, 20, 10);
+  }
+  ctx.restore();
+}
 const JUICER_POUR_START = 0.20;
 
 function drawCounterJuicerMachine(
@@ -3347,6 +3626,28 @@ function drawCounterJuicerMachine(
   ctx.fill();
   ctx.lineWidth = 1.2;
   ctx.stroke();
+
+  // Smoothies: the same motor base takes the blender jar instead of the slow-juicer dome
+  if (isJuiceOrSmoothie && activeRecipe?.isSmoothie) {
+    const isFruitLoaded =
+      activeAction === 'dispense' && !isPickingCup && !isOpeningFridge && stepProgress >= 0.55;
+    drawBlenderJarAttachment(
+      ctx,
+      steelX + steelW * 0.5,
+      bodyTopY,
+      activeRecipe.fruitType,
+      liquidColor,
+      accentColor,
+      isFruitLoaded,
+      isStep2Run,
+      stepProgress,
+      blenderFillRatio,
+      speed,
+      elapsedSec
+    );
+    ctx.restore();
+    return;
+  }
 
   // Clear acrylic upper dome chamber spanning pulp bin + steel cylinder
   const domeTopY = bodyTopY - 21;
@@ -3532,6 +3833,62 @@ function drawCounterJuicerMachine(
   ctx.restore();
 }
 
+/** Fruit shelves inside the fridge window (offsets from the window top). */
+const FRIDGE_FRUIT_SHELF_OFFSETS_Y = [50, 104, 156] as const;
+const FRIDGE_WINDOW_INSET = { X: 7, Y: 30 } as const;
+const FRIDGE_BACK_ROW_LIFT_PX = 15;
+const FRIDGE_BACK_ROW_SCALE = 0.56;
+
+interface FridgeFruitSlot {
+  fruit: FruitGarnishType;
+  /** 0 = top fruit shelf. */
+  shelf: 0 | 1 | 2;
+  /** X offset from the fridge window's left edge. */
+  offsetX: number;
+}
+
+/** Back row behind the front fruits: the fruits the 36-drink menu added for smoothies & juices. */
+const FRIDGE_BACK_ROW_FRUITS: readonly FridgeFruitSlot[] = [
+  { fruit: 'pineapple', shelf: 0, offsetX: 24 },
+  { fruit: 'apple', shelf: 0, offsetX: 47 },
+  { fruit: 'carrot', shelf: 0, offsetX: 68 },
+  { fruit: 'custard_apple', shelf: 1, offsetX: 26 },
+  { fruit: 'coconut', shelf: 1, offsetX: 47 },
+  { fruit: 'sapodilla', shelf: 1, offsetX: 66 },
+];
+
+/** Front-row shelf of the hand-drawn fruits (see the shelf drawing in drawBackCornerFridge). */
+const FRIDGE_FRONT_FRUIT_SHELF: Readonly<Partial<Record<FruitGarnishType, 0 | 1 | 2>>> = {
+  orange: 0,
+  mango: 0,
+  passion: 0,
+  watermelon: 1,
+  berry: 1,
+  blueberry: 1,
+  lychee: 1,
+  avocado: 2,
+  guava: 2,
+};
+const FRIDGE_FRONT_FRUIT_REACH_X = 36;
+const FRIDGE_FRONT_FRUIT_LIFT_PX = 8;
+const reusableFridgeFruitSlot = { x: 0, y: 0 };
+
+/** Stage point of a fruit inside the fridge (where the barista's hand reaches). */
+export function resolveFridgeFruitSlot(fruit: FruitGarnishType): Readonly<{ x: number; y: number }> {
+  const winX = BAR_STATION_COORDS.FRIDGE_X + FRIDGE_WINDOW_INSET.X;
+  const winY = BAR_STATION_COORDS.FRIDGE_TOP_Y + FRIDGE_WINDOW_INSET.Y;
+  const back = FRIDGE_BACK_ROW_FRUITS.find((slot) => slot.fruit === fruit);
+  if (back) {
+    reusableFridgeFruitSlot.x = winX + back.offsetX;
+    reusableFridgeFruitSlot.y = winY + FRIDGE_FRUIT_SHELF_OFFSETS_Y[back.shelf] - FRIDGE_BACK_ROW_LIFT_PX;
+    return reusableFridgeFruitSlot;
+  }
+  const shelf = FRIDGE_FRONT_FRUIT_SHELF[fruit] ?? 1;
+  reusableFridgeFruitSlot.x = BAR_STATION_COORDS.FRIDGE_X + FRIDGE_FRONT_FRUIT_REACH_X;
+  reusableFridgeFruitSlot.y = winY + FRIDGE_FRUIT_SHELF_OFFSETS_Y[shelf] - FRIDGE_FRONT_FRUIT_LIFT_PX;
+  return reusableFridgeFruitSlot;
+}
+
 function drawBackCornerFridge(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -3631,6 +3988,16 @@ function drawBackCornerFridge(
     const slotX = winX + FRIDGE_CREAM_SLOT_START_X + cream.fridgeSlot * FRIDGE_CREAM_SLOT_STEP_X;
     drawFridgeFruitHighlight(ctx, slotX, creamShelfY - 9, cream.id === activeCream, cream.accentColor);
     drawCreamContainer(ctx, cream, slotX, creamShelfY, 0);
+  }
+  ctx.lineWidth = OUTLINE_MEDIUM;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+  // ---- Back row (behind the front fruits): fruits for the newer smoothies & juices ----
+  for (const slot of FRIDGE_BACK_ROW_FRUITS) {
+    const fx = winX + slot.offsetX;
+    const fy = winY + FRIDGE_FRUIT_SHELF_OFFSETS_Y[slot.shelf] - FRIDGE_BACK_ROW_LIFT_PX;
+    drawFridgeFruitHighlight(ctx, fx, fy - 2, activeFruit === slot.fruit, getFruitArt(slot.fruit)?.flesh ?? '#FFFDF9');
+    drawChibiFruitPiece(ctx, fx, fy, FRIDGE_BACK_ROW_SCALE, slot.fruit);
   }
   ctx.lineWidth = OUTLINE_MEDIUM;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;

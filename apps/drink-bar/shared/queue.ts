@@ -1,3 +1,9 @@
+import {
+  formatHousePickLine,
+  HOUSE_PICK_BUBBLE,
+  isQuickRandomOrderMessage,
+  QUICK_RANDOM_ORDER_RULES,
+} from './quickOrder';
 import { canRecipeTakeFlavorShot, formatFlavorMixName } from './flavors';
 import {
   DEFAULT_DRINK_BAR_CONFIG,
@@ -14,6 +20,8 @@ import {
 } from './config';
 import { pickBonusTopping, rollMishapForOrder } from './mishaps';
 import {
+  formatDrinkOrderLabel,
+  formatToppingFollowAddHint,
   formatBrewingActiveReminderSpeech,
   formatFatigueSpeechBubble,
   formatHeartRechargeSpeechBubble,
@@ -47,6 +55,8 @@ import {
   RECIPE_MAP,
 } from './recipes';
 import {
+  TOPPING_LIST,
+  resolveFreePearlChoice,
   GLOW_LAYER_TOPPINGS,
   mergeUniqueToppings,
   pickNextMissingTopping,
@@ -148,6 +158,10 @@ export interface QueueTtsHint {
   rushAction?: RushBanterKind;
   secretComboName?: string;
   toppings?: ToppingId[];
+  /** Quick random order: the bar picked the drink (special TTS line). */
+  isHousePick?: boolean;
+  /** Toppings a locked (no Follow/Share) viewer asked for and did not get; the barista names them. */
+  lockedToppings?: ToppingId[];
 }
 
 export interface PendingDancePlan {
@@ -238,6 +252,7 @@ function toFinishedDrink(drink: ActiveDrink, now: number): FinishedDrink {
     ...(drink.mishap?.startedAt !== undefined ? { mishapKind: drink.mishap.kind } : {}),
     isGlowUpgraded: drink.isGlowUpgraded,
     orderId: drink.orderId,
+    ...(drink.isHousePick ? { isHousePick: true } : {}),
     user: drink.user,
     recipeId: drink.recipeId,
     toppings: [...drink.toppings],
@@ -783,6 +798,8 @@ function resolveUpdatedOrderPreferences(
   flavorShot: FlavorShotId | undefined;
   noBuiltInPearls: boolean;
   requestedLockedTopping: boolean;
+  lockedToppings: ToppingId[];
+  addedToppings: ToppingId[];
   isRecipeChanged: boolean;
   hasAnyChange: boolean;
 } {
@@ -830,12 +847,17 @@ function resolveUpdatedOrderPreferences(
     : Boolean(parsed.isExtraCreamy || targetOrder.isExtraCreamy);
 
   const requestedToppings = parsed.toppings ?? [];
-  const requestedLockedTopping = requestedToppings.length > 0 && !isUserUnlocked;
+  // Locked viewers still get their pearl choice on a drink that comes with pearls (a swap, not an extra topping)
+  const grantedToppings = isUserUnlocked
+    ? requestedToppings
+    : resolveFreePearlChoice(Boolean(RECIPE_MAP[recipeId]?.hasBoba), requestedToppings);
+  const lockedToppings = requestedToppings.filter((id) => !grantedToppings.includes(id));
+  const requestedLockedTopping = lockedToppings.length > 0;
   let toppings: ToppingId[] = [...targetOrder.toppings];
-  if (requestedToppings.length > 0 && isUserUnlocked) {
+  if (grantedToppings.length > 0) {
     toppings = isRecipeChanged
-      ? requestedToppings.slice(0, GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP)
-      : mergeUniqueToppings(targetOrder.toppings, requestedToppings).slice(
+      ? grantedToppings.slice(0, GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP)
+      : mergeUniqueToppings(targetOrder.toppings, grantedToppings).slice(
           0,
           GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP
         );
@@ -874,9 +896,21 @@ function resolveUpdatedOrderPreferences(
     flavorShot,
     noBuiltInPearls,
     requestedLockedTopping,
+    lockedToppings,
+    addedToppings: toppings.filter((id) => !targetOrder.toppings.includes(id)),
     isRecipeChanged,
     hasAnyChange,
   };
+}
+
+function pickRandomEntry<T>(list: readonly T[]): T {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+/** The bar's treat on its own pick: one random topping, QUICK_RANDOM_ORDER_RULES.TOPPING_TREAT_CHANCE of the time. */
+function pickHousePickTreat(): ToppingId[] {
+  if (Math.random() >= QUICK_RANDOM_ORDER_RULES.TOPPING_TREAT_CHANCE) return [];
+  return [pickRandomEntry(TOPPING_LIST).id];
 }
 
 export function applyChatToState(
@@ -893,7 +927,10 @@ export function applyChatToState(
   const userId = normalizeUserId(user);
   const normalizedChatText = normalizeChatText(cleanText);
   const spamRecord = getOrCreateSpamRecord(userId);
-  const parsed = parseDrinkChat(cleanText);
+  // "me" / "em" / "tui" / "random" alone: the bar picks a random drink (same anti-spam and quota path as any order)
+  const isQuickRandomOrder = isQuickRandomOrderMessage(cleanText);
+  const rawParsed = parseDrinkChat(cleanText);
+  const parsed = isQuickRandomOrder ? { ...rawParsed, items: [], toppings: [], isOrderIntent: true } : rawParsed;
 
   // Soft-mute check: If user spam-flooded too many times, silently drop interactions for USER_SPAM_SOFT_MUTE_MS
   if (spamRecord.mutedUntil > now) {
@@ -1058,6 +1095,7 @@ export function applyChatToState(
               toppings: [...item.toppings],
               flavorShot: item.flavorShot,
               noBuiltInPearls: Boolean(item.noBuiltInPearls),
+              isHousePick: false,
             }))
           )
         : [
@@ -1066,26 +1104,36 @@ export function applyChatToState(
                 ? pickRandomRecipeId()
                 : pickAvailableRecipeId(nextState.inventory),
               sugarLevel: parsed.sugarLevel ?? 'NORMAL',
-              iceLevel: parsed.iceLevel ?? 'NORMAL',
+              iceLevel: isQuickRandomOrder ? pickRandomEntry(QUICK_RANDOM_ORDER_RULES.ICE_LEVELS) : parsed.iceLevel ?? 'NORMAL',
               isHot: parsed.isHot ?? false,
               isSeparateIce: parsed.isSeparateIce ?? false,
               isExtraBold: parsed.isExtraBold ?? false,
               isExtraCreamy: parsed.isExtraCreamy ?? false,
               hasChatSizeRequest: parsed.hasChatSizeRequest ?? false,
               hasChatToppingRequest: parsed.hasChatToppingRequest ?? false,
-              toppings: [...(parsed.toppings ?? [])],
+              toppings: isQuickRandomOrder ? pickHousePickTreat() : [...(parsed.toppings ?? [])],
               flavorShot: undefined as FlavorShotId | undefined,
               noBuiltInPearls: false,
+              isHousePick: isQuickRandomOrder,
             },
           ];
 
     const requestedAnyTopping = requestedSpecs.some((s) => s.toppings.length > 0);
     let hadFollowHint = false;
+    let lockedOrderToppings: ToppingId[] = [];
 
     if (requestedAnyTopping && !isUserUnlocked) {
-      hadFollowHint = true;
       for (const spec of requestedSpecs) {
-        spec.toppings = [];
+        // A topping the bar adds to its own pick is a treat, not the viewer's request
+        if (spec.isHousePick) continue;
+        // Pearl choice on a drink with built-in pearls stays free; every other topping needs Follow/Share
+        const freeToppings = resolveFreePearlChoice(Boolean(RECIPE_MAP[spec.recipeId]?.hasBoba), spec.toppings);
+        const stripped = spec.toppings.filter((id) => !freeToppings.includes(id));
+        if (stripped.length > 0) {
+          hadFollowHint = true;
+          lockedOrderToppings = mergeUniqueToppings(lockedOrderToppings, stripped);
+        }
+        spec.toppings = freeToppings;
       }
     }
 
@@ -1200,6 +1248,7 @@ export function applyChatToState(
         secretComboName,
         ...(flavorShot ? { flavorShot } : {}),
         ...(spec.noBuiltInPearls ? { noBuiltInPearls: true } : {}),
+        ...(spec.isHousePick ? { isHousePick: true } : {}),
         sugarLevel: spec.sugarLevel,
         iceLevel: orderIceLevel,
         isHot: orderIsHot,
@@ -1251,22 +1300,30 @@ export function applyChatToState(
         firstOrder.isExtraBold,
         firstOrder.isExtraCreamy,
         firstOrder.hasChatSizeRequest,
-        firstOrder.hasChatToppingRequest
+        firstOrder.hasChatToppingRequest,
+        firstOrder.toppings,
+        firstOrder.secretComboName
       );
+      const housePickSpeech = firstOrder.isHousePick
+        ? formatHousePickLine(
+            HOUSE_PICK_BUBBLE[nextState.config.language],
+            user.nickname,
+            formatDrinkOrderLabel(firstOrder.recipeId, firstOrder.toppings, nextState.config.language)
+          )
+        : null;
       const orderSpeech = {
-        text: speechText,
+        // Locked viewer: confirm the cup they get AND name the toppings Follow/Share would add
+        text:
+          housePickSpeech ??
+          (hadFollowHint
+            ? `${speechText} ${formatToppingFollowAddHint(lockedOrderToppings, nextState.config.language)}`
+            : speechText),
         expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
       };
 
       const isCurrentlyDancing = now < nextState.danceUntil;
-      const msg = getMessages(nextState.config.language);
       let nextSpeech = orderSpeech;
-      if (hadFollowHint) {
-        nextSpeech = {
-          text: msg.toppingFollowHintSpeech,
-          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
-        };
-      } else if (isCurrentlyDancing && nextState.bartenderSpeech) {
+      if (!hadFollowHint && isCurrentlyDancing && nextState.bartenderSpeech) {
         nextSpeech = nextState.bartenderSpeech;
       }
       nextState = {
@@ -1298,13 +1355,7 @@ export function applyChatToState(
         state: nextState,
         effects: {
           sfxToPlay: 'chat_pop',
-          ttsHint: hadFollowHint
-            ? {
-                kind: 'follow_hint',
-                nickname: firstOrder.user.nickname,
-                recipeId: firstOrder.recipeId,
-              }
-            : {
+          ttsHint: {
                 kind: 'order',
                 nickname: firstOrder.user.nickname,
                 recipeId: firstOrder.recipeId,
@@ -1321,6 +1372,8 @@ export function applyChatToState(
                 hasChatToppingRequest: firstOrder.hasChatToppingRequest,
                 secretComboName: firstOrder.secretComboName,
                 toppings: firstOrder.toppings,
+                ...(firstOrder.isHousePick ? { isHousePick: true } : {}),
+                ...(hadFollowHint ? { lockedToppings: lockedOrderToppings } : {}),
               },
         },
       };
@@ -1368,12 +1421,11 @@ export function applyChatToState(
           return { state: nextState, effects: {} };
         }
         spamRecord.lastFollowHintAt = now;
-        const msg = getMessages(nextState.config.language);
         return {
           state: {
             ...nextState,
             bartenderSpeech: {
-              text: msg.toppingFollowHintSpeech,
+              text: `${user.nickname}: ${formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language)}`,
               expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
             },
           },
@@ -1383,6 +1435,7 @@ export function applyChatToState(
               kind: 'follow_hint',
               nickname: user.nickname,
               recipeId: targetOrder.recipeId,
+              lockedToppings: resolved.lockedToppings,
             },
           },
         };
@@ -1474,12 +1527,18 @@ export function applyChatToState(
           modifierUpdateCount: currentModifierEdits + 1,
         };
       };
-      const modifierBubbleText = formatOrderModifierUpdatedSpeech(
+      const modifierSpeech = formatOrderModifierUpdatedSpeech(
         user.nickname,
         targetOrder.recipeId,
         nextState.config.language,
-        resolved.isHot
+        resolved.isHot,
+        resolved.addedToppings,
+        resolved.toppings,
+        nextSecretComboName
       );
+      const modifierBubbleText = resolved.requestedLockedTopping
+        ? `${modifierSpeech} ${formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language)}`
+        : modifierSpeech;
       nextState = {
         ...nextState,
         vipQueue: nextState.vipQueue.map(updateOrder),
@@ -1493,6 +1552,16 @@ export function applyChatToState(
         state: nextState,
         effects: {
           sfxToPlay: 'shaker',
+          ...(resolved.requestedLockedTopping
+            ? {
+                ttsHint: {
+                  kind: 'follow_hint' as const,
+                  nickname: user.nickname,
+                  recipeId: targetOrder.recipeId,
+                  lockedToppings: resolved.lockedToppings,
+                },
+              }
+            : {}),
         },
       };
     }
@@ -1586,7 +1655,7 @@ export function applyChatToState(
     };
 
     const msg = getMessages(nextState.config.language);
-    const recipeName = getRecipeLabel(nextRecipeId, nextState.config.language, true);
+    const recipeName = formatDrinkOrderLabel(nextRecipeId, resolved.toppings, nextState.config.language);
 
     let switchBubbleText = `${msg.flavorUpdatedPrefix} ${recipeName}`;
     if (currentSwitchCount >= 3) {
@@ -1599,6 +1668,11 @@ export function applyChatToState(
         nextState.config.language === 'EN'
           ? `Switched 2nd time, ${user.nickname}! 🍹`
           : `Đổi món lần 2 nè ${user.nickname}! 🍹`;
+    }
+    if (resolved.requestedLockedTopping) {
+      // Close the plain "Đổi món: X" line before the hint ("Đổi món: X! Follow hoặc Share...")
+      const closedText = /[\p{L}\p{N}]$/u.test(switchBubbleText) ? `${switchBubbleText}!` : switchBubbleText;
+      switchBubbleText = `${closedText} ${formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language)}`;
     }
 
     nextState = {
@@ -1620,6 +1694,7 @@ export function applyChatToState(
           nickname: user.nickname,
           recipeId: nextRecipeId,
           switchCount: currentSwitchCount,
+          ...(resolved.requestedLockedTopping ? { lockedToppings: resolved.lockedToppings } : {}),
         },
       },
     };

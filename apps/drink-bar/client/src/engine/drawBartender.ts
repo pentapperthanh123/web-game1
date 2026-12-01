@@ -4,6 +4,7 @@ import {
   getRecipeCreamSpec,
   type CreamApplyStyle,
   type CreamIngredientSpec,
+  type SyrupSlot,
 } from '@shared/ingredients';
 import { isMishapHolding } from '@shared/mishaps';
 import { PEARL_TOPPINGS, resolveCupPearls, TOP_LAYER_TOPPINGS, TOPPING_SWATCH } from '@shared/toppings';
@@ -28,8 +29,7 @@ import type {
   RushBanterKind,
 } from '@shared/types';
 import {
-  BOBA_SCOOP_END_PROGRESS,
-  BOBA_SCOOP_START_PROGRESS,
+  resolvePearlScoopWindow,
   BROWN_SUGAR_BOBA_END_PROGRESS,
   BROWN_SUGAR_BOBA_START_PROGRESS,
   BROWN_SUGAR_COAT_END_PROGRESS,
@@ -103,6 +103,9 @@ import {
   drawFlanCup,
   FRIDGE_FLAN_SLOT,
   resolveFridgeCreamSlot,
+  resolveFridgeFruitSlot,
+  resolveSyrupPumpHandY,
+  SYRUP_BOTTLE_POSITIONS,
   resolveToppingTraySlot,
   roundedRectPath,
 } from './drawBarScene';
@@ -221,12 +224,7 @@ export function isBobaScoopSubstep(drink: ActiveDrink | null): boolean {
   const hasPearls =
     (Boolean(recipe.hasBoba) && !drink.noBuiltInPearls) || drink.toppings.some((id) => PEARL_TOPPINGS.includes(id));
   if (!hasPearls) return false;
-  const startProgress = recipe.hasTigerStripe
-    ? BROWN_SUGAR_BOBA_START_PROGRESS
-    : BOBA_SCOOP_START_PROGRESS;
-  const endProgress = recipe.hasTigerStripe
-    ? BROWN_SUGAR_BOBA_END_PROGRESS
-    : BOBA_SCOOP_END_PROGRESS;
+  const [startProgress, endProgress] = resolvePearlScoopWindow(drink.recipeId);
   return drink.progress >= startProgress && drink.progress < endProgress;
 }
 
@@ -588,15 +586,13 @@ export function resolveTargetBaristaX(
     }
     if (pipeline === 'fruit_tea') {
       if (drink.progress < TEA_URN_DISPENSE_END_PROGRESS) return 302;
-      if (recipe.syrupSlot === 1) return 346;
-      if (recipe.syrupSlot === 3) return 394;
-      return 370;
+      return SYRUP_BOTTLE_POSITIONS[recipe.syrupSlot ?? 2].standX;
     }
     // Cà phê sữa: the machine extracts on its own while the barista pours condensed milk into the cup
     if (recipe.milkFirstWhisk) return BARISTA_CENTER_X;
     if (pipeline === 'coffee') return 508;
     if (pipeline === 'cacao') return 408;
-    if (pipeline === 'soda') return recipe.syrupSlot === 5 ? 436 : 370;
+    if (pipeline === 'soda') return SYRUP_BOTTLE_POSITIONS[recipe.syrupSlot ?? 2].standX;
     if (pipeline === 'matcha') return 408;
     if (pipeline === 'juice_smoothie') {
       return isFridgeGrabSubstep(drink) ? 556 : 296;
@@ -5349,15 +5345,13 @@ function drawCupPickupAction(
   drawHandCircle(ctx, armEnd31.x, armEnd31.y);
 }
 
-function resolveSyrupStationCoords(syrupSlot: 1 | 2 | 3 | 4 | 5 = 1): number {
-  const slotMap: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: BAR_STATION_COORDS.SYRUP_1_X,
-    2: BAR_STATION_COORDS.SYRUP_2_X,
-    3: BAR_STATION_COORDS.SYRUP_3_X,
-    4: BAR_STATION_COORDS.SYRUP_4_X,
-    5: BAR_STATION_COORDS.SYRUP_5_X,
-  };
-  return slotMap[syrupSlot] ?? BAR_STATION_COORDS.SYRUP_1_X;
+function resolveSyrupStationCoords(syrupSlot: SyrupSlot = 1): number {
+  return SYRUP_BOTTLE_POSITIONS[syrupSlot].x;
+}
+
+/** Pump hand height for the recipe's syrup bottle (fridge-top bottles sit higher and are smaller). */
+function resolveRecipePumpHandY(syrupSlot: SyrupSlot = 1): number {
+  return resolveSyrupPumpHandY(syrupSlot);
 }
 
 function drawCoconutMilkCarton(
@@ -5531,7 +5525,7 @@ function drawStep1DispenseAction(
       const armEndTaroL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, syrupX - 18, jugBottomY - 16, -1);
       drawHandCircle(ctx, armEndTaroL.x, armEndTaroL.y);
 
-      const pumpHandY = 350 + Math.abs(Math.sin(elapsedSec * 8)) * 4;
+      const pumpHandY = resolveRecipePumpHandY(recipe.syrupSlot) + Math.abs(Math.sin(elapsedSec * 8)) * 4;
       const armEndTaroR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, syrupX + 4, pumpHandY, 1);
       drawHandCircle(ctx, armEndTaroR.x, armEndTaroR.y);
       return;
@@ -5574,7 +5568,7 @@ function drawStep1DispenseAction(
       const armEndSyL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, syrupX - 18, jugBottomY - 16, -1);
       drawHandCircle(ctx, armEndSyL.x, armEndSyL.y);
 
-      const pumpHandY = 350 + Math.abs(Math.sin(elapsedSec * 8)) * 4;
+      const pumpHandY = resolveRecipePumpHandY(recipe.syrupSlot) + Math.abs(Math.sin(elapsedSec * 8)) * 4;
       const armEndSyR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, syrupX + 4, pumpHandY, 1);
       drawHandCircle(ctx, armEndSyR.x, armEndSyR.y);
       return;
@@ -5619,7 +5613,7 @@ function drawStep1DispenseAction(
     const armEnd38 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, syrupX - 18, jugBottomY - 16, -1);
     drawHandCircle(ctx, armEnd38.x, armEnd38.y);
 
-    const pumpHandY = 352 + Math.abs(Math.sin(elapsedSec * 8)) * 4;
+    const pumpHandY = resolveRecipePumpHandY(recipe.syrupSlot) + 2 + Math.abs(Math.sin(elapsedSec * 8)) * 4;
     const armEnd39 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, syrupX + 4, pumpHandY, 1);
     drawHandCircle(ctx, armEnd39.x, armEnd39.y);
     return;
@@ -5701,7 +5695,7 @@ function drawStep1DispenseAction(
     const armEnd42 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, jugX - 18, jugBottomY - 16, -1);
     drawHandCircle(ctx, armEnd42.x, armEnd42.y);
 
-    const pumpHandY = 350 + Math.abs(Math.sin(elapsedSec * 8)) * 4;
+    const pumpHandY = resolveRecipePumpHandY(recipe.syrupSlot) + Math.abs(Math.sin(elapsedSec * 8)) * 4;
     const armEnd43 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, jugX + 4, pumpHandY, 1);
     drawHandCircle(ctx, armEnd43.x, armEnd43.y);
     return;
@@ -5713,26 +5707,15 @@ function drawStep1DispenseAction(
         (drink.progress - CUP_PICKUP_END_PROGRESS) /
           (TEA_URN_DISPENSE_END_PROGRESS - CUP_PICKUP_END_PROGRESS)
       );
-      const shelfTargetYMap: Readonly<Partial<Record<FruitGarnishType, number>>> = {
-        orange: BAR_STATION_COORDS.FRIDGE_TOP_Y + 72,
-        mango: BAR_STATION_COORDS.FRIDGE_TOP_Y + 72,
-        passion: BAR_STATION_COORDS.FRIDGE_TOP_Y + 72,
-        watermelon: BAR_STATION_COORDS.FRIDGE_TOP_Y + 124,
-        berry: BAR_STATION_COORDS.FRIDGE_TOP_Y + 124,
-        blueberry: BAR_STATION_COORDS.FRIDGE_TOP_Y + 124,
-        lychee: BAR_STATION_COORDS.FRIDGE_TOP_Y + 124,
-        avocado: BAR_STATION_COORDS.FRIDGE_TOP_Y + 176,
-        guava: BAR_STATION_COORDS.FRIDGE_TOP_Y + 176,
-      };
-      const fruitShelfY = shelfTargetYMap[recipe.fruitType] ?? (BAR_STATION_COORDS.FRIDGE_TOP_Y + 100);
+      const fruitSlot = resolveFridgeFruitSlot(recipe.fruitType);
       const handleX = BAR_STATION_COORDS.FRIDGE_X + 12;
       const handleY = BAR_STATION_COORDS.FRIDGE_TOP_Y + 112;
       const armEndHandle = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, handleX, handleY, -1);
       drawHandCircle(ctx, armEndHandle.x, armEndHandle.y);
 
       const pullOut = Math.sin(grabT * Math.PI) * 14;
-      const reachX = BAR_STATION_COORDS.FRIDGE_X + 36 - pullOut;
-      const reachY = fruitShelfY + Math.cos(elapsedSec * 5) * 2;
+      const reachX = fruitSlot.x - pullOut;
+      const reachY = fruitSlot.y + Math.cos(elapsedSec * 5) * 2;
       const fruitHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, reachX, reachY, 1);
       drawPlaceFruitGarnishAction(ctx, fruitHand.x, fruitHand.y, 1, recipe.fruitType, recipe.accentColor);
       return;

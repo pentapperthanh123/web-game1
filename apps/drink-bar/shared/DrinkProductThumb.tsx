@@ -1,4 +1,5 @@
 import React from 'react';
+import { FRUIT_ART_SEEDS, getFruitArt, type FruitArtSpec } from '@shared/fruitArt';
 import { RECIPE_MAP } from '@shared/recipes';
 import type { FruitGarnishType, RecipeId } from '@shared/types';
 
@@ -24,6 +25,55 @@ const SODA_BUBBLES: readonly { cx: number; cy: number; r: number }[] = [
   { cx: 22, cy: 27, r: 1.2 },
   { cx: 27, cy: 38, r: 1.0 },
 ];
+
+/** Rim garnish for fruits defined in FRUIT_ART (same shapes as the canvas renderer, ~9px across). */
+const ThumbFruitArt: React.FC<{ art: FruitArtSpec }> = ({ art }) => {
+  const outline = { stroke: '#3B2820', strokeWidth: 1.3, strokeLinejoin: 'round' as const };
+  switch (art.shape) {
+    case 'slice':
+      return (
+        <g transform="translate(32.5, 18)">
+          <path d="M-4.6 0 A4.6 4.6 0 0 1 4.6 0 Z" fill={art.skin} {...outline} />
+          <path d="M-3.4 0 A3.4 3.4 0 0 1 3.4 0 Z" fill={art.flesh} />
+          {art.seed &&
+            FRUIT_ART_SEEDS.slice(0, 3).map(([sx, sy], idx) => (
+              <circle key={idx} cx={sx * 2.6} cy={sy * 2.4} r="0.45" fill={art.seed} />
+            ))}
+        </g>
+      );
+    case 'wheel':
+      return (
+        <g transform="translate(32.5, 17)">
+          <circle r="4.1" fill={art.skin} {...outline} />
+          <circle r="2.9" fill={art.flesh} />
+          {art.seed &&
+            FRUIT_ART_SEEDS.map(([sx, sy], idx) => <circle key={idx} cx={sx * 2.3} cy={sy * 2.3} r="0.45" fill={art.seed} />)}
+        </g>
+      );
+    case 'leaf':
+      return (
+        <g transform="translate(32, 16.5)">
+          <ellipse cx="-1.2" cy="0.6" rx="3.8" ry="1.9" transform="rotate(-32 -1.2 0.6)" fill={art.skin} {...outline} />
+          <ellipse cx="1.8" cy="-1.2" rx="3" ry="1.6" transform="rotate(34 1.8 -1.2)" fill={art.flesh} {...outline} />
+        </g>
+      );
+    case 'cluster':
+      return (
+        <g transform="translate(32.5, 17)">
+          {(
+            [
+              [0, 2.4],
+              [-1.6, 0.6],
+              [1.6, 0.6],
+              [0, -1.2],
+            ] as const
+          ).map(([bx, by], idx) => (
+            <circle key={idx} cx={bx} cy={by} r="1.6" fill={idx % 2 === 0 ? art.skin : art.flesh} stroke="#3B2820" strokeWidth="0.9" />
+          ))}
+        </g>
+      );
+  }
+};
 
 const ThumbGarnish: React.FC<{ fruitType: FruitGarnishType; accentColor: string }> = ({
   fruitType,
@@ -117,8 +167,10 @@ const ThumbGarnish: React.FC<{ fruitType: FruitGarnishType; accentColor: string 
           <circle r="2.8" fill="#F9A8B8" />
         </g>
       );
-    default:
-      return null;
+    default: {
+      const art = getFruitArt(fruitType);
+      return art ? <ThumbFruitArt art={art} /> : null;
+    }
   }
 };
 

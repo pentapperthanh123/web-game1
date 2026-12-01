@@ -163,6 +163,21 @@
   animation: order-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* MENU pill of the drink just ordered: gentle pop (transform only) */
+@keyframes menu-spotlight-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+.animate-menu-spotlight {
+  animation: menu-spotlight-pop 0.62s ease-in-out infinite;
+}
+
 /* Empty-lobby card: gentle float + bobbing charms (transform / opacity only) */
 @keyframes lobby-card-float {
   0%,

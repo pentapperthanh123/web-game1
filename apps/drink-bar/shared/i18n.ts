@@ -9,8 +9,10 @@ import type {
   RushBanterKind,
   SugarLevel,
   TikTokConnectionState,
+  ToppingId,
 } from './types';
-import { getRecipeLabel, isColdOnlyRecipe } from './recipes';
+import { getRecipeLabel, isColdOnlyRecipe, RECIPE_MAP } from './recipes';
+import { getToppingLabel, PEARL_TOPPINGS } from './toppings';
 
 export interface DrinkBarMessages {
   brandTitle: string;
@@ -34,6 +36,8 @@ export interface DrinkBarMessages {
   ctaToppingTitle: string;
   ctaToppingUnlockHint: string;
   toppingFollowHintSpeech: string;
+  /** Locked viewer asked for toppings: {toppings} = the topping names they did not get. */
+  toppingFollowAddHint: string;
   toppingFollowWelcomeSpeech: string;
   btnTestFollow: string;
   btnTestShare: string;
@@ -254,9 +258,10 @@ const EN_MESSAGES: DrinkBarMessages = {
   ctaDanceSmall: 'VIP + Heart Sway',
   ctaDanceMedium: 'VIP + Groove Wave',
   ctaDanceLarge: 'Top 1 + Party Hype',
-  ctaToppingTitle: '+ TOPPING (Follow / Share)',
+  ctaToppingTitle: '+ TOPPING',
   ctaToppingUnlockHint: '✨ Special Topping Menu ✨',
   toppingFollowHintSpeech: 'Follow or Share to unlock toppings!',
+  toppingFollowAddHint: 'Follow or Share to add {toppings}!',
   toppingFollowWelcomeSpeech: 'Thanks for following! Free toppings unlocked!',
   btnTestFollow: '+ Follow',
   btnTestShare: '+ Share',
@@ -499,9 +504,10 @@ const VI_MESSAGES: DrinkBarMessages = {
   ctaDanceSmall: 'VIP + Nhảy Bắn Tim',
   ctaDanceMedium: 'VIP + Nhảy Sóng Tay',
   ctaDanceLarge: 'Top 1 + Quẩy Nhiệt',
-  ctaToppingTitle: '+ TOPPING (Follow / Share)',
+  ctaToppingTitle: '+ TOPPING',
   ctaToppingUnlockHint: '✨ Menu Topping Đặc Biệt ✨',
   toppingFollowHintSpeech: 'Follow hoặc Share để nhận topping nhé!',
+  toppingFollowAddHint: 'Follow hoặc Share để được thêm {toppings} nhé!',
   toppingFollowWelcomeSpeech: 'Cảm ơn bạn đã follow nha! Đã mở khóa topping rồi nè!',
   btnTestFollow: '+ Follow',
   btnTestShare: '+ Share',
@@ -1654,6 +1660,66 @@ export function formatTtsOrderMessage(
   ]);
 }
 
+/** "trân châu trắng và bánh plan" / "White Pearls and Flan". */
+export function formatToppingNameList(toppings: readonly ToppingId[], language: Language): string {
+  const names = toppings.map((id) =>
+    language === 'EN' ? getToppingLabel(id, language) : getToppingLabel(id, language).toLowerCase()
+  );
+  return names.join(language === 'EN' ? ' and ' : ' và ');
+}
+
+/**
+ * Name of a cup as the barista says it, toppings included: "Trà sữa trân châu trắng", "Trà vải thêm trân châu đen",
+ * "Trà sữa trân châu thêm bánh plan". A pearl choice on a drink that already has pearls renames its pearls
+ * instead of reading as an extra topping. A secret combo / flavour mix name wins as-is.
+ */
+export function formatDrinkOrderLabel(
+  recipeId: RecipeId,
+  toppings: readonly ToppingId[] | undefined,
+  language: Language,
+  secretComboName?: string
+): string {
+  if (secretComboName) return secretComboName;
+  let label = getRecipeLabel(recipeId, language, true);
+  if (!toppings || toppings.length === 0) return label;
+  const hasBuiltInPearls = Boolean(RECIPE_MAP[recipeId]?.hasBoba);
+  const swapPearl =
+    hasBuiltInPearls && !toppings.includes('boba_pearls')
+      ? toppings.find((id) => PEARL_TOPPINGS.includes(id))
+      : undefined;
+  if (swapPearl) {
+    const pearlName = getToppingLabel(swapPearl, language);
+    if (language === 'EN') {
+      label = `${label} with ${pearlName}`;
+    } else {
+      const lowerPearl = pearlName.toLowerCase();
+      label = /trân châu/i.test(label) ? label.replace(/trân châu/i, lowerPearl) : `${label} ${lowerPearl}`;
+    }
+  }
+  // Black pearls the drink already has are not an extra
+  const extras = toppings.filter((id) => id !== swapPearl && !(hasBuiltInPearls && id === 'boba_pearls'));
+  if (extras.length === 0) return label;
+  const connector = language === 'EN' ? (swapPearl ? 'and' : 'with') : 'thêm';
+  return `${label} ${connector} ${formatToppingNameList(extras, language)}`;
+}
+
+/**
+ * Order line that must name the cup with its toppings: some banter lines only greet the viewer, so when the
+ * line does not already say the cup label, close it with "Ly Trà vải thêm trân châu đen nha!".
+ */
+export function ensureTtsMentionsCupLabel(text: string, cupLabel: string, language: Language): string {
+  if (!cupLabel || text.toLowerCase().includes(cupLabel.toLowerCase())) return text;
+  return language === 'EN' ? `${text} That's ${cupLabel}!` : `${text} Ly ${cupLabel} nha!`;
+}
+
+/** "Follow hoặc Share để được thêm bánh plan nhé!" for the toppings a locked viewer asked for. */
+export function formatToppingFollowAddHint(lockedToppings: readonly ToppingId[], language: Language): string {
+  return getMessages(language).toppingFollowAddHint.replace(
+    '{toppings}',
+    formatToppingNameList(lockedToppings, language)
+  );
+}
+
 export function formatOrderSpeechBubble(
   nickname: string,
   recipeId: RecipeId,
@@ -1667,10 +1733,12 @@ export function formatOrderSpeechBubble(
   isExtraBold = false,
   isExtraCreamy = false,
   hasChatSizeRequest = false,
-  hasChatToppingRequest = false
+  hasChatToppingRequest = false,
+  toppings: readonly ToppingId[] = [],
+  secretComboName?: string
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
-  const drinkLabel = getRecipeLabel(recipeId, language, true);
+  const drinkLabel = formatDrinkOrderLabel(recipeId, toppings, language, secretComboName);
 
   if (totalUserCups >= 3) {
     if (language === 'EN') {
@@ -2284,9 +2352,19 @@ export function formatOrderModifierUpdatedSpeech(
   nickname: string,
   recipeId: RecipeId,
   language: Language,
-  isHot = false
+  isHot = false,
+  addedToppings: readonly ToppingId[] = [],
+  toppings: readonly ToppingId[] = [],
+  secretComboName?: string
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
+  if (addedToppings.length > 0) {
+    // Say what went in: "Đã thêm bánh plan cho X: Trà sữa trân châu thêm bánh plan nè!"
+    const cupLabel = formatDrinkOrderLabel(recipeId, toppings, language, secretComboName);
+    return language === 'EN'
+      ? `Added ${formatToppingNameList(addedToppings, language)} for ${cleanName}: ${cupLabel}! 🧋`
+      : `Đã thêm ${formatToppingNameList(addedToppings, language)} cho ${cleanName}: ${cupLabel} nè! 🧋`;
+  }
   const drinkLabel = getRecipeLabel(recipeId, language, true);
   if (language === 'EN') {
     return isHot
@@ -2357,8 +2435,18 @@ export function formatTtsOrdersPausedMessage(
     : 'Quán đã sẵn sàng nhận đơn rồi nha cả nhà ơi, mời mọi người gọi món!';
 }
 
-export function formatTtsFollowHintMessage(nickname: string, language: Language): string {
+export function formatTtsFollowHintMessage(
+  nickname: string,
+  language: Language,
+  lockedToppings: readonly ToppingId[] = []
+): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
+  if (lockedToppings.length > 0) {
+    const names = formatToppingNameList(lockedToppings, language);
+    return language === 'EN'
+      ? `${cleanName}, Follow or Share to get ${names} added for free!`
+      : `${cleanName} ơi, bấm Follow hoặc Share để được thêm ${names} miễn phí nha!`;
+  }
   if (language === 'EN') {
     return `Follow or Share to unlock free toppings next time, ${cleanName}!`;
   }

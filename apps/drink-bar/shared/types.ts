@@ -3,8 +3,10 @@ export type Language = 'EN' | 'VI';
 export type DrinkCategoryId =
   | 'coffee'
   | 'milktea'
-  | 'tea_soda'
-  | 'smoothie_juice';
+  | 'fruit_tea'
+  | 'soda'
+  | 'smoothie'
+  | 'juice';
 
 export type RecipePipelineType =
   | 'coffee'
@@ -28,7 +30,16 @@ export type FruitGarnishType =
   | 'avocado'
   | 'mango'
   | 'lychee'
-  | 'guava';
+  | 'guava'
+  | 'custard_apple'
+  | 'mint'
+  | 'mulberry'
+  | 'kiwi'
+  | 'coconut'
+  | 'sapodilla'
+  | 'pineapple'
+  | 'apple'
+  | 'carrot';
 
 export type RecipeId =
   | 'coffee_black'
@@ -54,7 +65,19 @@ export type RecipeId =
   | 'avocado_smoothie'
   | 'strawberry_smoothie'
   | 'mango_smoothie'
-  | 'guava_juice';
+  | 'guava_juice'
+  | 'guava_tea'
+  | 'custard_apple_tea'
+  | 'mint_soda'
+  | 'mulberry_soda'
+  | 'peach_soda'
+  | 'kiwi_soda'
+  | 'custard_apple_smoothie'
+  | 'coconut_smoothie'
+  | 'sapodilla_smoothie'
+  | 'pineapple_juice'
+  | 'apple_juice'
+  | 'carrot_juice';
 
 export type BrewToolType =
   | 'chasen'
@@ -263,6 +286,8 @@ export interface TikTokCheckResult {
 
 export interface DrinkOrder {
   orderId: string;
+  /** Quick random order ("me" / "em" / "tui" / "random"): the bar picked the drink. */
+  isHousePick?: boolean;
   user: ViewerProfile;
   recipeId: RecipeId;
   toppings: ToppingId[];
@@ -302,6 +327,7 @@ export interface ActiveDrink extends DrinkOrder {
 
 export interface FinishedDrink {
   orderId: string;
+  isHousePick?: boolean;
   user: ViewerProfile;
   recipeId: RecipeId;
   toppings: ToppingId[];

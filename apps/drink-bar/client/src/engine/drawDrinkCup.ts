@@ -1,3 +1,5 @@
+import { HOUSE_PICK_BADGE } from '@shared/quickOrder';
+import { getFruitArt } from '@shared/fruitArt';
 import { DRINK_BAR_PALETTE, GAMEPLAY_LIMITS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { FLAVOR_SHOT_MAP } from '@shared/flavors';
@@ -13,10 +15,9 @@ import {
 import type { ActiveDrink, FruitGarnishType, IceLevel, Language, RecipeId, ToppingId } from '@shared/types';
 import type { DrinkRecipe } from '@shared/recipes';
 import {
-  BOBA_SCOOP_END_PROGRESS,
   BROWN_SUGAR_COAT_END_PROGRESS,
   BROWN_SUGAR_COAT_START_PROGRESS,
-  BOBA_SCOOP_START_PROGRESS,
+  resolvePearlScoopWindow,
   clamp01,
   computeLiquidFillSnapshot,
   type LiquidFillSnapshot,
@@ -40,6 +41,7 @@ import {
   LID_SNAP_MOMENT_PROGRESS,
   STRAW_INSERT_END_PROGRESS,
   STRAW_INSERT_START_PROGRESS,
+  drawFruitArtShape,
 } from './brewEffects';
 import { roundedRectPath } from './drawBarScene';
 
@@ -271,11 +273,11 @@ function drawDrinkCupAtStation(
   }
 
   // Pearls sink to the cup floor (43%+). Jelly & flan go on top of the drink later (see TOP_TOPPING_ADD_PROGRESS).
-  const toppingsVisible = progress >= BOBA_SCOOP_START_PROGRESS + 1;
-  const pearls = toppingsVisible
-    ? resolveCupPearls(Boolean(recipe.hasBoba) && !drink.noBuiltInPearls, drink.toppings)
-    : [];
-  const reserveBottomForToppings = pearls.length > 0;
+  const pearlScoopStart = resolvePearlScoopWindow(drink.recipeId)[0];
+  const cupPearls = resolveCupPearls(Boolean(recipe.hasBoba) && !drink.noBuiltInPearls, drink.toppings);
+  const pearls = progress >= pearlScoopStart + 1 ? cupPearls : NO_PEARLS;
+  // Ice waits for the pearl scoop whenever the cup gets pearls (built-in or as a topping)
+  const reserveBottomForToppings = cupPearls.length > 0;
 
   // Keep ice cubes floating cleanly through P3 -> P4 -> P5 -> SHOWCASE (whenever iceLevel !== 'NONE')
   drawIceDropAndFloatingCubes(
@@ -292,7 +294,7 @@ function drawDrinkCupAtStation(
 
   // One mixed pearl pile: with several pearl kinds the colors interleave like a real mixed cup
   const hasLiquidYet = progress >= 60;
-  const toppingAlpha = clamp01((progress - (BOBA_SCOOP_START_PROGRESS + 1)) / 4);
+  const toppingAlpha = clamp01((progress - (pearlScoopStart + 1)) / 4);
   if (toppingAlpha > 0.05 && pearls.length > 0) {
     drawBobaPearls(ctx, cupCx, liquidSurfaceY, elapsedSec, toppingAlpha, hasLiquidYet, pearls);
   }
@@ -1070,6 +1072,8 @@ function computeTaperedMaxIceX(cubeY: number, cubeSize: number): number {
   return Math.max(4, wallHalfW - cornerMargin);
 }
 
+const NO_PEARLS: readonly ToppingId[] = [];
+
 function drawIceDropAndFloatingCubes(
   ctx: CanvasRenderingContext2D,
   cupCx: number,
@@ -1086,9 +1090,10 @@ function drawIceDropAndFloatingCubes(
 
   const phases = RECIPE_BREW_PHASES[recipeId];
   const icePhase = phases.find((p) => p.action === 'add_ice');
-  // For boba milk teas, boba is scooped first (42..49%) and ice drops right after (49..56%)
-  const iceStart =
-    RECIPE_MAP[recipeId]?.hasBoba ? BOBA_SCOOP_END_PROGRESS : (icePhase?.minProgress ?? 42);
+  // Cups with pearls get them ladled first (resolvePearlScoopWindow) and the ice drops right after
+  const iceStart = reserveBottomForBoba
+    ? resolvePearlScoopWindow(recipeId)[1]
+    : (icePhase?.minProgress ?? 42);
   const iceEnd = icePhase?.maxProgress ?? 56;
 
   // Ice appears once dropping starts (iceStart) and STAYS floating smoothly through pouring, sealing, and finished cup!
@@ -1737,6 +1742,9 @@ function drawFruitGarnish(
     ctx.arc(2.4, -2.3, 0.85, 0, Math.PI * 2);
     ctx.arc(0, -4.4, 0.85, 0, Math.PI * 2);
     ctx.fill();
+  } else if (getFruitArt(fruitType)) {
+    ctx.scale(0.85, 0.85);
+    drawFruitArtShape(ctx, getFruitArt(fruitType)!);
   } else {
     ctx.beginPath();
     ctx.arc(0, 0, 9, Math.PI, 0, false);
@@ -1814,8 +1822,9 @@ function drawVipCupBadge(ctx: CanvasRenderingContext2D, cupCx: number, topY: num
 }
 
 /**
- * Labels stacked under the cup, top to bottom: the "done" pill (served cups only: the stage shows no step / percent
- * while brewing), the VIP tag, then the funny mishap tag. Stacking keeps them from covering the drink or each other.
+ * Labels under the cup: the "done" pill (served cups only: the stage shows no step / percent while brewing) with the
+ * VIP tag on its left and the bar's-pick tag on its right, then the funny mishap tag below. While brewing the VIP tag
+ * stacks under the cup instead.
  */
 function drawUnderCupLabels(
   ctx: CanvasRenderingContext2D,
@@ -1826,9 +1835,29 @@ function drawUnderCupLabels(
   let nextTopY = CUP_BOTTOM_Y + UNDER_CUP_FIRST_GAP_Y;
   if (drink.phase === 'SHOWCASE') {
     drawReadyPill(ctx, cupCx, nextTopY, drink, language);
+    // Quick random order: "🎲 Quán chọn giúp" rides on the ready pill's row (right side) so the stack stays short
+    if (drink.isHousePick) {
+      drawServeTagAt(
+        ctx,
+        cupCx + READY_PILL_W * 0.5 + HOUSE_PICK_TAG_GAP_X,
+        nextTopY + (READY_PILL_H - MISHAP_TAG_HEIGHT) * 0.5,
+        HOUSE_PICK_BADGE[language],
+        HOUSE_PICK_TAG_FILL,
+        HOUSE_PICK_TAG_TEXT,
+        'left'
+      );
+    }
+    // VIP tag rides on the ready pill's row too (left side): a served cup never stacks more than two rows,
+    // so the labels stay clear of the counter bulletin
+    if (drink.isSignature) {
+      drawVipCupBadge(
+        ctx,
+        cupCx - READY_PILL_W * 0.5 - HOUSE_PICK_TAG_GAP_X - VIP_BADGE_W * 0.5,
+        nextTopY + (READY_PILL_H - VIP_BADGE_H) * 0.5
+      );
+    }
     nextTopY += READY_PILL_H + UNDER_CUP_STACK_GAP_Y;
-  }
-  if (drink.isSignature) {
+  } else if (drink.isSignature) {
     drawVipCupBadge(ctx, cupCx, nextTopY);
     nextTopY += VIP_BADGE_H + UNDER_CUP_STACK_GAP_Y;
   }
@@ -1877,18 +1906,36 @@ const MISHAP_TAG_PAD_X = 9;
 const MISHAP_TAG_FILL = '#E3F6EC';
 const MISHAP_TAG_TEXT = '#1E6A54';
 
+const HOUSE_PICK_TAG_FILL = '#E6EEFF';
+const HOUSE_PICK_TAG_TEXT = '#2F4A8A';
+const HOUSE_PICK_TAG_GAP_X = 5;
+
 /** Small pastel pill under the ready badge naming the mishap that happened while brewing. */
 function drawMishapServeTag(ctx: CanvasRenderingContext2D, cupCx: number, topY: number, text: string): void {
+  drawServeTagAt(ctx, cupCx, topY, text, MISHAP_TAG_FILL, MISHAP_TAG_TEXT, 'center');
+}
+
+/** Pastel tag pill; `anchorX` is its center ('center') or its left edge ('left'). */
+function drawServeTagAt(
+  ctx: CanvasRenderingContext2D,
+  anchorX: number,
+  topY: number,
+  text: string,
+  fill: string,
+  textColor: string,
+  align: 'center' | 'left'
+): void {
   ctx.save();
-  ctx.font = '800 9.5px "Fredoka", "Nunito", sans-serif';
+  ctx.font = '800 9.5px "Nunito", "Fredoka", sans-serif';
   const w = ctx.measureText(text).width + MISHAP_TAG_PAD_X * 2;
+  const cupCx = align === 'center' ? anchorX : anchorX + w * 0.5;
   roundedRectPath(ctx, cupCx - w * 0.5, topY, w, MISHAP_TAG_HEIGHT, MISHAP_TAG_HEIGHT * 0.5);
-  ctx.fillStyle = MISHAP_TAG_FILL;
+  ctx.fillStyle = fill;
   ctx.fill();
   ctx.lineWidth = 1.8;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
-  ctx.fillStyle = MISHAP_TAG_TEXT;
+  ctx.fillStyle = textColor;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, cupCx, topY + MISHAP_TAG_HEIGHT * 0.5 + 0.5);

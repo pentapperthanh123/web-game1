@@ -138,7 +138,7 @@ function runTtsSideEffect(
     return;
   }
   if (hint.kind === 'follow_hint') {
-    drinkBarTts.enqueueFollowHint(hint.nickname, lang);
+    drinkBarTts.enqueueFollowHint(hint.nickname, lang, hint.lockedToppings);
     return;
   }
   if (hint.kind === 'order' && hint.recipeId) {
@@ -157,12 +157,14 @@ function runTtsSideEffect(
       hint.hasChatSizeRequest,
       hint.hasChatToppingRequest,
       hint.toppings,
-      hint.secretComboName
+      hint.secretComboName,
+      hint.lockedToppings,
+      Boolean(hint.isHousePick)
     );
     return;
   }
   if (hint.kind === 'start_brew' && hint.recipeId) {
-    drinkBarTts.enqueueStartBrew(hint.nickname, hint.recipeId, lang, hint.secretComboName);
+    drinkBarTts.enqueueStartBrew(hint.nickname, hint.recipeId, lang, hint.secretComboName, hint.toppings);
     return;
   }
   if (hint.kind === 'ready' && hint.recipeId) {
@@ -183,6 +185,9 @@ function runTtsSideEffect(
   }
   if (hint.kind === 'switch' && hint.recipeId) {
     drinkBarTts.enqueueFlavorSwitch(hint.nickname, hint.recipeId, lang, hint.switchCount ?? 1);
+    if (hint.lockedToppings && hint.lockedToppings.length > 0) {
+      drinkBarTts.enqueueFollowHint(hint.nickname, lang, hint.lockedToppings);
+    }
     return;
   }
   if (hint.kind === 'like') {
@@ -478,6 +483,8 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   departingGuests: DepartingGuest[];
   /** Admin "Test Biểu Cảm" request (overlay-only, never relayed in live snapshots). */
   baristaExpressionTest: { expression: BaristaExpression; requestedAt: number } | null;
+  /** Latest ordered drink: the MENU board jumps to its tab and lights its pill (MENU_ORDER_SPOTLIGHT_MS). */
+  menuOrderSpotlight: { recipeId: RecipeId; at: number } | null;
   testBaristaExpression: (expression: BaristaExpression) => void;
   tick: (dtSec: number) => void;
   processChat: (user: ViewerProfile, text: string) => void;
@@ -894,6 +901,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     celebratingByOrderId: {},
     departingGuests: [],
     baristaExpressionTest: null,
+    menuOrderSpotlight: null,
 
     testBaristaExpression: (expression) => {
       set({ baristaExpressionTest: { expression, requestedAt: Date.now() } });
@@ -924,6 +932,10 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const { state, effects } = applyChatToState(get().getSnapshot(), user, text, now);
       commitLiveState(state, effects);
       runSideEffects(state, effects);
+      // Chat and Admin "+1 Order" both land here: point the MENU board at the drink just ordered
+      if (effects.ttsHint?.kind === 'order' && effects.ttsHint.recipeId) {
+        set({ menuOrderSpotlight: { recipeId: effects.ttsHint.recipeId, at: now } });
+      }
     },
 
     processLikes: (count) => {

@@ -1,3 +1,4 @@
+import { ENGLISH_TOPPING_ALIASES } from './englishAliases';
 import { FLAN_FETCH, GAMEPLAY_LIMITS, GIFT_TIER_THRESHOLDS } from './config';
 import type { ActiveDrink, GiftTier, Language, RecipeId, RecipePipelineType, ToppingId } from './types';
 
@@ -99,6 +100,17 @@ export function resolveCupPearls(hasBuiltInBoba: boolean, toppings: readonly Top
   const chosen = PEARL_TOPPINGS.filter((id) => toppings.includes(id));
   if (chosen.length > 0) return chosen;
   return hasBuiltInBoba ? ['boba_pearls'] : [];
+}
+
+/**
+ * Pearl choice on a drink that already comes with pearls (trà sữa trân châu...): picking white / golden pearls
+ * swaps the built-in black ones instead of adding a topping, so it is free (no Follow/Share gate).
+ * Returns the requested toppings that stay free: the black pearls the cup has anyway plus one other pearl kind.
+ */
+export function resolveFreePearlChoice(hasBuiltInBoba: boolean, requested: readonly ToppingId[]): ToppingId[] {
+  if (!hasBuiltInBoba) return [];
+  const swapPearl = requested.find((id) => id !== 'boba_pearls' && PEARL_TOPPINGS.includes(id));
+  return requested.filter((id) => id === 'boba_pearls' || id === swapPearl);
 }
 
 /** Shared topping colors for every renderer (cup canvas, mini cup, icons, mishap scoop). */
@@ -217,7 +229,7 @@ const COMPILED_TOPPING_KEYWORDS: readonly CompiledToppingKeyword[] = (() => {
   const list: CompiledToppingKeyword[] = [];
   const seen = new Set<string>();
   for (const spec of TOPPING_LIST) {
-    for (const kw of spec.keywords) {
+    for (const kw of [...spec.keywords, ...ENGLISH_TOPPING_ALIASES[spec.id]]) {
       const normKw = stripAccents(kw.toLowerCase().trim()).replace(/\s+/g, ' ');
       if (!normKw || seen.has(normKw)) continue;
       seen.add(normKw);
@@ -377,6 +389,18 @@ const RECIPE_PIPELINE_MAP: Record<RecipeId, RecipePipelineType> = {
   strawberry_smoothie: 'juice_smoothie',
   mango_smoothie: 'juice_smoothie',
   guava_juice: 'juice_smoothie',
+  guava_tea: 'fruit_tea',
+  custard_apple_tea: 'fruit_tea',
+  mint_soda: 'soda',
+  mulberry_soda: 'soda',
+  peach_soda: 'soda',
+  kiwi_soda: 'soda',
+  custard_apple_smoothie: 'juice_smoothie',
+  coconut_smoothie: 'juice_smoothie',
+  sapodilla_smoothie: 'juice_smoothie',
+  pineapple_juice: 'juice_smoothie',
+  apple_juice: 'juice_smoothie',
+  carrot_juice: 'juice_smoothie',
 };
 
 const PIPELINE_TOPPING_POOL_MAP: Record<RecipePipelineType, readonly ToppingId[]> = {

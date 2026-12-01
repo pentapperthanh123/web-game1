@@ -95,14 +95,28 @@ const RECIPE_CREAM_SPECS: Partial<Readonly<Record<RecipeId, RecipeCreamSpec>>> =
   avocado_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
   strawberry_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
   mango_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
+  custard_apple_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
+  coconut_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
+  sapodilla_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
 };
 
 export function getRecipeCreamSpec(recipeId: RecipeId): RecipeCreamSpec | null {
   return RECIPE_CREAM_SPECS[recipeId] ?? null;
 }
 
-export type SyrupSlot = 1 | 2 | 3 | 4 | 5;
-export type SyrupFruitIcon = 'strawberry' | 'peach' | 'lime' | 'taro' | 'blueberry';
+/** 1–5 stand on the back shelf, 6–10 on top of the fridge (positions: SYRUP_BOTTLE_POSITIONS in the scene). */
+export type SyrupSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type SyrupFruitIcon =
+  | 'strawberry'
+  | 'peach'
+  | 'lime'
+  | 'taro'
+  | 'blueberry'
+  | 'guava'
+  | 'custard_apple'
+  | 'mint'
+  | 'mulberry'
+  | 'kiwi';
 export type SyrupBottleShape = 'tall' | 'square' | 'round';
 
 export interface SyrupIngredientSpec {
@@ -124,6 +138,11 @@ export const SYRUP_INGREDIENTS: readonly SyrupIngredientSpec[] = [
   { slot: 3, nameVi: 'Siro chanh', nameEn: 'Lime syrup', fruit: 'lime', shape: 'square', bodyColor: '#D9F0C7', syrupColor: '#7FB86B' },
   { slot: 4, nameVi: 'Siro khoai môn', nameEn: 'Taro syrup', fruit: 'taro', shape: 'tall', bodyColor: '#EFE3F7', syrupColor: '#9E73B6' },
   { slot: 5, nameVi: 'Siro việt quất', nameEn: 'Blueberry syrup', fruit: 'blueberry', shape: 'round', bodyColor: '#DCE3FF', syrupColor: '#5042A8' },
+  { slot: 6, nameVi: 'Siro ổi hồng', nameEn: 'Pink guava syrup', fruit: 'guava', shape: 'round', bodyColor: '#FBD9DF', syrupColor: '#EE7A93' },
+  { slot: 7, nameVi: 'Siro mãng cầu', nameEn: 'Soursop syrup', fruit: 'custard_apple', shape: 'square', bodyColor: '#F4F1DC', syrupColor: '#E3D79C' },
+  { slot: 8, nameVi: 'Siro bạc hà', nameEn: 'Mint syrup', fruit: 'mint', shape: 'tall', bodyColor: '#D8F5EA', syrupColor: '#3FBF8F' },
+  { slot: 9, nameVi: 'Siro dâu tằm', nameEn: 'Mulberry syrup', fruit: 'mulberry', shape: 'round', bodyColor: '#EBD3E0', syrupColor: '#8E2A5C' },
+  { slot: 10, nameVi: 'Siro kiwi', nameEn: 'Kiwi syrup', fruit: 'kiwi', shape: 'square', bodyColor: '#E6F3D2', syrupColor: '#8CC63F' },
 ];
 
 export const CHOCO_SAUCE_INGREDIENT = {
