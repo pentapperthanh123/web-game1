@@ -44,6 +44,44 @@ interface ProtoFetchResultRaw {
   messages?: ProtoMessageRaw[];
 }
 
+interface RawGiftDetails {
+  type?: number;
+  combo?: boolean;
+  diamondCount?: number;
+  name?: string;
+}
+
+function readRawGiftDetails(rawGift: unknown): RawGiftDetails | null {
+  if (!rawGift || typeof rawGift !== 'object') return null;
+  const gift = rawGift as Record<string, unknown>;
+  return {
+    type: typeof gift.type === 'number' ? gift.type : undefined,
+    combo: typeof gift.combo === 'boolean' ? gift.combo : undefined,
+    diamondCount: typeof gift.diamondCount === 'number' ? gift.diamondCount : undefined,
+    name: typeof gift.name === 'string' && gift.name.length > 0 ? gift.name : undefined,
+  };
+}
+
+/**
+ * Restore what the gift pipeline needs from the raw proto gift: `giftType` decides whether a gift is a combo
+ * (streak) gift. Without it every combo tick (e.g. Rose x1 in progress + Rose x1 final) counts as a new gift.
+ */
+function applyRawGiftDetails(simplifiedObj: Record<string, unknown>, raw: RawGiftDetails): void {
+  if (typeof simplifiedObj.giftType !== 'number') {
+    if (typeof raw.type === 'number') {
+      simplifiedObj.giftType = raw.type;
+    } else if (raw.combo) {
+      simplifiedObj.giftType = TIKTOK_PIPELINE_CONSTANTS.STREAK_GIFT_TYPE;
+    }
+  }
+  if (typeof simplifiedObj.diamondCount !== 'number' && typeof raw.diamondCount === 'number' && raw.diamondCount > 0) {
+    simplifiedObj.diamondCount = raw.diamondCount;
+  }
+  if (typeof simplifiedObj.giftName !== 'string' && raw.name) {
+    simplifiedObj.giftName = raw.name;
+  }
+}
+
 // Defensive runtime patch for tiktok-live-connector@2.5.0 legacy adapter
 // Prevents TypeError: Cannot read properties of undefined (reading 'map') when ranksList / emotes is missing
 (WebcastPushConnection.prototype as unknown as Record<string, unknown>).processProtoMessageFetchResult = async function (
@@ -86,11 +124,18 @@ interface ProtoFetchResultRaw {
       // Extract avatar URL from raw proto user before simplifyObject deletes `data.user`
       const rawUser = data.user as Record<string, unknown> | undefined;
       const preservedAvatar = extractAvatarUrlFromTikTokEvent(rawUser);
+      // Proto v3 carries gift details in `gift` (type / combo / diamondCount); the legacy converter only reads
+      // `giftDetails` and then overwrites `gift`, so keep the raw details before simplifying
+      const rawGiftDetails =
+        message.method === 'WebcastGiftMessage' ? readRawGiftDetails(data.gift) : null;
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const simplifiedObj = simplifyObject(message.method as any, data) as Record<string, unknown>;
       if (preservedAvatar && !simplifiedObj.profilePictureUrl) {
         simplifiedObj.profilePictureUrl = preservedAvatar;
+      }
+      if (rawGiftDetails) {
+        applyRawGiftDetails(simplifiedObj, rawGiftDetails);
       }
       instance.emit('decodedData', message.method, simplifiedObj, message.payload);
 

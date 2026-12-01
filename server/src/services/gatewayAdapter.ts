@@ -111,6 +111,8 @@ export class GatewayAdapter {
           const unitCoins = Number(event.coinValue) || 1;
           const repeatCount = Number(event.repeatCount) || 1;
           const repeatEnd = Boolean(event.isStreakEnd);
+          // Combo detection needs the gift type; without it every streak tick would count as a new gift
+          const giftType = typeof event.giftType === 'number' ? event.giftType : undefined;
 
           this.pipeline.handleGift({
             uniqueId: user.username || user.id,
@@ -119,6 +121,7 @@ export class GatewayAdapter {
             giftId,
             giftName,
             diamondCount: unitCoins,
+            giftType,
             repeatCount,
             repeatEnd,
             fansLevel: user.fansLevel,
