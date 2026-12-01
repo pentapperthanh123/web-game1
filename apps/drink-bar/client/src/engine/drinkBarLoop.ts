@@ -1,5 +1,6 @@
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
 import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
+import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { getUserBatchCupsCount, normalizeUserId } from '@shared/queue';
 import { getBrewStep, isHotDrinkOrder, RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
 import type {
@@ -562,6 +563,10 @@ export class DrinkBarCanvasLoop {
     // Flan trip to the fridge (time-based hold) drives the arms, the walk target and the fridge door
     const flanFetchT = isDancing ? -1 : resolveFlanFetchT(primary, nowEpoch);
     this.baristaFx.flanFetchT = flanFetchT;
+    // Voice sync: mouth follows the voice loudness, the speech bubble follows the spoken words
+    this.baristaFx.mouthOpen = sharedTtsPlayer.getMouthOpenness();
+    const subtitle = sharedTtsPlayer.getSubtitleFrame();
+    this.baristaFx.subtitle = subtitle.active ? subtitle : null;
     const targetBaristaX =
       flanFetchT >= 0
         ? resolveFlanFetchStandX(flanFetchT)

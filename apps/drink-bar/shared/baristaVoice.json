@@ -1,0 +1,255 @@
+{
+  "groupEmotions": {
+    "idle": "idle",
+    "sleepy": "idle",
+    "likeCheer": "normal",
+    "turbo": "normal",
+    "rushRecruit": "normal",
+    "rushRaisePay": "normal",
+    "rushSelfCheer": "normal",
+    "wakeUp": "normal",
+    "ordersPaused": "normal",
+    "ordersOpened": "normal",
+    "orderIntro": "normal",
+    "orderOutro": "normal",
+    "readyIntro": "normal",
+    "readyOutro": "normal",
+    "startBrewIntro": "normal",
+    "switchGeneric": "normal",
+    "overLimitGeneric": "normal",
+    "toppingHintGeneric": "normal",
+    "welcomeGeneric": "normal",
+    "mishapForgotTopping": "mishap",
+    "mishapWrongIce": "mishap",
+    "mishapTooMuchSugar": "mishap",
+    "mishapShakerOverflow": "mishap",
+    "mishapDroppedIce": "mishap",
+    "mishapBonusTopping": "mishap",
+    "thanksGeneric": "normal",
+    "reminderGeneric": "normal"
+  },
+  "phrases": {
+    "VI": {
+      "idle": [
+        "Sảnh chờ đang vắng nè, mọi người comment tên món để mình pha nha!",
+        "Hôm nay bạn muốn uống trà sữa, matcha hay cà phê muối nè?",
+        "Quán có đủ món giải khát, comment tên món yêu thích của bạn đi nào!",
+        "Thả tim nhẹ để quán tăng tốc pha chế và quẩy cùng nhau nhé cả nhà!",
+        "Đừng ngại gọi món nha, mình đang rảnh tay pha liền cho bạn luôn!",
+        "Chưa biết uống gì thì gõ chữ me hoặc random, quán chọn giúp một ly liền nha!"
+      ],
+      "sleepy": [
+        "Buồn ngủ quá à… mình gật gù xíu, gõ tên nước trên menu để gọi mình dậy nha!"
+      ],
+      "likeCheer": [
+        "Ôi tim bay ngập quầy luôn nè, pha nhanh hết tốc lực luôn nha cả nhà!",
+        "Cảm ơn mấy bạn yêu thả tim nhiệt tình quá trời, tăng tốc pha nước liền nè!",
+        "Tim hồng nhiều xỉu luôn á, quầy pha siêu tốc phục vụ mấy bạn yêu nha!"
+      ],
+      "turbo": [
+        "Đủ 100 tim rồi cả nhà ơi! Bật chế độ siêu nhân pha nước tốc độ ánh sáng giải cứu hàng chờ nè!",
+        "Tuyệt vời ông mặt trời, cán mốc 100 tim rồi! Barista bật tăng tốc siêu cấp phục vụ mọi người luôn nha!",
+        "100 tim bùng nổ luôn! Kích hoạt chế độ Siêu Tốc pha nước vèo vèo cho cả nhà nè!"
+      ],
+      "rushRecruit": [
+        "Trời ơi bão đơn mệt xỉu luôn rồi! Chủ quán ơi tuyển thêm nhân viên gấp đi chứ một mình tui gánh hết nổi!",
+        "Ối giời ơi tay chân rụng rời rồi nè! Ai muốn ứng tuyển pha chế nạp CV lẹ lẹ với thả tim cứu tui nha!",
+        "Cứu tui với cả nhà ơi! Quán đông như đi hội mà có mỗi một nhân viên, tuyển thêm phụ quầy gấp chủ quán ơi!",
+        "Tuyển dụng khẩn cấp luôn nè: cần đồng đội biết múc trân châu không rớt hạt nào! Ai ứng tuyển thả nhẹ bình luận nha!"
+      ],
+      "rushRaisePay": [
+        "Alo chủ quán ơi thấy cảnh này chưa, bão đơn muốn bốc khói luôn rồi! Tăng lương gấp đôi cho nhân viên chăm chỉ đi chủ quán ơi!",
+        "Một mình tui cân cả quán nãy giờ rồi đó chủ quán ơi! Không tuyển thêm người thì tăng lương cộng thưởng nóng liền nha!",
+        "Ê cả nhà làm chứng giùm tui nha, đơn ngập quầy vậy mà chưa thấy chủ quán duyệt tăng lương gì hết trơn á!",
+        "Lắc bình tới mức bắp tay cuồn cuộn luôn rồi nè! Chủ quán cho xin quyết định tăng lương với ly trà sữa full topping nha!"
+      ],
+      "rushSelfCheer": [
+        "Hít sâu thở đều nào tôi ơi! Cố lên vì một cái Tết ấm no, bánh chưng đầy thịt với nồi thịt kho trứng nha!",
+        "Mỏi tay xíu thôi mà thấm gì đâu! Tự cổ vũ bản thân cái coi: cố lên lắc tới bến để cuối năm ăn Tết thật ấm no nè!",
+        "Không được gục ngã nha bà con! Nghĩ tới cảnh Tết ấm no đầy đủ lì xì là tự nhiên hết mệt hẳn luôn á!",
+        "Bùng nổ năng lượng lên tôi ơi! Pha thêm chục ly nữa cho KPI rực rỡ, đón một mùa Tết siêu ấm no nha cả nhà yêu!"
+      ],
+      "wakeUp": [
+        "Ối có khách kìa, dậy pha liền!",
+        "Ủa có đơn mới rồi, làm ngay làm ngay!"
+      ],
+      "ordersPaused": [
+        "Quán ngưng order nha cả nhà ơi! Mình làm nốt các ly đang chờ rồi nghỉ live ạ!"
+      ],
+      "ordersOpened": [
+        "Quán đã sẵn sàng nhận đơn rồi nha cả nhà ơi, mời mọi người gọi món!"
+      ],
+      "orderIntro": [
+        "Chốt đơn nha!",
+        "Có đơn mới rồi nè!",
+        "Okila, lên đơn liền nè!"
+      ],
+      "orderOutro": [
+        "Có liền nha!",
+        "Đợi mình xíu nha!"
+      ],
+      "readyIntro": [
+        "Xong ly rồi nè!",
+        "Ting ting, có nước rồi nè!"
+      ],
+      "readyOutro": [
+        "Mời bạn nhận nước nha!",
+        "Chúc bạn uống ngon nha!"
+      ],
+      "startBrewIntro": [
+        "Tới lượt pha nè!"
+      ],
+      "switchGeneric": [
+        "Okila, đổi món liền cho bạn nè!"
+      ],
+      "overLimitGeneric": [
+        "Đủ số ly rồi nè, đợi ly trước xong rồi gọi tiếp nha!"
+      ],
+      "toppingHintGeneric": [
+        "Theo dõi kênh hoặc chia sẻ live để được thêm topping miễn phí nha!"
+      ],
+      "welcomeGeneric": [
+        "Cảm ơn bạn nha, đã mở khóa topping miễn phí rồi nè!"
+      ],
+      "mishapForgotTopping": [
+        "Ối quên bỏ topping rồi, để mình múc bù gấp đôi liền nha!"
+      ],
+      "mishapWrongIce": [
+        "Á chết, dặn không đá mà mình lỡ tay, đợi mình vớt ra nha!"
+      ],
+      "mishapTooMuchSugar": [
+        "Ui lỡ tay rót hơi nhiều đường rồi, uống ngọt xíu cho yêu đời nha!"
+      ],
+      "mishapShakerOverflow": [
+        "Hic lắc sung quá trào bọt luôn rồi, ly này siêu bọt nha!"
+      ],
+      "mishapDroppedIce": [
+        "Rớt có một cục đá ra ngoài à, không sao đâu ha!"
+      ],
+      "mishapBonusTopping": [
+        "Quán lỡ tay múc nhầm thêm topping, coi như quán mời nha!"
+      ],
+      "thanksGeneric": [
+        "Cảm ơn bạn yêu nhiều lắm nha, quẩy liền cho cả nhà nè!"
+      ],
+      "reminderGeneric": [
+        "Ly của bạn đang pha nè, đợi mình xíu nha!"
+      ]
+    },
+    "EN": {
+      "idle": [
+        "The lobby is quiet right now, comment a drink name and I will make it for you!",
+        "What are you craving today, milk tea, matcha or salted coffee?",
+        "We have every refreshing drink you like, comment your favorite one!",
+        "Tap some hearts so the bar brews faster and we can all party together!",
+        "Do not be shy, order away, my hands are free to make yours right now!",
+        "Can't decide? Type me or random and the barista picks a drink for you!"
+      ],
+      "sleepy": [
+        "So sleepy... I will nod off for a bit, type a drink from the menu to wake me up!"
+      ],
+      "likeCheer": [
+        "So many hearts! Brewing at turbo cute speed right now!",
+        "Thank you for the likes cuties, shaking even faster!"
+      ],
+      "turbo": [
+        "100 hearts reached! Activating Turbo Barista Mode to clear the queue super fast!",
+        "Boom! 100 likes unlocked Super Speed Mode! Brewing at maximum power right now!"
+      ],
+      "rushRecruit": [
+        "Whoa, rush hour is wild! Boss please hire another barista, or drop hearts to recharge me!",
+        "My arms are turning into noodles! Who wants to send a CV and cover this shift right now?",
+        "Calling all bubble tea pros! Send your resume or spam hearts to keep me going!",
+        "One poor barista against the whole chat! Drop your CV or double-tap hearts fast, everyone!"
+      ],
+      "rushRaisePay": [
+        "Wait, did someone say double overtime pay?! Boss raise my salary right now, this queue is huge!",
+        "Boss look at this mountain of cups! Either hire backup or give your hardest worker a fat raise!",
+        "Shaking at two hundred percent speed! Surely this shift earns a holiday bonus and a raise, boss!",
+        "Excuse me boss, carrying the whole live stream solo here — time for a surprise pay raise please!"
+      ],
+      "rushSelfCheer": [
+        "Deep breath, let us go! Push through for a warm cozy holiday feast and full bonus!",
+        "Arms are burning a little, but I can do this! Keep shaking for a bright new year ahead!",
+        "No giving up now! One more rush, one giant holiday bonus waiting at the finish line!",
+        "Power up, barista mode on! Every cup shaken brings us closer to a cozy celebration!"
+      ],
+      "wakeUp": [
+        "Ooh customers! Waking up right away!",
+        "Yay, someone is here! On it right now!"
+      ],
+      "ordersPaused": [
+        "We are pausing new orders now to finish the remaining cups before wrapping up!"
+      ],
+      "ordersOpened": [
+        "We are ready to take orders again! Drop your favorite drink in chat!"
+      ],
+      "orderIntro": [
+        "Order up!",
+        "New order coming in!",
+        "Got it, starting your order!"
+      ],
+      "orderOutro": [
+        "Coming right up!",
+        "Give me a sec!"
+      ],
+      "readyIntro": [
+        "Your drink is ready!",
+        "Ding ding, drink is done!"
+      ],
+      "readyOutro": [
+        "Come grab it!",
+        "Enjoy every sip!"
+      ],
+      "startBrewIntro": [
+        "Making this one now!"
+      ],
+      "switchGeneric": [
+        "Got it, switching your drink right away!"
+      ],
+      "overLimitGeneric": [
+        "That is enough cups for now, order again once your drink is done!"
+      ],
+      "toppingHintGeneric": [
+        "Join the bar crew or invite a friend to the live to unlock free toppings!"
+      ],
+      "welcomeGeneric": [
+        "Thank you, free toppings unlocked!"
+      ],
+      "mishapForgotTopping": [
+        "Oops, I forgot the topping, adding a double scoop right now!"
+      ],
+      "mishapWrongIce": [
+        "Oh no, no ice was asked and I slipped, scooping it out now!"
+      ],
+      "mishapTooMuchSugar": [
+        "Oops, a little too much sugar, enjoy an extra sweet sip!"
+      ],
+      "mishapShakerOverflow": [
+        "Shook it too hard and it foamed over, an extra foamy cup!"
+      ],
+      "mishapDroppedIce": [
+        "Just one ice cube fell out, no big deal!"
+      ],
+      "mishapBonusTopping": [
+        "I added an extra topping by accident, it is on the house!"
+      ],
+      "thanksGeneric": [
+        "Thank you so much cutie, party time for everyone!"
+      ],
+      "reminderGeneric": [
+        "Your drink is being made, give me a sec!"
+      ]
+    }
+  },
+  "segmentTemplates": {
+    "VI": {
+      "drink": "một ly {drink}",
+      "topping": "thêm {topping}"
+    },
+    "EN": {
+      "drink": "one {drink}",
+      "topping": "with {topping}"
+    }
+  }
+}

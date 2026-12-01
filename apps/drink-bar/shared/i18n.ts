@@ -11,6 +11,7 @@ import type {
   TikTokConnectionState,
   ToppingId,
 } from './types';
+import { getBaristaPhrases } from './baristaVoice';
 import { getRecipeLabel, isColdOnlyRecipe, RECIPE_MAP } from './recipes';
 import { getToppingLabel, PEARL_TOPPINGS } from './toppings';
 
@@ -260,9 +261,9 @@ const EN_MESSAGES: DrinkBarMessages = {
   ctaDanceLarge: 'Top 1 + Party Hype',
   ctaToppingTitle: '+ TOPPING',
   ctaToppingUnlockHint: '✨ Special Topping Menu ✨',
-  toppingFollowHintSpeech: 'Follow or Share to unlock toppings!',
-  toppingFollowAddHint: 'Follow or Share to add {toppings}!',
-  toppingFollowWelcomeSpeech: 'Thanks for following! Free toppings unlocked!',
+  toppingFollowHintSpeech: 'Join the bar crew or invite a friend to the live to unlock toppings!',
+  toppingFollowAddHint: 'Join the bar crew or invite a friend to the live to add {toppings}!',
+  toppingFollowWelcomeSpeech: 'Thanks for joining the bar crew! Free toppings unlocked!',
   btnTestFollow: '+ Follow',
   btnTestShare: '+ Share',
   btnUnlockToppings: 'Unlock Toppings',
@@ -412,14 +413,8 @@ const EN_MESSAGES: DrinkBarMessages = {
   danceNameWave: 'Groove Wave',
   danceNameHype: 'Party Hype',
   danceNameSuper: 'Idol Spin',
-  ttsIdlePhrases: [
-    'The lobby is quiet right now, comment a drink name and I will make it for you!',
-    'What are you craving today, milk tea, matcha or salted coffee?',
-    'We have every refreshing drink you like, comment your favorite one!',
-    'Tap some hearts so the bar brews faster and we can all party together!',
-    'Do not be shy, order away, my hands are free to make yours right now!',
-  ],
-  ttsSleepyIdlePhrase: 'So sleepy... I will nod off for a bit, type a drink from the menu to wake me up!',
+  ttsIdlePhrases: getBaristaPhrases('EN', 'idle'),
+  ttsSleepyIdlePhrase: getBaristaPhrases('EN', 'sleepy')[0],
   masterVolumeLabel: 'Master Volume',
   btnTestAudio: 'Test Audio',
   btnEnableAudioStage: 'Click to Enable Sound',
@@ -506,9 +501,9 @@ const VI_MESSAGES: DrinkBarMessages = {
   ctaDanceLarge: 'Top 1 + Quẩy Nhiệt',
   ctaToppingTitle: '+ TOPPING',
   ctaToppingUnlockHint: '✨ Menu Topping Đặc Biệt ✨',
-  toppingFollowHintSpeech: 'Follow hoặc Share để nhận topping nhé!',
-  toppingFollowAddHint: 'Follow hoặc Share để được thêm {toppings} nhé!',
-  toppingFollowWelcomeSpeech: 'Cảm ơn bạn đã follow nha! Đã mở khóa topping rồi nè!',
+  toppingFollowHintSpeech: 'Theo dõi kênh hoặc chia sẻ live để nhận topping nhé!',
+  toppingFollowAddHint: 'Theo dõi kênh hoặc chia sẻ live để được thêm {toppings} nhé!',
+  toppingFollowWelcomeSpeech: 'Cảm ơn bạn đã theo dõi kênh nha! Đã mở khóa topping rồi nè!',
   btnTestFollow: '+ Follow',
   btnTestShare: '+ Share',
   btnUnlockToppings: 'Mở Khóa Topping',
@@ -658,14 +653,8 @@ const VI_MESSAGES: DrinkBarMessages = {
   danceNameWave: 'Sóng Tay',
   danceNameHype: 'Quẩy Nhiệt',
   danceNameSuper: 'Vũ Đạo Idol',
-  ttsIdlePhrases: [
-    'Sảnh chờ đang vắng nè, mọi người comment tên món để mình pha nha!',
-    'Hôm nay bạn muốn uống trà sữa, matcha hay cà phê muối nè?',
-    'Quán có đủ món giải khát, comment tên món yêu thích của bạn đi nào!',
-    'Thả tim nhẹ để quán tăng tốc pha chế và quẩy cùng nhau nhé cả nhà!',
-    'Đừng ngại gọi món nha, mình đang rảnh tay pha liền cho bạn luôn!',
-  ],
-  ttsSleepyIdlePhrase: 'Buồn ngủ quá à… mình gật gù xíu, gõ tên nước trên menu để gọi mình dậy nha!',
+  ttsIdlePhrases: getBaristaPhrases('VI', 'idle'),
+  ttsSleepyIdlePhrase: getBaristaPhrases('VI', 'sleepy')[0],
   masterVolumeLabel: 'Âm lượng tổng',
   btnTestAudio: 'Thử âm thanh',
   btnEnableAudioStage: 'Chạm để bật âm thanh',
@@ -1532,17 +1521,17 @@ export function formatTtsOrderMessage(
     ]);
   }
 
-  // 8. Topping request banter (toppings unlock with Follow / Share)
+  // 8. Topping request banter (toppings unlock once the viewer joins the channel / passes the live on)
   if (context?.hasChatToppingRequest) {
     if (language === 'EN') {
       return pickRandomVariant([
-        `Got your ${drinkLabel} for ${cleanName}! Follow or share the live to unlock toppings for your cup!`,
-        `Craving extra toppings ${cleanName}? A quick follow or share unlocks them right into your cup!`,
+        `Got your ${drinkLabel} for ${cleanName}! Join the bar crew or invite a friend to the live to unlock toppings!`,
+        `Craving extra toppings ${cleanName}? Join the bar crew or invite a friend and they land right in your cup!`,
       ]);
     }
     return pickRandomVariant([
-      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Follow hoặc share live là mở khóa topping cho ly của bạn luôn nha!`,
-      `${cleanName} thèm nhiều topping hả? Follow hoặc share live một cái là quán thêm topping ngập ly cho bạn liền nè!`,
+      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Theo dõi kênh hoặc chia sẻ live là mở khóa topping cho ly của bạn luôn nha!`,
+      `${cleanName} thèm nhiều topping hả? Theo dõi kênh hoặc chia sẻ live một cái là quán thêm topping ngập ly cho bạn liền nè!`,
     ]);
   }
 
@@ -2039,60 +2028,13 @@ export function formatTtsReadyMessage(
 }
 
 export function formatTtsLikeCheerMessage(language: Language): string {
-  if (language === 'EN') {
-    return pickRandomVariant([
-      'So many hearts! Brewing at turbo cute speed right now!',
-      'Thank you for the likes cuties, shaking even faster!',
-    ]);
-  }
-  return pickRandomVariant([
-    'Ôi tim bay ngập quầy luôn nè, pha nhanh hết tốc lực luôn nha cả nhà!',
-    'Cảm ơn mấy bạn yêu thả tim nhiệt tình quá trời, tăng tốc pha nước liền nè!',
-    'Tim hồng nhiều xỉu luôn á, quầy pha siêu tốc phục vụ mấy bạn yêu nha!',
-  ]);
+  return pickRandomVariant(getBaristaPhrases(language, 'likeCheer'));
 }
 
-const RUSH_TTS_VARIANTS: Record<Language, Record<RushBanterKind, readonly string[]>> = {
-  EN: {
-    RECRUIT: [
-      'Whoa, rush hour is wild! Boss please hire another barista, or drop hearts to recharge me!',
-      'My arms are turning into noodles! Who wants to send a CV and cover this shift right now?',
-      'Calling all bubble tea pros! Send your resume or spam hearts to keep me going!',
-      'One poor barista against the whole chat! Drop your CV or double-tap hearts fast, everyone!',
-    ],
-    RAISE_PAY: [
-      'Wait, did someone say double overtime pay?! Boss raise my salary right now, this queue is huge!',
-      'Boss look at this mountain of cups! Either hire backup or give your hardest worker a fat raise!',
-      'Shaking at two hundred percent speed! Surely this shift earns a holiday bonus and a raise, boss!',
-      'Excuse me boss, carrying the whole live stream solo here — time for a surprise pay raise please!',
-    ],
-    SELF_CHEER: [
-      'Deep breath, let us go! Push through for a warm cozy holiday feast and full bonus!',
-      'Arms are burning a little, but I can do this! Keep shaking for a bright new year ahead!',
-      'No giving up now! One more rush, one giant holiday bonus waiting at the finish line!',
-      'Power up, barista mode on! Every cup shaken brings us closer to a cozy celebration!',
-    ],
-  },
-  VI: {
-    RECRUIT: [
-      'Trời ơi bão đơn mệt xỉu luôn rồi! Chủ quán ơi tuyển thêm nhân viên gấp đi chứ một mình tui gánh hết nổi!',
-      'Ối giời ơi tay chân rụng rời rồi nè! Ai muốn ứng tuyển pha chế nạp CV lẹ lẹ với thả tim cứu tui nha!',
-      'Cứu tui với cả nhà ơi! Quán đông như đi hội mà có mỗi một nhân viên, tuyển thêm phụ quầy gấp chủ quán ơi!',
-      'Tuyển dụng khẩn cấp luôn nè: cần đồng đội biết múc trân châu không rớt hạt nào! Ai ứng tuyển thả nhẹ bình luận nha!',
-    ],
-    RAISE_PAY: [
-      'Alo chủ quán ơi thấy cảnh này chưa, bão đơn muốn bốc khói luôn rồi! Tăng lương gấp đôi cho nhân viên chăm chỉ đi chủ quán ơi!',
-      'Một mình tui cân cả quán nãy giờ rồi đó chủ quán ơi! Không tuyển thêm người thì tăng lương cộng thưởng nóng liền nha!',
-      'Ê cả nhà làm chứng giùm tui nha, đơn ngập quầy vậy mà chưa thấy chủ quán duyệt tăng lương gì hết trơn á!',
-      'Lắc bình tới mức bắp tay cuồn cuộn luôn rồi nè! Chủ quán cho xin quyết định tăng lương với ly trà sữa full topping nha!',
-    ],
-    SELF_CHEER: [
-      'Hít sâu thở đều nào tôi ơi! Cố lên vì một cái Tết ấm no, bánh chưng đầy thịt với nồi thịt kho trứng nha!',
-      'Mỏi tay xíu thôi mà thấm gì đâu! Tự cổ vũ bản thân cái coi: cố lên lắc tới bến để cuối năm ăn Tết thật ấm no nè!',
-      'Không được gục ngã nha bà con! Nghĩ tới cảnh Tết ấm no đầy đủ lì xì là tự nhiên hết mệt hẳn luôn á!',
-      'Bùng nổ năng lượng lên tôi ơi! Pha thêm chục ly nữa cho KPI rực rỡ, đón một mùa Tết siêu ấm no nha cả nhà yêu!',
-    ],
-  },
+const RUSH_TTS_GROUPS: Readonly<Record<RushBanterKind, 'rushRecruit' | 'rushRaisePay' | 'rushSelfCheer'>> = {
+  RECRUIT: 'rushRecruit',
+  RAISE_PAY: 'rushRaisePay',
+  SELF_CHEER: 'rushSelfCheer',
 };
 
 const RUSH_BUBBLE_VARIANTS: Record<Language, Record<RushBanterKind, readonly string[]>> = {
@@ -2142,7 +2084,7 @@ export function formatTtsFatigueMessage(
   language: Language,
   action: RushBanterKind = 'RECRUIT'
 ): string {
-  const variants = RUSH_TTS_VARIANTS[language][action] ?? RUSH_TTS_VARIANTS[language].RECRUIT;
+  const variants = getBaristaPhrases(language, RUSH_TTS_GROUPS[action] ?? RUSH_TTS_GROUPS.RECRUIT);
   return pickNonRepeatingVariant(variants, `fatigue_tts_${language}_${action}`);
 }
 
@@ -2195,17 +2137,7 @@ export function formatTtsTop1ThroneChangedMessage(
 }
 
 export function formatTtsTurboMessage(language: Language): string {
-  if (language === 'EN') {
-    return pickRandomVariant([
-      '100 hearts reached! Activating Turbo Barista Mode to clear the queue super fast!',
-      'Boom! 100 likes unlocked Super Speed Mode! Brewing at maximum power right now!',
-    ]);
-  }
-  return pickRandomVariant([
-    'Đủ 100 tim rồi cả nhà ơi! Bật chế độ siêu nhân pha nước tốc độ ánh sáng giải cứu hàng chờ nè!',
-    'Tuyệt vời ông mặt trời, cán mốc 100 tim rồi! Barista bật tăng tốc siêu cấp phục vụ mọi người luôn nha!',
-    '100 tim bùng nổ luôn! Kích hoạt chế độ Siêu Tốc pha nước vèo vèo cho cả nhà nè!',
-  ]);
+  return pickRandomVariant(getBaristaPhrases(language, 'turbo'));
 }
 
 export function formatTtsSwitchFlavorMessage(
@@ -2252,16 +2184,7 @@ export function formatTtsSwitchFlavorMessage(
 }
 
 export function formatTtsWakeUpMessage(language: Language): string {
-  if (language === 'EN') {
-    return pickRandomVariant([
-      'Ooh customers! Waking up right away!',
-      'Yay, someone is here! On it right now!',
-    ]);
-  }
-  return pickRandomVariant([
-    'Ối có khách kìa, dậy pha liền!',
-    'Ủa có đơn mới rồi, làm ngay làm ngay!',
-  ]);
+  return pickRandomVariant(getBaristaPhrases(language, 'wakeUp'));
 }
 
 export function formatOverLimitSpeechBubble(language: Language, maxAllowed: number): string {
@@ -2425,14 +2348,7 @@ export function formatTtsOrdersPausedMessage(
   isPaused: boolean,
   language: Language
 ): string {
-  if (language === 'EN') {
-    return isPaused
-      ? 'We are pausing new orders now to finish the remaining cups before wrapping up!'
-      : 'We are ready to take orders again! Drop your favorite drink in chat!';
-  }
-  return isPaused
-    ? 'Quán ngưng order nha cả nhà ơi! Mình làm nốt các ly đang chờ rồi nghỉ live ạ!'
-    : 'Quán đã sẵn sàng nhận đơn rồi nha cả nhà ơi, mời mọi người gọi món!';
+  return pickRandomVariant(getBaristaPhrases(language, isPaused ? 'ordersPaused' : 'ordersOpened'));
 }
 
 export function formatTtsFollowHintMessage(
@@ -2444,21 +2360,21 @@ export function formatTtsFollowHintMessage(
   if (lockedToppings.length > 0) {
     const names = formatToppingNameList(lockedToppings, language);
     return language === 'EN'
-      ? `${cleanName}, Follow or Share to get ${names} added for free!`
-      : `${cleanName} ơi, bấm Follow hoặc Share để được thêm ${names} miễn phí nha!`;
+      ? `${cleanName}, join the bar crew or invite a friend to the live to get ${names} added for free!`
+      : `${cleanName} ơi, theo dõi kênh hoặc chia sẻ live để được thêm ${names} miễn phí nha!`;
   }
   if (language === 'EN') {
-    return `Follow or Share to unlock free toppings next time, ${cleanName}!`;
+    return `Join the bar crew or invite a friend to the live to unlock free toppings, ${cleanName}!`;
   }
-  return `${cleanName} ơi, bấm Follow hoặc Share để nhận topping miễn phí nha!`;
+  return `${cleanName} ơi, theo dõi kênh hoặc chia sẻ live để nhận topping miễn phí nha!`;
 }
 
 export function formatTtsFollowWelcomeMessage(nickname: string, language: Language): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
   if (language === 'EN') {
-    return `Yay! Thanks ${cleanName} for following! Free toppings unlocked!`;
+    return `Yay! Thanks ${cleanName} for joining the bar crew! Free toppings unlocked!`;
   }
-  return `Cảm ơn ${cleanName} đã follow nha! Đã mở khóa topping miễn phí rồi nè!`;
+  return `Cảm ơn ${cleanName} đã theo dõi kênh nha! Đã mở khóa topping miễn phí rồi nè!`;
 }
 
 const TTS_MISHAP_LINES: Readonly<Record<Language, Readonly<Record<MishapKind, (name: string) => string>>>> = {

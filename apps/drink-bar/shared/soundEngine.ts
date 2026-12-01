@@ -1,3 +1,4 @@
+import { BARISTA_LIP_SYNC } from './baristaVoice';
 import { GAMEPLAY_LIMITS, SFX_SAMPLES } from './config';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
@@ -61,6 +62,10 @@ export class WebAudioSoundEngine {
   private musicGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
   private voiceGain: GainNode | null = null;
+  /** Taps the voice for lip-sync (pass-through: voiceGain -> analyser -> compressor). */
+  private voiceAnalyser: AnalyserNode | null = null;
+  private readonly analyserSamples = new Uint8Array(BARISTA_LIP_SYNC.ANALYSER_FFT_SIZE);
+  private mouthLevel = 0;
   private activeTrackGain: GainNode | null = null;
   private readonly activeVoiceSources = new Set<AudioBufferSourceNode>();
   private voiceStopEpoch = 0;
@@ -477,7 +482,10 @@ export class WebAudioSoundEngine {
         this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
         this.compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
         this.masterGain.connect(this.compressor);
-        this.voiceGain.connect(this.compressor);
+        this.voiceAnalyser = this.ctx.createAnalyser();
+        this.voiceAnalyser.fftSize = BARISTA_LIP_SYNC.ANALYSER_FFT_SIZE;
+        this.voiceGain.connect(this.voiceAnalyser);
+        this.voiceAnalyser.connect(this.compressor);
         this.compressor.connect(this.ctx.destination);
         this.preloadSamples(this.ctx);
         this.ctx.onstatechange = () => {
@@ -557,27 +565,104 @@ export class WebAudioSoundEngine {
     return null;
   }
 
+  /** Decode a voice clip without playing it (look-ahead for the next line). */
+  public async decodeVoiceAudio(arrayBuffer: ArrayBuffer): Promise<AudioBuffer | null> {
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+    try {
+      return await ctx.decodeAudioData(arrayBuffer.slice(0));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Join decoded voice pieces end to end into one clip (composed lines play as a single gapless buffer). */
+  public concatVoiceBuffers(buffers: readonly AudioBuffer[]): AudioBuffer | null {
+    const ctx = this.ensureContext();
+    if (!ctx || buffers.length === 0) return null;
+    const channels = Math.max(...buffers.map((b) => b.numberOfChannels));
+    const sampleRate = buffers[0].sampleRate;
+    const length = buffers.reduce((sum, b) => sum + b.length, 0);
+    try {
+      const joined = ctx.createBuffer(channels, length, sampleRate);
+      let offset = 0;
+      for (const buffer of buffers) {
+        for (let channel = 0; channel < channels; channel += 1) {
+          const source = buffer.getChannelData(Math.min(channel, buffer.numberOfChannels - 1));
+          joined.getChannelData(channel).set(source, offset);
+        }
+        offset += buffer.length;
+      }
+      return joined;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Audio clock in ms (the clock voice playback is scheduled on). */
+  public getVoiceClockMs(): number {
+    return this.ctx ? this.ctx.currentTime * 1000 : 0;
+  }
+
+  /**
+   * Barista lip-sync: loudness of the voice now playing, 0 (closed) .. 1 (wide open).
+   * Called every frame: reads into a preallocated buffer, no allocations.
+   */
+  public getMouthOpenness(): number {
+    let target = 0;
+    if (this.voiceAnalyser && this.activeVoiceSources.size > 0) {
+      this.voiceAnalyser.getByteTimeDomainData(this.analyserSamples);
+      let sumSquares = 0;
+      for (let i = 0; i < this.analyserSamples.length; i += 1) {
+        const v = (this.analyserSamples[i] - 128) / 128;
+        sumSquares += v * v;
+      }
+      const rms = Math.sqrt(sumSquares / this.analyserSamples.length);
+      target = Math.min(
+        1,
+        Math.max(0, (rms - BARISTA_LIP_SYNC.RMS_FLOOR) / (BARISTA_LIP_SYNC.RMS_FULL - BARISTA_LIP_SYNC.RMS_FLOOR))
+      );
+    }
+    this.mouthLevel += (target - this.mouthLevel) * BARISTA_LIP_SYNC.SMOOTHING;
+    if (this.mouthLevel < 0.01) this.mouthLevel = 0;
+    return this.mouthLevel;
+  }
+
   public async playVoiceAudioBuffer(
     arrayBuffer: ArrayBuffer,
     playbackRate: number = GAMEPLAY_LIMITS.TTS_RATE,
     onEnded?: () => void,
     allowConcurrent = false
   ): Promise<boolean> {
-    if (this.hostAudioSuspended) return false;
+    const started = await this.playVoiceClip(arrayBuffer, playbackRate, onEnded, allowConcurrent);
+    return started !== null;
+  }
+
+  /**
+   * Play an encoded or already-decoded voice clip. Resolves with the audio-clock time (ms) the clip started at,
+   * or null when it could not play (locked / suspended audio).
+   */
+  public async playVoiceClip(
+    clip: ArrayBuffer | AudioBuffer,
+    playbackRate: number = GAMEPLAY_LIMITS.TTS_RATE,
+    onEnded?: () => void,
+    allowConcurrent = false
+  ): Promise<number | null> {
+    if (this.hostAudioSuspended) return null;
     const epoch = this.voiceStopEpoch;
     const ctx = await this.ensureRunningContextAsync();
     if (!ctx || !this.voiceGain || epoch !== this.voiceStopEpoch || this.hostAudioSuspended) {
-      return false;
+      return null;
     }
     try {
-      const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+      const decoded = clip instanceof ArrayBuffer ? await ctx.decodeAudioData(clip.slice(0)) : clip;
       if (
         ctx.state !== 'running' ||
         !this.voiceGain ||
         epoch !== this.voiceStopEpoch ||
         this.hostAudioSuspended
       ) {
-        return false;
+        return null;
       }
       if (!allowConcurrent) {
         for (const existing of Array.from(this.activeVoiceSources)) {
@@ -605,9 +690,9 @@ export class WebAudioSoundEngine {
         onEnded?.();
       };
       source.start(0);
-      return true;
+      return ctx.currentTime * 1000;
     } catch {
-      return false;
+      return null;
     }
   }
 

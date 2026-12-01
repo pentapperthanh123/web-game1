@@ -482,6 +482,7 @@ function handleRelayedTts(
     text: msg.text,
     fallbackTexts: msg.fallbackTexts,
     language: msg.language ?? 'VI',
+    emotion: msg.emotion,
     rate: msg.rate ?? GAMEPLAY_LIMITS.TTS_RATE,
     pitch: msg.pitch ?? GAMEPLAY_LIMITS.TTS_PITCH,
     volume: msg.volume ?? GAMEPLAY_LIMITS.NORMAL_VOLUME_GAIN,

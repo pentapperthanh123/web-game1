@@ -31,6 +31,8 @@ import {
   type GroupedOrderTtsEntry,
 } from '@shared/i18n';
 import { getRecipeLabel, MENU_RECIPE_LIST } from '@shared/recipes';
+import { BARISTA_TTS_CLIENT } from '@shared/baristaVoice';
+import type { TtsEmotion } from '@shared/tts/types';
 import { sharedTtsPlayer, selectPreferredSpeechVoice } from '@shared/ttsPlayer';
 import type {
   DanceStyle,
@@ -71,7 +73,12 @@ interface TtsQueueItem {
   danceStyle?: DanceStyle;
   isManual?: boolean;
   onDone?: () => void;
+  /** Prosody preset for the voice engine (soft idle invitations, flustered mishaps, upbeat everything else). */
+  emotion: TtsEmotion;
 }
+
+/** Kinds that must never be dropped when the queue is compressed (each is a viewer's own cup / gift). */
+const UNCOMPRESSIBLE_SLOT_KINDS: ReadonlySet<TtsSlotKind> = new Set(['ready', 'donate', 'order']);
 
 const PRIORITY_DONATE: TtsPriority = 1;
 const PRIORITY_READY: TtsPriority = 2;
@@ -121,6 +128,7 @@ class DrinkBarTtsEngine {
   private lastLikeCheerAt = 0;
   private isOrderStormActive = false;
   private isBaristaDozing = false;
+  private isTurboActive = false;
   /** Idle invitations stay quiet until this time (e.g. right after a mishap apology). */
   private idleQuietUntil = 0;
   private lastWakeUpTtsAt = 0;
@@ -200,8 +208,9 @@ class DrinkBarTtsEngine {
     this.volume = Math.max(0, Math.min(1, volume));
   }
 
-  public setTurboActive(_active: boolean): void {
-    // Keep natural TTS speed even during turbo (no voice speed distortion)
+  /** Turbo brewing (like milestone): the barista also talks faster (TURBO_TTS_RATE). */
+  public setTurboActive(active: boolean): void {
+    this.isTurboActive = active;
   }
 
   public setOrderStormActive(active: boolean): void {
@@ -218,7 +227,7 @@ class DrinkBarTtsEngine {
   }
 
   private resolvePlaybackRate(): number {
-    return GAMEPLAY_LIMITS.TTS_RATE;
+    return this.isTurboActive ? GAMEPLAY_LIMITS.TURBO_TTS_RATE : GAMEPLAY_LIMITS.TTS_RATE;
   }
 
   private clearCoalescedPrewarmTimer(): void {
@@ -273,6 +282,7 @@ class DrinkBarTtsEngine {
       slotKind: 'idle',
       text: getMessages(language).ttsSleepyIdlePhrase,
       language,
+      emotion: 'idle',
     });
   }
 
@@ -840,6 +850,7 @@ class DrinkBarTtsEngine {
       text: formatTtsMishapMessage(kind, nickname, language),
       language,
       donors: [nickname],
+      emotion: 'mishap',
     });
   }
 
@@ -941,6 +952,7 @@ class DrinkBarTtsEngine {
         slotKind: 'idle',
         text: phrases[idx],
         language,
+        emotion: 'idle',
       });
     }
   }
@@ -958,8 +970,10 @@ class DrinkBarTtsEngine {
     isManual?: boolean;
     onDone?: () => void;
     preemptCurrent?: boolean;
+    emotion?: TtsEmotion;
   }): void {
     const cleanText = opts.text.trim();
+    const emotion: TtsEmotion = opts.emotion ?? 'normal';
     if (!this.enabled || !cleanText) {
       opts.onDone?.();
       return;
@@ -971,8 +985,8 @@ class DrinkBarTtsEngine {
 
     if (opts.priority < PRIORITY_IDLE) {
       this.interruptIdle();
-      // Generic fallbacks are already warmed on boot; reserve prewarm slots for the primary personalized phrase
-      sharedTtsPlayer.prewarmPhrases([cleanText], opts.language);
+      // Generic fallbacks are already warmed on boot; reserve look-ahead slots for the personalized line
+      sharedTtsPlayer.prefetch(cleanText, opts.language, emotion);
     }
 
     const item: TtsQueueItem = {
@@ -989,6 +1003,7 @@ class DrinkBarTtsEngine {
       danceStyle: opts.danceStyle,
       isManual: opts.isManual,
       onDone: opts.onDone,
+      emotion,
     };
 
     if (opts.preemptCurrent) {
@@ -1035,6 +1050,8 @@ class DrinkBarTtsEngine {
       this.queue.splice(firstLowerIdx, 0, item);
     }
 
+    this.compressQueue();
+
     if (this.queue.length > GAMEPLAY_LIMITS.TTS_MAX_QUEUE_ITEMS) {
       let dropIdx = -1;
       let lowestUrgencyPriority = -1;
@@ -1053,6 +1070,18 @@ class DrinkBarTtsEngine {
     }
 
     this.pumpNext();
+  }
+
+  /**
+   * Order storm: with QUEUE_COMPRESS_AT or more unspoken lines, drop the droppable ones in the middle (keep the next
+   * line and the newest one) so the voice keeps pace with what the barista is doing on screen.
+   */
+  private compressQueue(): void {
+    if (this.queue.length < BARISTA_TTS_CLIENT.QUEUE_COMPRESS_AT) return;
+    const lastIndex = this.queue.length - 1;
+    this.queue = this.queue.filter(
+      (item, index) => index === 0 || index === lastIndex || UNCOMPRESSIBLE_SLOT_KINDS.has(item.slotKind)
+    );
   }
 
   private syncActiveVoiceMeta(): void {
@@ -1148,6 +1177,11 @@ class DrinkBarTtsEngine {
       text: item.text,
       fallbackTexts: item.fallbackTexts,
       language: item.language,
+      emotion: item.emotion,
+      onStart: () => {
+        const upNext = this.queue[0];
+        if (upNext) sharedTtsPlayer.prefetch(upNext.text, upNext.language, upNext.emotion);
+      },
       rate: this.resolvePlaybackRate(),
       pitch: GAMEPLAY_LIMITS.TTS_PITCH,
       volume: this.volume,
@@ -1198,6 +1232,7 @@ class DrinkBarTtsEngine {
       text: item.text,
       fallbackTexts: item.fallbackTexts,
       language: item.language,
+      emotion: item.emotion,
       volume: Math.max(0.15, Math.min(1, this.volume)),
       rate: this.resolvePlaybackRate(),
       pitch: GAMEPLAY_LIMITS.TTS_PITCH,

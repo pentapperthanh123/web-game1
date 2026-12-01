@@ -1,3 +1,5 @@
+import { normalizeTtsSettings, storeTtsSettings } from '@shared/tts/ttsSettings';
+import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { io, type Socket } from 'socket.io-client';
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
 import {
@@ -511,6 +513,14 @@ export class DrinkBarCoreReceiver {
         break;
       case 'TEST_MISHAP':
         store.testMishap(payload.mishapKind ?? 'random');
+        break;
+      case 'SET_TTS_SETTINGS':
+        if (payload.ttsSettings) {
+          // Admin picked a voice engine chain: use it now and keep it for the next OBS start
+          const ttsSettings = normalizeTtsSettings(payload.ttsSettings);
+          sharedTtsPlayer.setSettings(ttsSettings);
+          storeTtsSettings(ttsSettings);
+        }
         break;
       case 'TEST_BARISTA_EXPRESSION':
         if (payload.baristaExpression) {

@@ -1,3 +1,4 @@
+import type { TtsEmotion, TtsEngineSettings } from './tts/types';
 export type Language = 'EN' | 'VI';
 
 export type DrinkCategoryId =
@@ -481,7 +482,8 @@ export type DrinkBarAdminActionName =
   | 'UNLOCK_USER_TOPPINGS'
   | 'TEST_BARISTA_EXPRESSION'
   | 'SET_MISHAP_RATE'
-  | 'TEST_MISHAP';
+  | 'TEST_MISHAP'
+  | 'SET_TTS_SETTINGS';
 
 export interface DrinkBarAdminActionPayload {
   language?: Language;
@@ -513,6 +515,8 @@ export interface DrinkBarAdminActionPayload {
   idleAutoOrderUpdatedAt?: number;
   speechText?: string;
   showSpeechBubble?: boolean;
+  /** Voice engine chain chosen in the Admin (SET_TTS_SETTINGS). */
+  ttsSettings?: TtsEngineSettings;
   userId?: string;
   unlocked?: boolean;
 }
@@ -556,6 +560,7 @@ export type DrinkBarSyncMessage =
       text?: string;
       fallbackTexts?: readonly string[];
       language?: Language;
+      emotion?: TtsEmotion;
       volume?: number;
       rate?: number;
       pitch?: number;

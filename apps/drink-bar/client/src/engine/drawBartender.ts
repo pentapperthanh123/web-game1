@@ -1,3 +1,4 @@
+import type { TtsSubtitleFrame } from '@shared/tts/baristaTtsPlayer';
 import { DREAM_BUBBLE_TIMING, DRINK_BAR_PALETTE, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import {
   CREAM_INGREDIENTS,
@@ -3181,6 +3182,14 @@ function drawCharacterFace(
     ctx.fill();
     ctx.lineWidth = 2.2;
     ctx.stroke();
+  } else if (fx.mouthOpen > TALKING_MOUTH_MIN_OPEN) {
+    // Lip-sync: the mouth opens with the voice loudness
+    ctx.beginPath();
+    ctx.ellipse(0, 13.5, 4.4 + fx.mouthOpen, 1.4 + fx.mouthOpen * 4.2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#E47B92';
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
   } else {
     ctx.beginPath();
     ctx.arc(0, 13, 5.5, 0.15 * Math.PI, 0.85 * Math.PI, false);
@@ -3188,6 +3197,9 @@ function drawCharacterFace(
     ctx.stroke();
   }
 }
+
+/** Below this mouth openness the normal smile is drawn (quiet frames between words). */
+const TALKING_MOUTH_MIN_OPEN = 0.06;
 
 export function drawBartenderForegroundArmsAndSpeech(
   ctx: CanvasRenderingContext2D,
@@ -3226,9 +3238,7 @@ export function drawBartenderForegroundArmsAndSpeech(
     );
     drawTikTokDanceMusicNotesAndSparkles(ctx, dance, danceTier, elapsedSec);
 
-    if (speech && speech.text.trim()) {
-      drawCelebrationSpeechBanner(ctx, speech.text, danceTier);
-    }
+    drawSpeechOrSubtitle(ctx, speech, danceTier, fx);
     ctx.restore();
     return;
   }
@@ -3287,11 +3297,25 @@ export function drawBartenderForegroundArmsAndSpeech(
     );
   }
 
-  if (speech && speech.text.trim()) {
-    drawCelebrationSpeechBanner(ctx, speech.text, 'SMALL');
-  }
+  drawSpeechOrSubtitle(ctx, speech, 'SMALL', fx);
 
   ctx.restore();
+}
+
+/** While the barista talks the bubble shows the spoken words (karaoke); otherwise the short speech text. */
+function drawSpeechOrSubtitle(
+  ctx: CanvasRenderingContext2D,
+  speech: BartenderSpeech | null,
+  tier: GiftTier,
+  fx: Readonly<BaristaFxFrame>
+): void {
+  if (fx.subtitle) {
+    drawSpokenSubtitleBanner(ctx, fx.subtitle, tier);
+    return;
+  }
+  if (speech && speech.text.trim()) {
+    drawCelebrationSpeechBanner(ctx, speech.text, tier);
+  }
 }
 
 /** Which top topping is being added right now (flan first, then jellies) and how far through its beat. */
@@ -7154,6 +7178,106 @@ function fitBannerTextWithEllipsis(
     }
   }
   return SPEECH_BANNER_ELLIPSIS;
+}
+
+// Nunito first: Fredoka has no Vietnamese glyphs
+const SUBTITLE_FONT = '800 10.5px "Nunito", "Fredoka", sans-serif';
+const SUBTITLE_SPOKEN_COLOR = '#3B2820';
+const SUBTITLE_CURRENT_COLOR = '#E84A6F';
+const SUBTITLE_UPCOMING_COLOR = 'rgba(59, 40, 32, 0.42)';
+/** Share of the window kept for words already spoken (the rest shows what comes next). */
+const SUBTITLE_HISTORY_SHARE = 0.6;
+
+/** Layout cache: word widths per line, visible window per spoken word (recomputed only when they change). */
+const subtitleLayout = {
+  lineId: -1,
+  widths: [] as number[],
+  spaceW: 0,
+  forIndex: -2,
+  start: 0,
+  end: -1,
+  windowW: 0,
+};
+
+function layoutSubtitleWindow(maxW: number, activeIndex: number): void {
+  const widths = subtitleLayout.widths;
+  const anchor = Math.max(0, Math.min(widths.length - 1, activeIndex));
+  let start = anchor;
+  let end = anchor;
+  let width = widths[anchor] ?? 0;
+  const gap = subtitleLayout.spaceW;
+  // Words already spoken on the left (up to the history share), then upcoming words, then fill the rest
+  while (start > 0 && width + gap + widths[start - 1] <= maxW * SUBTITLE_HISTORY_SHARE) {
+    start -= 1;
+    width += gap + widths[start];
+  }
+  while (end < widths.length - 1 && width + gap + widths[end + 1] <= maxW) {
+    end += 1;
+    width += gap + widths[end];
+  }
+  while (start > 0 && width + gap + widths[start - 1] <= maxW) {
+    start -= 1;
+    width += gap + widths[start];
+  }
+  subtitleLayout.start = start;
+  subtitleLayout.end = end;
+  subtitleLayout.windowW = width;
+  subtitleLayout.forIndex = activeIndex;
+}
+
+/** Karaoke bubble: spoken words dark, the current word pink, upcoming words faded. */
+function drawSpokenSubtitleBanner(
+  ctx: CanvasRenderingContext2D,
+  subtitle: Readonly<TtsSubtitleFrame>,
+  tier: GiftTier
+): void {
+  if (subtitle.words.length === 0) return;
+  ctx.save();
+  ctx.font = SUBTITLE_FONT;
+  const maxTextW = SPEECH_BANNER_MAX_WIDTH - SPEECH_BANNER_PAD_X * 2;
+  if (subtitleLayout.lineId !== subtitle.lineId) {
+    subtitleLayout.lineId = subtitle.lineId;
+    subtitleLayout.widths = subtitle.words.map((word) => ctx.measureText(word).width);
+    subtitleLayout.spaceW = ctx.measureText(' ').width;
+    subtitleLayout.forIndex = -2;
+  }
+  if (subtitleLayout.forIndex !== subtitle.activeIndex) {
+    layoutSubtitleWindow(maxTextW, subtitle.activeIndex);
+  }
+  const w = Math.min(
+    SPEECH_BANNER_MAX_WIDTH,
+    Math.max(SPEECH_BANNER_FIXED_WIDTH, subtitleLayout.windowW + SPEECH_BANNER_PAD_X * 2)
+  );
+  const h = SPEECH_BANNER_HEIGHT;
+  const x = STAGE_WORK_CENTER_X - w * 0.5;
+  const y = SPEECH_BANNER_TOP_Y;
+
+  roundedRectPath(ctx, x, y + 2, w, h, SPEECH_BANNER_RADIUS);
+  ctx.fillStyle = 'rgba(59, 40, 32, 0.12)';
+  ctx.fill();
+  roundedRectPath(ctx, x, y, w, h, SPEECH_BANNER_RADIUS);
+  ctx.fillStyle = tier === 'LARGE' || tier === 'SUPER' ? '#FFF1C2' : '#FFFDF9';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  ctx.save();
+  roundedRectPath(ctx, x + 4, y + 1.5, w - 8, h - 3, SPEECH_BANNER_RADIUS - 1.5);
+  ctx.clip();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  let cursorX = STAGE_WORK_CENTER_X - subtitleLayout.windowW * 0.5;
+  const textY = y + h * 0.5 + 0.5;
+  for (let i = subtitleLayout.start; i <= subtitleLayout.end; i += 1) {
+    if (i < subtitle.activeIndex) ctx.fillStyle = SUBTITLE_SPOKEN_COLOR;
+    else if (i === subtitle.activeIndex) ctx.fillStyle = SUBTITLE_CURRENT_COLOR;
+    else ctx.fillStyle = SUBTITLE_UPCOMING_COLOR;
+    ctx.fillText(subtitle.words[i], cursorX, textY);
+    cursorX += subtitleLayout.widths[i] + subtitleLayout.spaceW;
+  }
+  ctx.restore();
+  ctx.restore();
 }
 
 function drawCelebrationSpeechBanner(

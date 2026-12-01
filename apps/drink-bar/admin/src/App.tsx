@@ -27,6 +27,7 @@ import { AutoBotBarPanel } from './components/AutoBotBarPanel';
 import { LiveControlsPanel } from './components/LiveControlsPanel';
 import { LivePreviewPanel } from './components/LivePreviewPanel';
 import { ManualVoicePanel } from './components/ManualVoicePanel';
+import { TtsVoicePanel } from './components/TtsVoicePanel';
 import {
   drinkBarAdminBridge,
   loadStoredIdleAutoOrder,
@@ -400,6 +401,8 @@ export const App: React.FC = () => {
             language={config.language}
             ttsEnabled={config.ttsEnabled}
           />
+
+          <TtsVoicePanel language={config.language} ttsEnabled={config.ttsEnabled} />
 
           <LiveControlsPanel
             config={config}

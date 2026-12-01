@@ -1,3 +1,4 @@
+import type { TtsSubtitleFrame } from '@shared/tts/baristaTtsPlayer';
 import { BARISTA_FACE_TIMING, DRINK_BAR_PALETTE, ORDER_STORM } from '@shared/config';
 import { isMishapHolding, resolveMishapProgress } from '@shared/mishaps';
 import { getBrewStep, RECIPE_MAP } from '@shared/recipes';
@@ -21,6 +22,10 @@ export interface BaristaFxFrame {
   alertMark: boolean;
   /** 0..1 through the flan trip to the fridge, -1 when not fetching (set by the canvas loop). */
   flanFetchT: number;
+  /** Lip-sync: how far the mouth opens this frame (0..1, from the voice loudness). */
+  mouthOpen: number;
+  /** Word-synced subtitle of the line being spoken (null = nothing playing). */
+  subtitle: Readonly<TtsSubtitleFrame> | null;
 }
 
 export function createBaristaFxFrame(): BaristaFxFrame {
@@ -33,6 +38,8 @@ export function createBaristaFxFrame(): BaristaFxFrame {
     mishapT: 0,
     alertMark: false,
     flanFetchT: -1,
+    mouthOpen: 0,
+    subtitle: null,
   };
 }
 

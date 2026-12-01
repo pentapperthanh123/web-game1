@@ -250,7 +250,9 @@ export function drinkBarGoogleTtsPlugin(): DrinkBarViteTtsPlugin {
       });
 
       server.middlewares.use('/api/tts', async (req, res, next) => {
-        if (req.method !== 'GET') {
+        // Only the bare /api/tts Google route lives here; /api/tts/providers, /synthesize... go to the Core server
+        const subPath = (req.url ?? '').split('?')[0];
+        if (req.method !== 'GET' || (subPath !== '' && subPath !== '/')) {
           next();
           return;
         }
