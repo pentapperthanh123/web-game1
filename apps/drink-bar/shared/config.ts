@@ -33,6 +33,7 @@ export const DRINK_BAR_STORAGE_KEYS = {
   SHOW_LIVE_PREVIEW: 'drink_bar_show_live_preview',
   MANUAL_TTS_HISTORY: 'drink_bar_manual_tts_history_v1',
   UNLOCKED_TOPPING_USERS: 'drink_bar_unlocked_topping_users_v1',
+  VIP_USERS: 'drink_bar_vip_users_v1',
   MISHAP_RATE: 'drink_bar_mishap_rate',
   IDLE_AUTO_ORDER: 'drink_bar_idle_auto_order_v1',
 } as const;
@@ -418,6 +419,7 @@ export const GAMEPLAY_LIMITS = {
   MAX_CHAT_TOPPINGS_PER_CUP: 2,
   TTS_FOLLOW_HINT_COOLDOWN_MS: 15000,
   UNLOCKED_USERS_MAX_TRACKED: 500,
+  VIP_USERS_MAX_TRACKED: 500,
   /** Gift event ids remembered in the synced state, so a gift two stage instances both receive counts once. */
   RECENT_GIFT_EVENT_IDS_MAX: 64,
   CAFE_BGM_URL: '/audio/cafe-bgm.mp3',

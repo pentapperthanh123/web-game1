@@ -535,6 +535,29 @@ function loadStoredUnlockedUsers(): string[] {
   }
 }
 
+function loadStoredVipUsers(): string[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(DRINK_BAR_STORAGE_KEYS.VIP_USERS);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.map((id) => String(id).trim().toLowerCase()).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredVipUsers(userIds: readonly string[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(
+      DRINK_BAR_STORAGE_KEYS.VIP_USERS,
+      JSON.stringify(userIds.slice(-GAMEPLAY_LIMITS.VIP_USERS_MAX_TRACKED))
+    );
+  } catch {
+    // Ignore localStorage errors
+  }
+}
+
 function saveStoredUnlockedUsers(userIds: readonly string[]): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
@@ -598,6 +621,7 @@ const initialBase: DrinkBarLiveState = {
     idleAutoOrderUpdatedAt: 0,
   },
   unlockedToppingUserIds: loadStoredUnlockedUsers(),
+  vipUserIds: loadStoredVipUsers(),
 };
 const initialIsMirror = detectIsMirrorPreview();
 const initialLanes = reconcileGuestLanes(
@@ -944,6 +968,9 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const currSnapshot = get().getSnapshot();
       const { state, effects } = applyGiftToState(currSnapshot, user, coins, now, eventId);
       if (state === currSnapshot) return;
+      if ((state.vipUserIds ?? []).length !== (currSnapshot.vipUserIds ?? []).length) {
+        saveStoredVipUsers(state.vipUserIds ?? []);
+      }
       commitLiveState(state, effects);
       runSideEffects(state, effects, () => get().activatePendingDance());
     },
@@ -1118,6 +1145,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.stopAll();
       set({
         ...emptyState,
+        // Clearing the lobby keeps the memory of who has been a VIP
+        vipUserIds: get().vipUserIds ?? [],
         manekiExcitedUntil: 0,
         guestLaneByUserKey: {},
         guestLaneByOrderId: {},
@@ -1142,6 +1171,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.stopAll();
       set({
         ...emptyState,
+        // Clearing the lobby keeps the memory of who has been a VIP
+        vipUserIds: get().vipUserIds ?? [],
         manekiExcitedUntil: 0,
         guestLaneByUserKey: {},
         guestLaneByOrderId: {},
@@ -1366,6 +1397,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const snapProgress = Math.floor(snapshot.activeDrink?.progress ?? -1);
       const currUnlocked = curr.unlockedToppingUserIds ?? [];
       const snapUnlocked = snapshot.unlockedToppingUserIds ?? [];
+      const currVips = curr.vipUserIds ?? [];
+      const snapVips = snapshot.vipUserIds ?? [];
 
       const isOutOfSync =
         snapEpoch > currEpoch ||
@@ -1395,7 +1428,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         resolvedPausedUpdatedAt > currPausedTs ||
         Boolean(curr.config.idleAutoOrderEnabled) !== resolvedIdleAutoEnabled ||
         resolvedIdleAutoUpdatedAt > currIdleAutoTs ||
-        currUnlocked.length !== snapUnlocked.length;
+        currUnlocked.length !== snapUnlocked.length ||
+        currVips.length !== snapVips.length;
 
       if (!isOutOfSync) {
         return;
@@ -1405,6 +1439,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         -GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED
       );
       saveStoredUnlockedUsers(mergedUnlocked);
+      const mergedVips = Array.from(new Set([...currVips, ...snapVips])).slice(-GAMEPLAY_LIMITS.VIP_USERS_MAX_TRACKED);
+      saveStoredVipUsers(mergedVips);
       if (Boolean(curr.config.idleAutoOrderEnabled) !== resolvedIdleAutoEnabled) {
         saveStoredIdleAutoOrder(resolvedIdleAutoEnabled);
       }
@@ -1422,6 +1458,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         secondaryDrink: null,
         activeSlots: [snapshot.activeDrink, null],
         unlockedToppingUserIds: mergedUnlocked,
+        vipUserIds: mergedVips,
       });
 
       // Guarantee every finished cup rings the ready bell & speaks even if external snapshot beat local tick at 99%
@@ -1499,6 +1536,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         recentGiftEventIds: s.recentGiftEventIds ?? [],
         guestBubbles: s.guestBubbles,
         unlockedToppingUserIds: s.unlockedToppingUserIds ?? [],
+        vipUserIds: s.vipUserIds ?? [],
         lastEventAt: s.lastEventAt,
       };
     },

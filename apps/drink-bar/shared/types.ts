@@ -417,6 +417,8 @@ export interface DrinkBarLiveState {
    * snapshot skips the same gift when its own copy of the event arrives later.
    */
   recentGiftEventIds?: string[];
+  /** Viewers who have gifted before: their later orders keep the VIP icon (oldest dropped past the cap). */
+  vipUserIds?: string[];
   guestBubbles: GuestBubble[];
   unlockedToppingUserIds: string[];
   lastEventAt: number;

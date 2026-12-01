@@ -548,6 +548,17 @@ export function createEmptyResetDrinkBarState(
   };
 }
 
+/** Remember a gifting viewer as VIP (most recent last, capped). */
+export function markUserVipInState(state: DrinkBarLiveState, userId: string): DrinkBarLiveState {
+  const cleanUserId = userId.trim().toLowerCase();
+  const current = state.vipUserIds ?? [];
+  if (!cleanUserId || current.includes(cleanUserId)) return state;
+  return {
+    ...state,
+    vipUserIds: [...current, cleanUserId].slice(-GAMEPLAY_LIMITS.VIP_USERS_MAX_TRACKED),
+  };
+}
+
 export function unlockUserToppingsInState(
   state: DrinkBarLiveState,
   userId: string,
@@ -989,6 +1000,7 @@ export function applyChatToState(
   );
 
   const isVirtualIdleGuest = userId.startsWith(IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX);
+  const isReturningVip = (nextState.vipUserIds ?? []).includes(userId);
   const isUserUnlocked =
     isVirtualIdleGuest || (nextState.unlockedToppingUserIds ?? []).includes(userId);
 
@@ -1208,7 +1220,8 @@ export function applyChatToState(
         isExtraCreamy: spec.isExtraCreamy,
         hasChatSizeRequest: spec.hasChatSizeRequest,
         hasChatToppingRequest: spec.hasChatToppingRequest,
-        isVip: false,
+        // A viewer who gifted before keeps the VIP icon on later orders; queue priority still needs a new gift
+        isVip: isReturningVip,
         isSignature: false,
         isGlowUpgraded: false,
         createdAt: now,
@@ -1858,8 +1871,9 @@ export function applyGiftToState(
   const userId = normalizeUserId(user);
   const normalizedUser: ViewerProfile = { ...user, id: userId };
 
-  // Step 0: Unlock toppings for donor; remember the gift id
+  // Step 0: Unlock toppings for donor, remember them as a VIP, remember the gift id
   state = unlockUserToppingsInState(state, userId, true);
+  state = markUserVipInState(state, userId);
   if (eventId) {
     state = {
       ...state,
