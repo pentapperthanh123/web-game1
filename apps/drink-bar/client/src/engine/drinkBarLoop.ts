@@ -1,12 +1,15 @@
 import { getMessages } from '@shared/i18n';
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
-import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
+import { FROG_MASCOT, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { getUserBatchCupsCount, normalizeUserId } from '@shared/queue';
 import {
   drinkUsesShaker,
   getBrewStep,
   isHotDrinkOrder,
+  isJuiceJuicingSubstep,
+  isJuiceShakenRecipe,
+  JUICE_SHAKER_LOAD_PROGRESS,
   RECIPE_MAP,
   resolveShakerLoadBeat,
   type BrewPhaseAction,
@@ -95,8 +98,16 @@ import {
 import { BaristaExpressionDirector, createBaristaFxFrame } from './baristaExpression';
 import { drawBarDrinkCups } from './drawDrinkCup';
 import { IdleDirector } from './idleDirector';
-import { getActiveFrogMascotTest, resolveFrogCheer, type FrogDanceInput } from './frogMascotState';
-import { DANCE_CATALOG_MAP, DANCE_CUES } from '@shared/danceCatalog';
+import {
+  getActiveFrogMascotTest,
+  isFrogMascotEnabled,
+  resolveFrogCheer,
+  resolveFrogCupidHit,
+  triggerFrogCupidHit,
+  type FrogDanceInput,
+} from './frogMascotState';
+import { DanceSfxDirector } from './danceSfxDirector';
+import { DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from '@shared/danceCatalog';
 import { drinkParticles, type CupStationId } from './particlePool';
 import { drawGiftComboBadge } from './drawGiftCombo';
 import { drawGiftSpectacleBackdrop, drawGiftSpectacleConfetti, isPartySpectacleActive } from './drawGiftSpectacle';
@@ -158,12 +169,14 @@ function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind |
       if (pipeline === 'soda') return 'soda_fizz';
       return 'pour';
     case 'tool_prep': {
-      // Loading the shaker: jug pour, ice, then a click for the lid and the start button; then the machine
+      // Shaken juices press the juicer first (20..31%), then pour/ice/lid/start & shake in the shaker
+      if (isJuiceJuicingSubstep(drink)) return 'juicer';
+      // Loading the shaker: jug pour, ice, then lid and start-button clicks; then the machine
       const shakerBeat = resolveShakerLoadBeat(drink);
       if (shakerBeat === 'pour') return 'pour';
       if (shakerBeat === 'ice') return drink.iceLevel === 'NONE' ? null : 'ice_clink';
       if (shakerBeat) return 'cup_place';
-      // Any drink made in the shaker machine (incl. coconut coffee) sounds like the shaker, not the frother
+      // Any drink made in the shaker machine (incl. coconut coffee, fruit tea, fresh juice) sounds like the shaker
       if (drinkUsesShaker(drink)) return 'shaker';
       if (pipeline === 'fruit_tea') return 'whip_froth';
       return PIPELINE_STEP2_PREP_SFX_MAP[pipeline];
@@ -209,6 +222,7 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   if (isBobaScoopSubstep(drink)) return `${drink.orderId}:boba_scoop`;
   if (isBrownSugarCoatSubstep(drink)) return `${drink.orderId}:brown_sugar_coat`;
   if (isShakerLiftSubstep(drink)) return `${drink.orderId}:shaker_lift`;
+  if (isJuiceJuicingSubstep(drink)) return `${drink.orderId}:juicer_extract`;
   const shakerBeat = resolveShakerLoadBeat(drink);
   if (shakerBeat) return `${drink.orderId}:shaker_${shakerBeat}`;
   const creamBeat = resolveCreamBeat(drink.recipeId, drink.progress);
@@ -272,8 +286,14 @@ export class DrinkBarCanvasLoop {
   private prevDanceStartedAt = 0;
   private prevDanceBeatIndex = -1;
   private danceFrameCounter = 0;
-  /** Làng Lá phase seen last frame (plays the poof sound on entering phase 3). */
-  private prevNinjaPhase = 0;
+  /** Beat- and pose-synced dance SFX director (handles all active & parked dances, zero allocations). */
+  private readonly danceSfxDirector = new DanceSfxDirector();
+  /** Bound SFX dispatcher passed to `danceSfxDirector.step` without allocating a closure per frame. */
+  private readonly playDanceCueSfx = (kind: SfxKind, pitchScale = 1): void => {
+    drinkBarAudio.play(kind, undefined, undefined, pitchScale);
+  };
+  /** Last Cupid arrow shot key that already triggered the frog swoon reaction. */
+  private lastCupidArrowHitKey = '';
   /** Stage language the dance shout text was last set for. */
   private danceShoutLanguage: string | null = null;
   // Smooth horizontal barista walk position & velocity (zero per-frame allocations)
@@ -326,6 +346,7 @@ export class DrinkBarCanvasLoop {
     isShakerRunning: false,
     isBlenderDetached: false,
     blenderFillRatio: 0,
+    isJuicerRunning: false,
     isPressingSugarButton: false,
     isUsingFrother: false,
     isScoopingBoba: false,
@@ -345,6 +366,7 @@ export class DrinkBarCanvasLoop {
     isFlanTaken: false,
     frogTestMode: null,
     frogCheer: null,
+    frogCupidHit: null,
     isMishapActive: false,
   };
 
@@ -453,6 +475,7 @@ export class DrinkBarCanvasLoop {
       if (styleSwitched || restarted) {
         drinkParticles.clearDanceParticles();
         resetDanceJointTransition();
+        this.danceSfxDirector.reset();
         this.prevDanceBeatIndex = -1;
       }
       this.prevDanceStyle = state.danceStyle;
@@ -462,6 +485,7 @@ export class DrinkBarCanvasLoop {
       drinkBarTts.onDanceEnded();
       drinkParticles.clearDanceParticles();
       resetDanceJointTransition();
+      this.danceSfxDirector.reset();
       this.prevStationKey1 = '';
       this.prevDanceStyle = null;
       this.prevDanceStartedAt = 0;
@@ -476,11 +500,31 @@ export class DrinkBarCanvasLoop {
       this.elapsedSec,
       dtSec
     );
-    // Làng Lá: "BÙM!" smoke poof sound right as the transformation phase starts
-    if (danceMotion.ninjaPhase === 3 && this.prevNinjaPhase !== 3) {
-      drinkBarAudio.play('smoke_poof');
+    // Sync beat- and move-locked chibi SFX for every dance (including Làng Lá smoke poof, seals, shuriken)
+    this.danceSfxDirector.step(danceMotion, this.playDanceCueSfx);
+
+    // Bắn Tim (Cupid): trigger the frog's swoon-collapse + comic impact SFX right when the heart arrow hits
+    if (
+      isDancing &&
+      danceMotion.style === 'heart_sway' &&
+      danceMotion.poseCount === DANCE_CUES.CUPID.RELEASE_COUNT &&
+      danceMotion.countFrac >= DANCE_CUES.CUPID.RELEASE_AT
+    ) {
+      const flightT =
+        (danceMotion.countFrac - DANCE_CUES.CUPID.RELEASE_AT) / (1 - DANCE_CUES.CUPID.RELEASE_AT);
+      if (flightT >= FROG_MASCOT.CUPID_HIT.ARROW_IMPACT_FLIGHT_T) {
+        const routineMs = Math.max(1, getDanceRoutineMs('heart_sway'));
+        const cycleIdx = Math.floor(Math.max(0, nowEpoch - state.danceStartedAt) / routineMs);
+        const hitKey = `${state.danceStartedAt}:${cycleIdx}`;
+        if (hitKey !== this.lastCupidArrowHitKey) {
+          this.lastCupidArrowHitKey = hitKey;
+          if (isFrogMascotEnabled()) {
+            triggerFrogCupidHit(nowEpoch);
+            this.playDanceCueSfx('dance_frog_hit', 1);
+          }
+        }
+      }
     }
-    this.prevNinjaPhase = danceMotion.ninjaPhase;
 
     if (pendingForceSleepRequest) {
       pendingForceSleepRequest = false;
@@ -658,6 +702,7 @@ export class DrinkBarCanvasLoop {
       state.giftCheerTier,
       frogDanceInput
     );
+    this.equipmentState.frogCupidHit = resolveFrogCupidHit(nowEpoch);
     this.equipmentState.isMishapActive = this.baristaFx.mishapKind !== null;
 
     if (primary && primary.phase === 'BREWING') {
@@ -715,10 +760,27 @@ export class DrinkBarCanvasLoop {
       const primaryRecipe = RECIPE_MAP[primary.recipeId];
       const primaryPipeline = primaryRecipe.recipeType;
       const isJuiceOrSmoothieActive = primaryPipeline === 'juice_smoothie';
+      const isShakenJuice = isJuiceShakenRecipe(primary.recipeId);
+      const isJuiceExtracting = isJuiceJuicingSubstep(primary);
       // Multi-purpose countertop extractor stays mounted; barista pours from measuring pitcher
       this.equipmentState.isBlenderDetached = false;
+      this.equipmentState.isJuicerRunning =
+        !isPausedForDance &&
+        isJuiceOrSmoothieActive &&
+        (isShakenJuice ? isJuiceExtracting : step.action === 'tool_prep');
       if (isJuiceOrSmoothieActive) {
-        if (step.action === 'dispense') {
+        if (isShakenJuice) {
+          if (isJuiceExtracting) {
+            const juiceProg = clamp01(
+              (primary.progress - 20) / Math.max(1, JUICE_SHAKER_LOAD_PROGRESS.START - 20)
+            );
+            const liquidT = clamp01((juiceProg - 0.16) / 0.84);
+            this.equipmentState.blenderFillRatio = liquidT * 0.92;
+          } else {
+            // Once poured into the shaker (31%+), the juicer chamber is empty
+            this.equipmentState.blenderFillRatio = 0;
+          }
+        } else if (step.action === 'dispense') {
           // Keep extraction chamber liquid-free while grabbing & dropping fruit pieces into chute
           this.equipmentState.blenderFillRatio = 0;
         } else if (step.action === 'tool_prep') {
@@ -817,6 +879,7 @@ export class DrinkBarCanvasLoop {
       this.equipmentState.isShakerRunning = false;
       this.equipmentState.isBlenderDetached = false;
       this.equipmentState.blenderFillRatio = 0;
+      this.equipmentState.isJuicerRunning = false;
       this.equipmentState.isPressingSugarButton = false;
       this.equipmentState.isUsingFrother = false;
       this.equipmentState.isScoopingBoba = false;
@@ -1241,7 +1304,7 @@ export class DrinkBarCanvasLoop {
     } else if (drinkUsesShaker(drink)) {
       sfxIntervalSec = 0.46;
     }
-    // Lid and start-button clicks play once, when their beat begins
+    // Lid and start-button clicks play once when their beat begins
     const shakerLoadBeat = resolveShakerLoadBeat(drink);
     const isShakerClickBeat = shakerLoadBeat === 'lid' || shakerLoadBeat === 'start';
     if (

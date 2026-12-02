@@ -486,6 +486,8 @@ export const SFX_SAMPLES: Readonly<Partial<Record<SfxKind, SfxSampleSpec>>> = {
   whip_froth: { url: FROTHER_SFX_URL, gain: 0.8, minIntervalMs: 0, exclusive: true },
   yawn: { url: '/audio/sfx-yawn.mp3', gain: 0.75, minIntervalMs: 2000 },
   startled: { url: '/audio/sfx-startled.mp3', gain: 0.7, minIntervalMs: 1500 },
+  // Cute energetic girl "Hây!" cheer voice synced to every "HÂY!" shout bubble during dances
+  dance_hey: { url: '/audio/sfx-dance-hey.mp3', gain: 0.72, minIntervalMs: 120 },
 };
 
 /** Synth fallbacks / tails (used when a sample file is not available). */
@@ -981,6 +983,25 @@ export const FROG_MASCOT = {
     CONFETTI_BURST_SEC: 1.5,
     CONFETTI_RADIUS_PX: 52,
     GLOW_RING_ALPHA: 0.22,
+  },
+  /** Cupid dance arrow hit: recoil, dramatic cute swoon flop on the shaker top, then smooth recovery. */
+  CUPID_HIT: {
+    DURATION_MS: 2800,
+    IMPACT_MS: 220,
+    FALL_MS: 420,
+    RECOVER_MS: 580,
+    IMPACT_RING_MS: 460,
+    RECOIL_ANGLE_RAD: -0.22,
+    RECOIL_HOP_PX: 9,
+    SWOON_ANGLE_RAD: 0.85,
+    SWOON_SHIFT_X: 4,
+    SWOON_DROP_Y: 5,
+    HEART_COUNT: 6,
+    HEART_CYCLE_SEC: 1.45,
+    HEART_RISE_PX: 48,
+    ARROW_HIT_OFFSET_X: 12,
+    ARROW_HIT_OFFSET_Y: -36,
+    ARROW_IMPACT_FLIGHT_T: 0.58,
   },
 } as const;
 

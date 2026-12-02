@@ -37,7 +37,12 @@ import {
   drawRealisticBobaShaker,
 } from './brewEffects';
 import { drawFrogMascot } from './drawFrogMascot';
-import { isFrogMascotEnabled, resolveFrogMascotMode, type FrogCheerFrame } from './frogMascotState';
+import {
+  isFrogMascotEnabled,
+  resolveFrogMascotMode,
+  type FrogCheerFrame,
+  type FrogCupidHitFrame,
+} from './frogMascotState';
 import { drawJuicerSplashFx } from './toolFx';
 
 const { WIDTH, HEIGHT, COUNTER_TOP_Y, COUNTER_END_Y } = STAGE_METRICS;
@@ -178,6 +183,8 @@ export interface BarEquipmentState {
   isShakerRunning: boolean;
   isBlenderDetached: boolean;
   blenderFillRatio: number; // 0..1 visible smoothie puree inside blender jar (stays 0 when idle/pouring/done!)
+  /** True while the countertop juicer/blender motor is actively crushing/extracting (stops when juice moves to shaker). */
+  isJuicerRunning: boolean;
   isPressingSugarButton: boolean;
   isUsingFrother: boolean;
   isScoopingBoba: boolean;
@@ -205,6 +212,8 @@ export interface BarEquipmentState {
   frogTestMode: FrogMascotTestMode | null;
   /** Gift cheer playing now (Admin test or a real gift), null otherwise. */
   frogCheer: FrogCheerFrame | null;
+  /** Cupid arrow hit swoon animation playing now, null otherwise. */
+  frogCupidHit: FrogCupidHitFrame | null;
   /** A brewing mishap is playing (the frog panics while shaking). */
   isMishapActive: boolean;
 }
@@ -227,6 +236,7 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   isShakerRunning: false,
   isBlenderDetached: false,
   blenderFillRatio: 0,
+  isJuicerRunning: false,
   isPressingSugarButton: false,
   isUsingFrother: false,
   isScoopingBoba: false,
@@ -247,6 +257,7 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   isFlanTaken: false,
   frogTestMode: null,
   frogCheer: null,
+  frogCupidHit: null,
   isMishapActive: false,
 };
 
@@ -1711,10 +1722,9 @@ export function drawBarCounter(
       ? equip.activeAction === 'add_ice'
       : equip.activeAction === 'dispense');
   const isJuicerActive =
-    counterRecipe?.recipeType === 'juice_smoothie' &&
-    (equip.activeAction === 'dispense' ||
-      equip.activeAction === 'tool_prep' ||
-      equip.blenderFillRatio > 0);
+    equip.isJuicerRunning ||
+    (counterRecipe?.recipeType === 'juice_smoothie' && equip.activeAction === 'dispense') ||
+    equip.blenderFillRatio > 0;
 
   // An Admin frog test runs the shaker machine too, so frog and bottle shake together
   const frogTestMode = isFrogMascotEnabled() ? equip.frogTestMode : null;
@@ -1784,6 +1794,7 @@ export function drawBarCounter(
       equip.isOpeningFridge,
       equip.isBlenderDetached,
       equip.blenderFillRatio,
+      equip.isJuicerRunning,
       equip.isFastBoost,
       elapsedSec
     );
@@ -1828,7 +1839,8 @@ export function drawBarCounter(
       elapsedSec,
       shakerDy,
       shakePhase,
-      equip.frogCheer
+      equip.frogCheer,
+      equip.frogCupidHit
     );
   }
 
@@ -3634,6 +3646,7 @@ function drawCounterJuicerMachine(
   isOpeningFridge: boolean,
   _isBlenderDetached: boolean,
   blenderFillRatio: number,
+  isJuicerRunning: boolean,
   isFastBoost: boolean,
   elapsedSec: number
 ): void {
@@ -3644,7 +3657,7 @@ function drawCounterJuicerMachine(
     !isPickingCup &&
     !isPressingSugarButton &&
     !isOpeningFridge;
-  const isStep2Run = isJuiceOrSmoothie && activeAction === 'tool_prep';
+  const isStep2Run = isJuiceOrSmoothie && isJuicerRunning;
   const isRunning = isStep1Feed || isStep2Run;
   const liquidColor = isJuiceOrSmoothie && activeRecipe ? activeRecipe.baseColor : '#FF9526';
   const accentColor = isJuiceOrSmoothie && activeRecipe ? activeRecipe.accentColor : '#FF6E14';

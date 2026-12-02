@@ -193,6 +193,32 @@ export interface DrinkMishap {
 /** Like-cycle milestones, in firing order within one cycle. */
 export type LikeMilestoneKind = 'SPEED_BOOST' | 'LIKE_DANCE_1' | 'LIKE_DANCE_2';
 
+export type DanceSfxKind =
+  | 'dance_sparkle'
+  | 'dance_heart_pop'
+  | 'dance_heart_crack'
+  | 'dance_bow_draw'
+  | 'dance_bow_shoot'
+  | 'dance_frog_hit'
+  | 'dance_punch_whoosh'
+  | 'dance_boing_hop'
+  | 'dance_swish'
+  | 'dance_clap'
+  | 'dance_shutter'
+  | 'dance_spin_magic'
+  | 'dance_confetti_pop'
+  | 'dance_chakra_charge'
+  | 'dance_shuriken'
+  | 'dance_hoof_clop'
+  | 'dance_whip_crack'
+  | 'dance_glint_shine'
+  | 'dance_stack_slap'
+  | 'dance_wobble_shake'
+  | 'dance_meow'
+  | 'dance_bubble_rub'
+  | 'dance_chop_thud'
+  | 'dance_hey';
+
 export type SfxKind =
   | 'cup_place'
   | 'sugar_click'
@@ -216,7 +242,8 @@ export type SfxKind =
   | 'yawn'
   | 'startled'
   | 'smoke_poof'
-  | 'dance_jingle';
+  | 'dance_jingle'
+  | DanceSfxKind;
 
 export type CoreEventType =
   | 'CHAT'

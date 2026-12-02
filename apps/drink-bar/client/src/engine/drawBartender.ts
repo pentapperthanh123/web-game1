@@ -16,11 +16,14 @@ import {
   drinkUsesShaker,
   getBrewStep,
   isHotDrinkOrder,
+  isJuiceJuicingSubstep,
+  JUICE_SHAKER_LOAD_PROGRESS,
   RECIPE_BREW_PHASES,
   RECIPE_MAP,
   recipeUsesSugarButton,
   resolveShakerLoadBeat,
   resolveShakerLoadBeatT,
+  resolveShakerLoadStartProgress,
   resolveShakerMachineStartProgress,
   type BrewPhaseAction,
 } from '@shared/recipes';
@@ -127,6 +130,7 @@ import {
   type DanceMotion,
 } from './danceChoreography';
 import {
+  drawChibiHand,
   drawDanceHand,
   drawDanceSparkleStar,
   drawFloatingHeart,
@@ -394,7 +398,8 @@ export function resolveShakerMachineFillRatio(drink: ActiveDrink | null): number
     }
     return SHAKER_FULL_RATIO;
   }
-  if (p < DISPENSE_END_PROGRESS) return 0;
+  const loadStart = resolveShakerLoadStartProgress(drink.recipeId);
+  if (p < loadStart) return 0;
   const beat = resolveShakerLoadBeat(drink);
   if (beat === 'pour') {
     const pouredTo = drink.iceLevel === 'NONE' ? SHAKER_FULL_RATIO : SHAKER_POURED_RATIO;
@@ -728,6 +733,7 @@ export function resolveTargetBaristaX(
 
   if (action === 'tool_prep') {
     if (recipe.milkFirstWhisk) return BARISTA_CENTER_X;
+    if (isJuiceJuicingSubstep(drink)) return 296;
     if (drinkUsesShaker(drink)) return 148;
     if (pipeline === 'juice_smoothie') return 296;
     return 408;
@@ -1498,9 +1504,9 @@ function populatePatternDanceTargets(
       break;
     }
     case 'point':
-      // Pointing hand(s) jab outward on the beat
-      if (shapePose.rightHand === 'point') rx += Math.sign(rx || 1) * absBeat * M.POINT_JAB_PX * m;
-      if (shapePose.leftHand === 'point') lx += Math.sign(lx || -1) * absBeat * M.POINT_JAB_PX * m;
+      // Featured gesture hand(s) jab outward on the beat
+      if (shapePose.rightHand !== 'round') rx += Math.sign(rx || 1) * absBeat * M.POINT_JAB_PX * m;
+      if (shapePose.leftHand !== 'round') lx += Math.sign(lx || -1) * absBeat * M.POINT_JAB_PX * m;
       motion.leftHandPop = absBeat;
       motion.rightHandPop = absBeat;
       break;
@@ -3294,56 +3300,45 @@ function drawRushModeFaceExpression(
   drawTiredExpressionAndSweat(ctx, elapsedSec);
 }
 
-/** In head-local coordinates: determined brows, and the leaf headband once the phase-3 smoke clears. */
+/** In head-local coordinates: leaf headband once the phase-3 smoke clears (keeps cute dance face, no angry brows). */
 function drawNinjaHeadExtras(ctx: CanvasRenderingContext2D, dance: DanceMotion): void {
+  if (!(dance.ninjaPhase === 3 && dance.ninjaPoof >= 1)) return;
   ctx.save();
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  if (dance.ninjaPhase === 1 || dance.ninjaPhase === 3 || dance.ninjaCloneSeal > 0) {
-    // Comically furrowed brows (inner ends low)
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-23, -4);
-    ctx.lineTo(-8, 0);
-    ctx.moveTo(23, -4);
-    ctx.lineTo(8, 0);
-    ctx.stroke();
-  }
-  if (dance.ninjaPhase === 3 && dance.ninjaPoof >= 1) {
-    ctx.lineWidth = OUTLINE_W;
-    // Cloth band across the forehead with tails at the back
-    ctx.beginPath();
-    ctx.moveTo(-37, -12);
-    ctx.quadraticCurveTo(0, -17, 37, -12);
-    ctx.lineTo(37, -5);
-    ctx.quadraticCurveTo(0, -10, -37, -5);
-    ctx.closePath();
-    ctx.fillStyle = '#4C6FB5';
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(36, -10);
-    ctx.quadraticCurveTo(48, -6, 52, 4);
-    ctx.lineTo(46, 6);
-    ctx.quadraticCurveTo(43, -1, 35, -6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Metal plate with a simple leaf emblem
-    roundedRectPath(ctx, -12, -17, 24, 13, 3);
-    ctx.fillStyle = '#D9DEE7';
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(0, -10.5, 6, 3, -0.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#7BD389';
-    ctx.fill();
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-4.5, -8);
-    ctx.lineTo(4.5, -13);
-    ctx.stroke();
-  }
+  ctx.lineWidth = OUTLINE_W;
+  // Cloth band across the forehead with tails at the back
+  ctx.beginPath();
+  ctx.moveTo(-37, -12);
+  ctx.quadraticCurveTo(0, -17, 37, -12);
+  ctx.lineTo(37, -5);
+  ctx.quadraticCurveTo(0, -10, -37, -5);
+  ctx.closePath();
+  ctx.fillStyle = '#4C6FB5';
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(36, -10);
+  ctx.quadraticCurveTo(48, -6, 52, 4);
+  ctx.lineTo(46, 6);
+  ctx.quadraticCurveTo(43, -1, 35, -6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Metal plate with a simple leaf emblem
+  roundedRectPath(ctx, -12, -17, 24, 13, 3);
+  ctx.fillStyle = '#D9DEE7';
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(0, -10.5, 6, 3, -0.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#7BD389';
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-4.5, -8);
+  ctx.lineTo(4.5, -13);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -6716,7 +6711,8 @@ function drawStep2PrepAction(
     drawStirInCupAction(ctx, drink, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, elapsedSec, isFastBoost);
     return;
   }
-  if (drinkUsesShaker(drink)) {
+  const isJuicingNow = isJuiceJuicingSubstep(drink);
+  if (drinkUsesShaker(drink) && !isJuicingNow) {
     drawShakerMachineStep(ctx, drink, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, isFastBoost, freq, elapsedSec);
     return;
   }
@@ -6725,10 +6721,13 @@ function drawStep2PrepAction(
     const juicerCx = BAR_STATION_COORDS.JUICER_X;
     const counterBaseY = STAGE_METRICS.COUNTER_TOP_Y + 14;
     const pressBob = Math.abs(Math.sin(elapsedSec * freq)) * 4.5;
+    const juiceProg = isJuicingNow
+      ? clamp01((drink.progress - 20) / Math.max(1, JUICE_SHAKER_LOAD_PROGRESS.START - 20))
+      : stepProg;
 
     // Multi-purpose machine: Left hand holds graduated pitcher at spout while right hand presses top feed pusher
     const pitcherX = juicerCx + 36;
-    const fillRatio = stepProg < 0.2 ? 0 : clamp01((stepProg - 0.2) / 0.8) * 0.9;
+    const fillRatio = juiceProg < 0.2 ? 0 : clamp01((juiceProg - 0.2) / 0.8) * 0.9;
     drawGraduatedMeasuringCup(ctx, pitcherX, counterBaseY, recipe.baseColor, fillRatio);
 
     const armEndLeft = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, pitcherX - 10, counterBaseY - 12, -1);
@@ -7046,8 +7045,8 @@ function drawSynchronizedTikTokDanceArms(
   if (dance.heartArchCubic.enabled) {
     // Big overhead heart: both arms curve up from the shoulders and the hands meet above the head
     const c = dance.heartArchCubic;
-    drawCubicBezierArm(ctx, leftShoulderX, shoulderY, c.cp1Lx, c.cp1Ly, c.cp2Lx, c.cp2Ly, c.endLx, c.endLy);
-    drawCubicBezierArm(ctx, rightShoulderX, shoulderY, c.cp1Rx, c.cp1Ry, c.cp2Rx, c.cp2Ry, c.endRx, c.endRy);
+    drawCubicBezierArm(ctx, leftShoulderX, shoulderY, c.cp1Lx, c.cp1Ly, c.cp2Lx, c.cp2Ly, c.endLx, c.endLy, -1);
+    drawCubicBezierArm(ctx, rightShoulderX, shoulderY, c.cp1Rx, c.cp1Ry, c.cp2Rx, c.cp2Ry, c.endRx, c.endRy, 1);
     if (dance.showCenterHeart) {
       const crownY = headY - 34;
       drawFloatingHeart(ctx, cx, crownY, 13.5 * dance.heartPulseScale);
@@ -7096,7 +7095,8 @@ function drawCubicBezierArm(
   cp2x: number,
   cp2y: number,
   hx: number,
-  hy: number
+  hy: number,
+  side: -1 | 1 = -1
 ): void {
   // 1. Full arm outline & skin forearm fill
   ctx.beginPath();
@@ -7138,14 +7138,8 @@ function drawCubicBezierArm(
   ctx.strokeStyle = '#FFFDF9';
   ctx.stroke();
 
-  // 3. Hand circle at the end
-  ctx.beginPath();
-  ctx.arc(hx, hy, 7.2, 0, Math.PI * 2);
-  ctx.fillStyle = BARISTA_SKIN;
-  ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
+  // 3. Cute chibi hand aligned to the forearm end tangent
+  drawChibiHand(ctx, hx, hy, Math.atan2(hy - cp2y, hx - cp2x), side);
 }
 
 /** Draws a bent dance arm and returns the forearm direction (elbow -> wrist, radians) for the hand shape. */
@@ -7604,17 +7598,53 @@ function drawCartoonArm(
   ctx.strokeStyle = '#FFFDF9';
   ctx.stroke();
 
+  recordRecentArmEndpoint(hx, hy, Math.atan2(hy - elbowY, hx - elbowX), side);
   return { x: hx, y: hy };
 }
 
+interface RecentArmEndpoint {
+  x: number;
+  y: number;
+  angle: number;
+  side: -1 | 1;
+}
+
+/** Static 4-slot ring buffer so every `drawHandCircle` picks up its arm's forearm angle and side with zero allocations. */
+const RECENT_ARM_ENDPOINTS: readonly RecentArmEndpoint[] = [
+  { x: 0, y: 0, angle: Math.PI / 2, side: -1 },
+  { x: 0, y: 0, angle: Math.PI / 2, side: 1 },
+  { x: 0, y: 0, angle: Math.PI / 2, side: -1 },
+  { x: 0, y: 0, angle: Math.PI / 2, side: 1 },
+];
+let recentArmCursor = 0;
+
+function recordRecentArmEndpoint(x: number, y: number, angle: number, side: -1 | 1): void {
+  const slot = RECENT_ARM_ENDPOINTS[recentArmCursor];
+  slot.x = x;
+  slot.y = y;
+  slot.angle = angle;
+  slot.side = side;
+  recentArmCursor = (recentArmCursor + 1) & 3;
+}
+
+function findRecentArmEndpoint(x: number, y: number): RecentArmEndpoint | null {
+  for (let i = 0; i < RECENT_ARM_ENDPOINTS.length; i += 1) {
+    const slot = RECENT_ARM_ENDPOINTS[i];
+    if (Math.abs(slot.x - x) < 0.05 && Math.abs(slot.y - y) < 0.05) {
+      return slot;
+    }
+  }
+  return null;
+}
+
 function drawHandCircle(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  ctx.beginPath();
-  ctx.arc(x, y, 7.2, 0, Math.PI * 2);
-  ctx.fillStyle = BARISTA_SKIN;
-  ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
+  const matched = findRecentArmEndpoint(x, y);
+  if (matched) {
+    drawChibiHand(ctx, x, y, matched.angle, matched.side);
+    return;
+  }
+  const fallbackSide: -1 | 1 = x < BARISTA_CENTER_X ? -1 : 1;
+  drawChibiHand(ctx, x, y, Math.PI / 2, fallbackSide);
 }
 
 const SPEECH_BANNER_FIXED_WIDTH = 196;

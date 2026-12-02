@@ -1,7 +1,8 @@
-import { DRINK_BAR_PALETTE, STAGE_METRICS } from '@shared/config';
+import { DRINK_BAR_PALETTE, FROG_MASCOT, STAGE_METRICS } from '@shared/config';
 import { DANCE_CUES } from '@shared/danceCatalog';
 import type { DanceFace, DanceMotion } from './danceChoreography';
 import { drawDanceSparkleStar, drawFloatingHeart, drawShoutBubble } from './drawDanceHands';
+import { isFrogMascotEnabled } from './frogMascotState';
 
 const OUTLINE = DRINK_BAR_PALETTE.OUTLINE;
 
@@ -148,59 +149,52 @@ export function drawDanceFace(ctx: CanvasRenderingContext2D, face: DanceFace, el
       fillOpenSmile(ctx, 6.5);
       break;
     case 'deadpan':
-      // Half-lidded bored eyes and a flat mouth (the Pikki Pikki poker face)
-      fillBlush(ctx, 'rgba(244, 139, 163, 0.3)', 0.9);
+      // Cute playful ":3" cat-smile with sparkling eyes and soft rosy cheeks (never grumpy)
+      fillBlush(ctx, FACE.IDOL_BLUSH, 1.08);
       for (const side of [-1, 1] as const) {
+        const ex = side * FACE.EYE_X;
         ctx.beginPath();
-        ctx.moveTo(side * FACE.EYE_X - 6, FACE.EYE_Y);
-        ctx.lineTo(side * FACE.EYE_X + 6, FACE.EYE_Y);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(side * FACE.EYE_X, FACE.EYE_Y + 1, 3.2, 0, Math.PI, false);
-        ctx.fillStyle = OUTLINE;
-        ctx.fill();
-      }
-      ctx.beginPath();
-      ctx.moveTo(-4.5, FACE.MOUTH_Y + 1);
-      ctx.lineTo(4.5, FACE.MOUTH_Y + 1);
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-      break;
-    case 'shades':
-      fillBlush(ctx, FACE.BLUSH, 1);
-      drawSunglasses(ctx);
-      // Cool smirk
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(-5, FACE.MOUTH_Y);
-      ctx.quadraticCurveTo(1, FACE.MOUTH_Y + 4, 7, FACE.MOUTH_Y - 2);
-      ctx.stroke();
-      break;
-    case 'pout':
-      // Sad brows, teary eyes and a wobbly pout for the broken heart
-      fillBlush(ctx, FACE.BLUSH, 1);
-      ctx.beginPath();
-      ctx.moveTo(-21, -5);
-      ctx.lineTo(-9, -8);
-      ctx.moveTo(21, -5);
-      ctx.lineTo(9, -8);
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-      for (const side of [-1, 1] as const) {
-        ctx.beginPath();
-        ctx.arc(side * FACE.EYE_X, FACE.EYE_Y, 4.6, 0, Math.PI * 2);
+        ctx.arc(ex, FACE.EYE_Y, 4.6, 0, Math.PI * 2);
         ctx.fillStyle = OUTLINE;
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(side * FACE.EYE_X - 1.5, FACE.EYE_Y - 1.6, 1.8, 0, Math.PI * 2);
-        ctx.arc(side * FACE.EYE_X + 1.6, FACE.EYE_Y + 1.6, 1, 0, Math.PI * 2);
+        ctx.arc(ex - 1.5, FACE.EYE_Y - 1.5, 1.7, 0, Math.PI * 2);
+        ctx.arc(ex + 1.6, FACE.EYE_Y + 1.4, 0.9, 0, Math.PI * 2);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
       }
       ctx.beginPath();
-      ctx.arc(0, FACE.MOUTH_Y + 4, 4.2, Math.PI * 1.15, Math.PI * 1.85, false);
-      ctx.lineWidth = 2.4;
+      ctx.moveTo(-6, FACE.MOUTH_Y);
+      ctx.quadraticCurveTo(-3, FACE.MOUTH_Y + 4.5, 0, FACE.MOUTH_Y + 0.5);
+      ctx.quadraticCurveTo(3, FACE.MOUTH_Y + 4.5, 6, FACE.MOUTH_Y);
+      ctx.lineWidth = 2.3;
+      ctx.strokeStyle = OUTLINE;
+      ctx.stroke();
+      break;
+    case 'shades':
+      fillBlush(ctx, FACE.IDOL_BLUSH, 1.05);
+      drawSunglasses(ctx);
+      fillOpenSmile(ctx, 5.8);
+      break;
+    case 'pout':
+      // Cute glossy puppy eyes and sweet shy "o" mouth (no grumpy furrowed brows)
+      fillBlush(ctx, FACE.IDOL_BLUSH, 1.12);
+      for (const side of [-1, 1] as const) {
+        ctx.beginPath();
+        ctx.arc(side * FACE.EYE_X, FACE.EYE_Y, 4.8, 0, Math.PI * 2);
+        ctx.fillStyle = OUTLINE;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(side * FACE.EYE_X - 1.6, FACE.EYE_Y - 1.7, 1.9, 0, Math.PI * 2);
+        ctx.arc(side * FACE.EYE_X + 1.6, FACE.EYE_Y + 1.5, 1.1, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.ellipse(0, FACE.MOUTH_Y + 1.5, 3.2, 3.6, 0, 0, Math.PI * 2);
+      ctx.fillStyle = FACE.MOUTH;
+      ctx.fill();
+      ctx.lineWidth = 2.1;
       ctx.strokeStyle = OUTLINE;
       ctx.stroke();
       break;
@@ -233,14 +227,16 @@ function drawCupidBowAndArrow(ctx: CanvasRenderingContext2D, dance: DanceMotion,
   const topX = bx + 5;
   const topY = by - F.BOW_HALF_HEIGHT;
   const botY = by + F.BOW_HALF_HEIGHT;
-  // String (under the bow wood)
+  // String (twangs vibrantly right after release instead of snapping flat)
   ctx.lineCap = 'round';
   ctx.strokeStyle = '#FFFDF9';
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(topX, topY);
   if (released) {
-    ctx.lineTo(topX, botY);
+    const twangDecay = Math.max(0, 1 - flightT * 2.2);
+    const twangX = Math.sin(flightT * 44) * 10 * twangDecay;
+    ctx.quadraticCurveTo(topX + twangX, by, topX, botY);
   } else {
     ctx.lineTo(dance.rightHandX, dance.rightHandY);
     ctx.lineTo(topX, botY);
@@ -259,54 +255,132 @@ function drawCupidBowAndArrow(ctx: CanvasRenderingContext2D, dance: DanceMotion,
   drawFloatingHeart(ctx, topX, topY - 2, 4.4, '#FFD166');
   drawFloatingHeart(ctx, topX, botY + 4, 4.4, '#FFD166');
 
-  // Arrow: nocked on the string, or flying away to the left with a heart trail
-  const nockX = released ? topX - flightT * F.ARROW_FLIGHT_PX : dance.rightHandX;
-  const nockY = released ? by : dance.rightHandY;
-  const tipX = released ? nockX - 64 : bx - 22;
-  const tipY = by;
+  // Arrow: nocked on the string, or flying smoothly to hit the frog mascot with a heart + energy trail
+  const frogTargetActive = isFrogMascotEnabled();
+  const impactFlightT = FROG_MASCOT.CUPID_HIT.ARROW_IMPACT_FLIGHT_T;
+  const hasImpactedFrog = released && frogTargetActive && flightT >= impactFlightT;
+  const travelT = frogTargetActive ? Math.min(1, flightT / impactFlightT) : flightT;
+  const startTipX = bx - 22;
+  const targetTipX = frogTargetActive
+    ? FROG_MASCOT.SEAT_X + FROG_MASCOT.CUPID_HIT.ARROW_HIT_OFFSET_X
+    : topX - F.ARROW_FLIGHT_PX - 64;
+  const targetTipY = frogTargetActive
+    ? FROG_MASCOT.SEAT_BASE_Y + FROG_MASCOT.CUPID_HIT.ARROW_HIT_OFFSET_Y
+    : by;
+
+  const tipX = released ? startTipX + (targetTipX - startTipX) * travelT : startTipX;
+  const tipY = released ? by + (targetTipY - by) * travelT : by;
+  const nockX = released ? tipX + 64 : dance.rightHandX;
+  const nockY = released ? tipY + (by - targetTipY) * 0.15 : dance.rightHandY;
+
+  // Muzzle release burst right in front of the bow when the shot fires
+  if (released && flightT < 0.45) {
+    const burstT = flightT / 0.45;
+    const muzzleX = bx - 16;
+    ctx.save();
+    ctx.globalAlpha *= (1 - burstT) * 0.92;
+    ctx.beginPath();
+    ctx.ellipse(muzzleX - burstT * 10, by, 6 + burstT * 12, 16 + burstT * 20, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 3.2 * (1 - burstT * 0.5);
+    ctx.strokeStyle = '#FF7EA8';
+    ctx.stroke();
+    // Forward comic speed lines snapping off the bow
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#FFD166';
+    for (let i = -1; i <= 1; i += 1) {
+      const sy = by + i * 14;
+      const sx = muzzleX - 8 - burstT * 26;
+      ctx.beginPath();
+      ctx.moveTo(sx + 16, sy);
+      ctx.lineTo(sx - 8, sy + i * 4);
+      ctx.stroke();
+    }
+    drawDanceSparkleStar(ctx, muzzleX - 10 - burstT * 16, by - 16 - burstT * 8, 5.5 * (1 - burstT * 0.4), '#FFD166');
+    drawDanceSparkleStar(ctx, muzzleX - 12 - burstT * 18, by + 16 + burstT * 8, 4.8 * (1 - burstT * 0.4), '#FF8FA3');
+    ctx.restore();
+  }
+
   if (released) {
+    const postImpactFade = hasImpactedFrog
+      ? Math.max(0, 1 - (flightT - impactFlightT) / (1 - impactFlightT))
+      : 1;
+    // Glowing pink-gold kinetic speed ribbon behind the arrow
+    const streakStartT = Math.max(0, travelT - 0.52);
+    const streakStartX = startTipX + (targetTipX - startTipX) * streakStartT + 20;
+    const streakStartY = by + (targetTipY - by) * streakStartT;
+    ctx.save();
+    ctx.globalAlpha *= 0.65 * postImpactFade;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(streakStartX, streakStartY);
+    ctx.lineTo(tipX + 18, tipY);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(255, 126, 168, 0.45)';
+    ctx.stroke();
+    ctx.lineWidth = 3.4;
+    ctx.strokeStyle = '#FFF5B8';
+    ctx.stroke();
+    ctx.restore();
+
     for (let i = 1; i <= F.ARROW_TRAIL_HEARTS; i += 1) {
-      const lag = i * 0.05;
-      if (flightT - lag <= 0) continue;
-      const hx = topX - (flightT - lag) * F.ARROW_FLIGHT_PX;
+      const lag = i * 0.06;
+      const trailProgress = travelT - lag;
+      if (trailProgress <= 0) continue;
+      const hx = startTipX + (targetTipX - startTipX) * trailProgress + 16;
+      const hy = by + (targetTipY - by) * trailProgress;
       ctx.save();
-      ctx.globalAlpha *= 1 - i / (F.ARROW_TRAIL_HEARTS + 1);
-      drawFloatingHeart(ctx, hx, by + Math.sin(i * 1.7) * 6, 4 + i * 0.4, F.HEART_COLORS[i % F.HEART_COLORS.length]);
+      ctx.globalAlpha *= (1 - i / (F.ARROW_TRAIL_HEARTS + 1)) * postImpactFade;
+      if (i % 2 === 1) {
+        drawFloatingHeart(ctx, hx, hy + Math.sin(i * 1.7) * 6, 4.4 + i * 0.4, F.HEART_COLORS[i % F.HEART_COLORS.length]);
+      } else {
+        drawDanceSparkleStar(ctx, hx, hy - Math.sin(i * 1.7) * 6, 4.2 + i * 0.3, '#FFD166');
+      }
       ctx.restore();
     }
   }
-  ctx.save();
-  ctx.globalAlpha *= released ? 1 - Math.max(0, flightT - 0.8) * 5 : 1;
-  ctx.beginPath();
-  ctx.moveTo(nockX, nockY);
-  ctx.lineTo(tipX + 6, tipY);
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-  ctx.lineWidth = 2.6;
-  ctx.strokeStyle = '#FFE6A8';
-  ctx.stroke();
-  // Fletching
-  ctx.fillStyle = '#FF8FA3';
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(nockX, nockY);
-  ctx.lineTo(nockX + 8, nockY - 6);
-  ctx.lineTo(nockX + 4, nockY);
-  ctx.lineTo(nockX + 8, nockY + 6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.save();
-  ctx.translate(tipX, tipY);
-  ctx.rotate(-Math.PI / 2);
-  drawFloatingHeart(ctx, 0, 0, 8.5, '#FF5E7E');
-  ctx.restore();
-  ctx.restore();
+  if (!hasImpactedFrog) {
+    ctx.save();
+    ctx.globalAlpha *= released ? 1 - Math.max(0, flightT - 0.8) * 5 : 1;
+    ctx.beginPath();
+    ctx.moveTo(nockX, nockY);
+    ctx.lineTo(tipX + 6, tipY);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#FFE6A8';
+    ctx.stroke();
+    // Fletching
+    ctx.fillStyle = '#FF8FA3';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(nockX, nockY);
+    ctx.lineTo(nockX + 8, nockY - 6);
+    ctx.lineTo(nockX + 4, nockY);
+    ctx.lineTo(nockX + 8, nockY + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(tipX, tipY);
+    ctx.rotate(-Math.PI / 2);
+    drawFloatingHeart(ctx, 0, 0, 8.5, '#FF5E7E');
+    ctx.restore();
+    ctx.restore();
+  }
   if (!released) {
-    // Charging sparkle on the arrow head
-    drawDanceSparkleStar(ctx, tipX - 10, tipY - 10, 4 + dance.beatPulse * 3, '#FFD166');
+    // Pulsing pastel pink charge glow & sparkles around the nocked heart arrowhead
+    ctx.save();
+    ctx.globalAlpha *= 0.32 + dance.beatPulse * 0.28;
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 12 + dance.beatPulse * 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#FF8FA3';
+    ctx.fill();
+    ctx.restore();
+    drawDanceSparkleStar(ctx, tipX - 10, tipY - 10, 4.5 + dance.beatPulse * 3.2, '#FFD166');
+    drawDanceSparkleStar(ctx, tipX - 8, tipY + 12, 3.2 + dance.beatPulse * 2.4, '#FF7EB6');
   }
 }
 

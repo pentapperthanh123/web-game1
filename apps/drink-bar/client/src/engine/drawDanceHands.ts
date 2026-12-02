@@ -133,14 +133,82 @@ function fillFist(ctx: CanvasRenderingContext2D): void {
   ctx.stroke();
 }
 
-function drawRoundHand(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+const CHIBI_HAND = {
+  OUTLINE_WIDTH: 2.3,
+  CREASE_WIDTH: 1.3,
+  THUMB_OUTWARD_COS_THRESHOLD: 0.55,
+  RAISED_ARM_SIN_THRESHOLD: -0.25,
+} as const;
+
+function resolveChibiThumbSign(forearmRad: number, side: -1 | 1): -1 | 1 {
+  const oppositeSide: -1 | 1 = side === -1 ? 1 : -1;
+  // Raised arms (waving palm forward) and horizontal outward reaches flip thumb sign so thumbs stay inward/up
+  if (Math.sin(forearmRad) < CHIBI_HAND.RAISED_ARM_SIN_THRESHOLD) {
+    return oppositeSide;
+  }
+  if (Math.cos(forearmRad) * side > CHIBI_HAND.THUMB_OUTWARD_COS_THRESHOLD) {
+    return oppositeSide;
+  }
+  return side;
+}
+
+/**
+ * Cute chibi soft-mitten hand with a distinct chubby thumb and subtle finger creases,
+ * oriented along `forearmRad` (elbow -> wrist) and mirrored naturally by `side` (-1 left, 1 right).
+ */
+export function drawChibiHand(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  forearmRad: number,
+  side: -1 | 1
+): void {
+  const ty = resolveChibiThumbSign(forearmRad, side);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(forearmRad);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Unified palm + chubby thumb silhouette (single closed contour, no double-outline seam)
   ctx.beginPath();
-  ctx.arc(x, y, HAND_RADIUS, 0, Math.PI * 2);
+  ctx.moveTo(-4.0, ty * 5.0);
+  // Thumb jutting softly outward from the palm
+  ctx.bezierCurveTo(-1.0, ty * 9.8, 4.6, ty * 10.6, 5.4, ty * 7.2);
+  ctx.quadraticCurveTo(5.6, ty * 5.4, 4.4, ty * 4.8);
+  // Rounded finger pad curving cleanly around the front to the pinky edge
+  ctx.bezierCurveTo(9.8, ty * 4.6, 10.2, -ty * 5.6, 4.2, -ty * 6.4);
+  ctx.bezierCurveTo(0.2, -ty * 7.0, -3.6, -ty * 6.0, -4.4, -ty * 4.2);
+  ctx.quadraticCurveTo(-5.4, 0, -4.0, ty * 5.0);
+  ctx.closePath();
+
   ctx.fillStyle = SKIN;
   ctx.fill();
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = CHIBI_HAND.OUTLINE_WIDTH;
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
+
+  // Subtle chibi finger division creases and thumb-base tuck
+  ctx.beginPath();
+  ctx.moveTo(5.6, -ty * 0.2);
+  ctx.lineTo(8.5, -ty * 0.3);
+  ctx.moveTo(5.0, -ty * 3.1);
+  ctx.lineTo(7.6, -ty * 3.3);
+  ctx.moveTo(1.2, ty * 4.2);
+  ctx.quadraticCurveTo(2.8, ty * 4.7, 4.0, ty * 4.7);
+  ctx.lineWidth = CHIBI_HAND.CREASE_WIDTH;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawVSignHand(ctx: CanvasRenderingContext2D, side: -1 | 1, pop: number): void {
+  ctx.translate(0, -pop * 2.5);
+  ctx.rotate(-side * 0.2);
+  strokeOutlinedFinger(ctx, -2.4, -5, -6.4, -17 - pop * 1.5);
+  strokeOutlinedFinger(ctx, 2.4, -5, 6.4, -17 - pop * 1.5);
+  fillFist(ctx);
 }
 
 /**
@@ -228,7 +296,7 @@ export function drawDanceHand(
   pop: number
 ): void {
   if (shape === 'round') {
-    drawRoundHand(ctx, x, y);
+    drawChibiHand(ctx, x, y, forearmRad, side);
     return;
   }
   ctx.save();
@@ -241,23 +309,10 @@ export function drawDanceHand(
       fillFist(ctx);
       break;
     case 'thumb':
-      // Fist with the thumb sticking straight up (Pikki Pikki), popping up on the beat
-      ctx.translate(0, -pop * 3);
-      ctx.rotate(-side * 0.1);
-      strokeOutlinedFinger(ctx, side * -4.6, -4, side * -4.6, -15 - pop * 2);
-      fillFist(ctx);
-      break;
     case 'point':
-      // Index finger along the forearm, jabbing out on the beat
-      ctx.rotate(forearmRad + Math.PI / 2);
-      strokeOutlinedFinger(ctx, 0, -5, 0, -17 - pop * 3);
-      fillFist(ctx);
-      break;
     case 'v_sign':
-      ctx.rotate(-side * 0.2);
-      strokeOutlinedFinger(ctx, -2.4, -5, -6.4, -17);
-      strokeOutlinedFinger(ctx, 2.4, -5, 6.4, -17);
-      fillFist(ctx);
+      // Always render a cute two-finger V-sign (never a single raised vertical finger)
+      drawVSignHand(ctx, side, pop);
       break;
     case 'palm': {
       ctx.rotate(side * 0.25);

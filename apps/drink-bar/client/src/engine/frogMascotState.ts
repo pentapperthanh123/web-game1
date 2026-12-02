@@ -8,12 +8,22 @@ const frogState: {
   testMode: FrogMascotTestMode | null;
   testStartedAt: number;
   testUntil: number;
+  cupidHitAt: number;
 } = {
   enabled: loadFrogMascotEnabled(),
   testMode: null,
   testStartedAt: 0,
   testUntil: 0,
+  cupidHitAt: 0,
 };
+
+/** Cupid arrow hit swoon animation playing now (one cached object, mutated per frame). */
+export interface FrogCupidHitFrame {
+  elapsedMs: number;
+  durationMs: number;
+}
+
+const cupidHitFrame: FrogCupidHitFrame = { elapsedMs: 0, durationMs: FROG_MASCOT.CUPID_HIT.DURATION_MS };
 
 /** Gift / dance cheer playing now (one cached object, mutated per frame). */
 export interface FrogCheerFrame {
@@ -46,6 +56,22 @@ export function isFrogMascotEnabled(): boolean {
 
 export function setFrogMascotEnabled(enabled: boolean): void {
   frogState.enabled = enabled;
+}
+
+export function triggerFrogCupidHit(nowEpoch: number = Date.now()): void {
+  if (!frogState.enabled) return;
+  frogState.cupidHitAt = nowEpoch;
+}
+
+/** Active Cupid swoon frame (null when expired or when the mascot is hidden). */
+export function resolveFrogCupidHit(nowEpoch: number): FrogCupidHitFrame | null {
+  if (!frogState.enabled || frogState.cupidHitAt <= 0) return null;
+  const durationMs = FROG_MASCOT.CUPID_HIT.DURATION_MS;
+  const elapsedMs = nowEpoch - frogState.cupidHitAt;
+  if (elapsedMs < 0 || elapsedMs >= durationMs) return null;
+  cupidHitFrame.elapsedMs = elapsedMs;
+  cupidHitFrame.durationMs = durationMs;
+  return cupidHitFrame;
 }
 
 export function startFrogMascotTest(mode: FrogMascotTestMode, nowEpoch: number = Date.now()): void {

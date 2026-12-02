@@ -1321,6 +1321,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'orange',
     hasFruitGarnish: true,
     isSmoothie: false,
+    usesShaker: true,
     keywords: [
       'nước cam tươi',
       'nuoc cam tuoi',
@@ -1376,6 +1377,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'watermelon',
     hasFruitGarnish: true,
     isSmoothie: false,
+    usesShaker: true,
     keywords: [
       'nước ép dưa hấu',
       'nuoc ep dua hau',
@@ -1669,6 +1671,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     toolType: 'juicer',
     fruitType: 'guava',
     hasFruitGarnish: true,
+    usesShaker: true,
     keywords: [
       'nước ép ổi hồng',
       'nuoc ep oi hong',
@@ -1719,6 +1722,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'pineapple',
     hasFruitGarnish: true,
     isSmoothie: false,
+    usesShaker: true,
     keywords: [
       'nước ép thơm',
       'nuoc ep thom',
@@ -1763,6 +1767,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'apple',
     hasFruitGarnish: true,
     isSmoothie: false,
+    usesShaker: true,
     keywords: [
       'nước ép táo',
       'nuoc ep tao',
@@ -1799,6 +1804,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'carrot',
     hasFruitGarnish: true,
     isSmoothie: false,
+    usesShaker: true,
     keywords: [
       'nước ép cà rốt',
       'nuoc ep ca rot',
@@ -2194,16 +2200,16 @@ const PIPELINE_BREW_PHASES: Record<RecipePipelineType, readonly BrewStepInfo[]> 
       step: 2,
       action: 'tool_prep',
       minProgress: 20,
-      maxProgress: 42,
-      labelVi: 'Ép / xay nhuyễn trái cây tươi mát',
-      labelEn: 'Blending / juicing fresh fruit',
-      shortVi: 'Ép & xay',
-      shortEn: 'Juicing',
+      maxProgress: 48,
+      labelVi: 'Ép trái cây tươi & lắc lạnh trong bình lắc',
+      labelEn: 'Juicing fresh fruit & shaking cold',
+      shortVi: 'Ép & lắc',
+      shortEn: 'Juice & Shake',
     },
     {
       step: 3,
       action: 'add_ice',
-      minProgress: 42,
+      minProgress: 48,
       maxProgress: 56,
       labelVi: 'Bỏ đá viên vào ly',
       labelEn: 'Dropping ice cubes',
@@ -2506,29 +2512,83 @@ export function drinkUsesShaker(
   return Boolean(recipe.shakesWhenCold) && !isHotDrinkOrder(drink);
 }
 
+export interface ShakerLoadWindow {
+  readonly START: number;
+  readonly POUR_END: number;
+  readonly ICE_END: number;
+  readonly LID_END: number;
+  readonly START_END: number;
+}
+
 /**
  * Loading the shaker at the start of step 2 (progress %): pour the prep jug into the open shaker, scoop ice in,
  * put the lid on, then press the machine's start button; the machine shakes from START_END to the end of step 2.
  */
-export const SHAKER_LOAD_PROGRESS = { POUR_END: 24.5, ICE_END: 27, LID_END: 28.5, START_END: 30 } as const;
+export const SHAKER_LOAD_PROGRESS: ShakerLoadWindow = {
+  START: 20,
+  POUR_END: 24.5,
+  ICE_END: 27,
+  LID_END: 28.5,
+  START_END: 30,
+} as const;
+/** Fruit teas: clear tea+syrup pour into shaker, ice, lid, start, then shake until 42% (fruit slice decorates after pouring). */
+export const FRUIT_TEA_SHAKER_LOAD_PROGRESS: ShakerLoadWindow = {
+  START: 20,
+  POUR_END: 26,
+  ICE_END: 29.5,
+  LID_END: 31.2,
+  START_END: 33,
+} as const;
+/** Fresh juices: extract in juicer (20..31%), then pour juice + ice into shaker (31..40.5%) and shake (40.5..48%). */
+export const JUICE_SHAKER_LOAD_PROGRESS: ShakerLoadWindow = {
+  START: 31,
+  POUR_END: 35.5,
+  ICE_END: 38,
+  LID_END: 39.2,
+  START_END: 40.5,
+} as const;
 /** Coconut coffee fills its shaker with coconut cream and ice in step 1, so step 2 only closes and starts it. */
-const COCONUT_SHAKER_LOAD_PROGRESS = { POUR_END: 20, ICE_END: 20, LID_END: 22, START_END: 23.5 } as const;
+const COCONUT_SHAKER_LOAD_PROGRESS: ShakerLoadWindow = {
+  START: 20,
+  POUR_END: 20,
+  ICE_END: 20,
+  LID_END: 22,
+  START_END: 23.5,
+} as const;
 /** Coconut coffee: ice (11.5..15.5%) then coconut cream (15.5..20%) go into the open shaker in step 1. */
 export const COCONUT_SHAKER_FILL_START_PROGRESS = 11.5;
 
 export type ShakerLoadBeat = 'pour' | 'ice' | 'lid' | 'start';
 
-function resolveShakerLoadWindow(recipeId: RecipeId): typeof SHAKER_LOAD_PROGRESS | typeof COCONUT_SHAKER_LOAD_PROGRESS {
-  return recipeId === 'coconut_coffee' ? COCONUT_SHAKER_LOAD_PROGRESS : SHAKER_LOAD_PROGRESS;
+/** True for the 6 fresh-juice recipes (extract in juicer first, then load & shake in the shaker machine). */
+export function isJuiceShakenRecipe(recipeId: RecipeId): boolean {
+  const recipe = RECIPE_MAP[recipeId];
+  return recipe.category === 'juice' && Boolean(recipe.usesShaker);
+}
+
+/** True during the juicer-extraction half (20..31%) of a shaken fresh-juice order. */
+export function isJuiceJuicingSubstep(drink: ActiveDrink | null): boolean {
+  if (!drink || drink.phase !== 'BREWING') return false;
+  if (!isJuiceShakenRecipe(drink.recipeId)) return false;
+  return drink.progress >= 20 && drink.progress < JUICE_SHAKER_LOAD_PROGRESS.START;
+}
+
+function resolveShakerLoadWindow(recipeId: RecipeId): ShakerLoadWindow {
+  if (recipeId === 'coconut_coffee') return COCONUT_SHAKER_LOAD_PROGRESS;
+  if (isJuiceShakenRecipe(recipeId)) return JUICE_SHAKER_LOAD_PROGRESS;
+  if (RECIPE_MAP[recipeId].recipeType === 'fruit_tea') return FRUIT_TEA_SHAKER_LOAD_PROGRESS;
+  return SHAKER_LOAD_PROGRESS;
+}
+
+/** Progress where the barista starts loading the shaker for this recipe. */
+export function resolveShakerLoadStartProgress(recipeId: RecipeId): number {
+  return resolveShakerLoadWindow(recipeId).START;
 }
 
 /** Progress where the shaker machine starts shaking this order. */
 export function resolveShakerMachineStartProgress(recipeId: RecipeId): number {
   return resolveShakerLoadWindow(recipeId).START_END;
 }
-
-/** Step 2 (tool_prep) starts here; the shaker is loaded at its start. */
-const SHAKER_LOAD_START_PROGRESS = 20;
 
 /** No-ice orders skip the ice beat: the pour stretches over it. */
 function resolveShakerPourEnd(drink: ActiveDrink): number {
@@ -2541,7 +2601,7 @@ export function resolveShakerLoadBeat(drink: ActiveDrink): ShakerLoadBeat | null
   if (drink.phase !== 'BREWING' || !drinkUsesShaker(drink)) return null;
   const w = resolveShakerLoadWindow(drink.recipeId);
   const p = drink.progress;
-  if (p < SHAKER_LOAD_START_PROGRESS || p >= w.START_END) return null;
+  if (p < w.START || p >= w.START_END) return null;
   if (p < resolveShakerPourEnd(drink)) return 'pour';
   if (p < w.ICE_END) return 'ice';
   if (p < w.LID_END) return 'lid';
@@ -2552,7 +2612,7 @@ export function resolveShakerLoadBeat(drink: ActiveDrink): ShakerLoadBeat | null
 export function resolveShakerLoadBeatT(drink: ActiveDrink, beat: ShakerLoadBeat): number {
   const w = resolveShakerLoadWindow(drink.recipeId);
   const pourEnd = resolveShakerPourEnd(drink);
-  let start: number = SHAKER_LOAD_START_PROGRESS;
+  let start: number = w.START;
   let end: number = pourEnd;
   if (beat === 'ice') {
     start = pourEnd;
@@ -2603,9 +2663,11 @@ export function formatBrewStepBadge(
     stepShort = resolveNoIceStepShort(drink, language);
   }
   if (stepInfo.action === 'tool_prep' && drinkUsesShaker(drink)) {
-    if (resolveShakerLoadBeat(drink)) {
+    if (isJuiceJuicingSubstep(drink)) {
+      stepShort = language === 'EN' ? 'Juicing' : 'Ép trái cây';
+    } else if (resolveShakerLoadBeat(drink)) {
       stepShort = language === 'EN' ? 'Fill Shaker' : 'Vào bình lắc';
-    } else if (!RECIPE_MAP[drink.recipeId].usesShaker) {
+    } else if (isJuiceShakenRecipe(drink.recipeId) || !RECIPE_MAP[drink.recipeId].usesShaker) {
       stepShort = language === 'EN' ? 'Shaking' : 'Lắc lạnh';
     }
   }

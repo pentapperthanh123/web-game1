@@ -1,7 +1,7 @@
 import type { TtsSubtitleFrame } from '@shared/tts/baristaTtsPlayer';
 import { BARISTA_FACE_TIMING, DRINK_BAR_PALETTE, ORDER_STORM } from '@shared/config';
 import { isMishapHolding, resolveMishapProgress } from '@shared/mishaps';
-import { getBrewStep, RECIPE_MAP } from '@shared/recipes';
+import { getBrewStep, isJuiceJuicingSubstep, isJuiceShakenRecipe, RECIPE_MAP } from '@shared/recipes';
 import type { ActiveDrink, BaristaExpression, BartenderMood, MishapKind } from '@shared/types';
 
 export type OrderStormLevel = 0 | 1 | 2;
@@ -91,7 +91,6 @@ const DIZZY_SWAY_FREQ_TILT = 4.5;
 const DIZZY_SWAY_AMP_TILT = 0.02;
 const DIZZY_SPIRAL_SPIN_SPEED = 3.5;
 const DIZZY_STAR_ORBIT_SPEED = 2.8;
-const DIZZY_ANGER_PULSE_SPEED = 5;
 
 function resolveStormLevel(orderCount: number): OrderStormLevel {
   if (orderCount >= ORDER_STORM.LEVEL_2_ORDERS) return 2;
@@ -103,7 +102,11 @@ function resolveStormLevel(orderCount: number): OrderStormLevel {
 function isPressingPlungerStep(drink: ActiveDrink): boolean {
   const recipe = RECIPE_MAP[drink.recipeId];
   const action = getBrewStep(drink.progress, drink.recipeId).action;
-  return action === 'tool_prep' && recipe.recipeType === 'juice_smoothie';
+  if (action !== 'tool_prep' || recipe.recipeType !== 'juice_smoothie') return false;
+  if (isJuiceShakenRecipe(drink.recipeId)) {
+    return isJuiceJuicingSubstep(drink);
+  }
+  return true;
 }
 
 function resolveDefaultBrewExpression(activeDrink: ActiveDrink | null, now: number): BaristaExpression {
@@ -310,33 +313,28 @@ export function drawExpressionFace(
 
   switch (expression) {
     case 'focused': {
-      drawBlush(ctx, BLUSH, 7.5, 4.2);
-      // Half-lidded eyes glancing down towards the cup / ingredient
+      // Enthusiastic cute concentration: bright sparkly eyes looking toward the cup + playful tongue-out smile (no grumpy eyelids)
+      drawBlush(ctx, BLUSH_HAPPY, 7.8, 4.4);
       ctx.fillStyle = OUTLINE;
       ctx.beginPath();
-      ctx.ellipse(-13, 6.2, 4.2, 3.1, 0, 0, Math.PI * 2);
-      ctx.ellipse(15, 6.2, 4.2, 3.1, 0, 0, Math.PI * 2);
+      ctx.arc(-13.5, 5.2, 4.5, 0, Math.PI * 2);
+      ctx.arc(14.5, 5.2, 4.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(-14.2, 5.2, 1.3, 0, Math.PI * 2);
-      ctx.arc(13.8, 5.2, 1.3, 0, Math.PI * 2);
+      ctx.arc(-14.9, 3.6, 1.7, 0, Math.PI * 2);
+      ctx.arc(13.1, 3.6, 1.7, 0, Math.PI * 2);
+      ctx.arc(-12.0, 6.4, 0.9, 0, Math.PI * 2);
+      ctx.arc(16.0, 6.4, 0.9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(-19, 2.6);
-      ctx.lineTo(-8, 2.2);
-      ctx.moveTo(8, 2.2);
-      ctx.lineTo(19, 2.6);
-      ctx.stroke();
-      // Pursed lips with the tongue tip poking out of the corner
+      // Cheerful curved smile with playful tongue tip poking out while concentrating
       ctx.lineWidth = 2.3;
       ctx.beginPath();
-      ctx.moveTo(-4, 14.2);
-      ctx.quadraticCurveTo(0, 15.4, 4, 13.6);
+      ctx.moveTo(-4.8, 13.6);
+      ctx.quadraticCurveTo(0, 16.4, 4.8, 13.4);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(4.6, 14.6, 2.3, -0.2, Math.PI * 0.95, false);
+      ctx.arc(4.8, 14.5, 2.3, -0.2, Math.PI * 0.95, false);
       ctx.fillStyle = TONGUE_FILL;
       ctx.fill();
       ctx.lineWidth = 1.6;
@@ -535,24 +533,6 @@ function drawTinyStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: nu
   ctx.stroke();
 }
 
-/** 💢 cross-vein anger mark. */
-function drawAngerMark(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  ctx.strokeStyle = ANGER_RED;
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  for (let q = 0; q < 4; q += 1) {
-    ctx.beginPath();
-    ctx.moveTo(1.6, -6);
-    ctx.quadraticCurveTo(1.6, -1.6, 6, -1.6);
-    ctx.stroke();
-    ctx.rotate(Math.PI / 2);
-  }
-  ctx.restore();
-}
-
 /** Red "!" in a white burst, popping above the head. */
 function drawAlertMark(ctx: CanvasRenderingContext2D, x: number, y: number, elapsedSec: number): void {
   const pop = 1 + Math.abs(Math.sin(elapsedSec * 14)) * 0.12;
@@ -632,7 +612,7 @@ export function drawExpressionHeadIcons(
   }
 
   if (expression === 'dizzy') {
-    // Orbiting stars above the cap
+    // Orbiting stars above the cap + cute flustered sweat drops (no anger vein marks during busy queues)
     const orbitY = -60;
     ctx.save();
     ctx.strokeStyle = 'rgba(59, 40, 32, 0.25)';
@@ -645,9 +625,9 @@ export function drawExpressionHeadIcons(
       const angle = elapsedSec * DIZZY_STAR_ORBIT_SPEED + (i * Math.PI * 2) / 3;
       drawTinyStar(ctx, Math.cos(angle) * 30, orbitY + Math.sin(angle) * 7, 4.4);
     }
-    const pulse = 1 + Math.sin(elapsedSec * DIZZY_ANGER_PULSE_SPEED) * 0.12;
-    drawAngerMark(ctx, -44, -30, pulse);
-    drawAngerMark(ctx, 44, -30, 1.12 - (pulse - 1));
+    const sweatT = (elapsedSec * 0.95) % 1;
+    const sweatAlpha = sweatT > 0.8 ? (1 - sweatT) / 0.2 : 1;
+    drawSweatDrop(ctx, 31, -4 + sweatT * 14, sweatAlpha);
   }
 
   if (expression === 'exhausted') {

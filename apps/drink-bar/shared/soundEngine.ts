@@ -2,11 +2,13 @@ import { BARISTA_LIP_SYNC } from './baristaVoice';
 import { BgmShuffleBag } from './bgmShuffle';
 import { GAMEPLAY_LIMITS, LANG_LA_DANCE, SFX_LEVELS, SFX_SAMPLES } from './config';
 import { DANCE_BEATS_PER_COUNT, DANCE_CATALOG, DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from './danceCatalog';
+import { isDanceSfxKind, playDanceSfx } from './danceSfxSynth';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
 const MIC_DUCK_FACTOR = 0.25;
 const CHAT_THROTTLE_MS = 140;
 const LIKE_THROTTLE_MS = 180;
+const DANCE_SFX_THROTTLE_MS = 70;
 const AMBIENT_THROTTLE_MS = 650;
 const SHAKER_THROTTLE_MS = 460;
 
@@ -860,7 +862,12 @@ export class WebAudioSoundEngine {
   }
 
   /** Plays a preloaded SFX file; false when it isn't loaded (caller falls back to synth). */
-  private playSample(ctx: AudioContext, kind: SfxKind, bypassDucking = false): boolean {
+  private playSample(
+    ctx: AudioContext,
+    kind: SfxKind,
+    bypassDucking = false,
+    pitchScale = 1
+  ): boolean {
     const buffer = this.sampleBuffers.get(kind);
     const sample = SFX_SAMPLES[kind];
     const targetBus = bypassDucking ? (this.voiceGain ?? this.masterGain) : this.masterGain;
@@ -870,6 +877,9 @@ export class WebAudioSoundEngine {
     const source = ctx.createBufferSource();
     const gain = ctx.createGain();
     source.buffer = buffer;
+    if (Number.isFinite(pitchScale) && pitchScale > 0 && pitchScale !== 1) {
+      source.playbackRate.value = Math.max(0.75, Math.min(1.35, pitchScale));
+    }
     gain.gain.value = sample.gain;
     source.connect(gain);
     gain.connect(targetBus);
@@ -942,6 +952,14 @@ export class WebAudioSoundEngine {
     if (!ctx) {
       this.pendingPlayAfterUnlock = { kind, tier, danceStyle, pitchScale };
       return false;
+    }
+
+    if (isDanceSfxKind(kind)) {
+      if (this.playSample(ctx, kind, false, pitchScale)) return true;
+      if (this.masterGain && !this.shouldThrottle(kind, DANCE_SFX_THROTTLE_MS)) {
+        playDanceSfx(ctx, this.masterGain, kind, pitchScale);
+      }
+      return true;
     }
 
     switch (kind) {
@@ -1657,7 +1675,10 @@ export class WebAudioSoundEngine {
    */
   private scheduleHayHayTrack(ctx: AudioContext, now: number, totalSec: number, beatSec: number): void {
     const totalBeats = Math.max(4, Math.floor(totalSec / beatSec));
-    this.scheduleVocalHey(ctx, now, 233.08);
+    const hasRecordedHey = this.sampleBuffers.has('dance_hey');
+    if (!hasRecordedHey) {
+      this.scheduleVocalHey(ctx, now, 233.08);
+    }
     for (let b = 0; b < totalBeats; b += 1) {
       const t = now + b * beatSec;
       const barBeat = b % 4;
@@ -1673,7 +1694,9 @@ export class WebAudioSoundEngine {
         this.schedulePopChirp(ctx, t, PIKKI_SQUEAK.HIGH_FROM, PIKKI_SQUEAK.HIGH_TO, 0.12, beatSec * 0.22);
         this.schedulePopChirp(ctx, t + beatSec * 0.5, PIKKI_SQUEAK.LOW_FROM, PIKKI_SQUEAK.LOW_TO, 0.1, beatSec * 0.2);
       } else if (barBeat <= 1) {
-        this.scheduleVocalHey(ctx, t + 0.005, barBeat === 0 ? 220.0 : 246.94);
+        if (!hasRecordedHey) {
+          this.scheduleVocalHey(ctx, t + 0.005, barBeat === 0 ? 220.0 : 246.94);
+        }
       } else {
         const chord = HAY_HAY_STABS[Math.floor(b / 4) % HAY_HAY_STABS.length];
         this.scheduleBrassStab(ctx, t + beatSec * 0.5, chord, beatSec * 0.32);
@@ -2249,7 +2272,9 @@ export class WebAudioSoundEngine {
       }
       if (count === Q.HEY_COUNT) {
         if (b % B === 0) this.scheduleMusicPercussion(ctx, t, 3800, 0.2, 0.25);
-        this.scheduleVocalHey(ctx, t + 0.005, b % B === 0 ? 220.0 : 246.94);
+        if (!this.sampleBuffers.has('dance_hey')) {
+          this.scheduleVocalHey(ctx, t + 0.005, b % B === 0 ? 220.0 : 246.94);
+        }
       }
     }
   }

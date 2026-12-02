@@ -139,7 +139,7 @@ const APT_SHOUT = styled(pose(-52, -66, 52, -66, 14, 0, 0, 0, 1, 'punch'), { ...
 const APT_HEAD_SHAKE = styled(pose(-42, 56, 42, 56, 4, 1, 0, 0, 0.4, 'head_shake'), { face: 'happy' });
 const APT_CROSS = styled(pose(26, 32, -26, 28, 6, 0.3, 0, 0.08, 0.5), FISTS);
 const APT_POINT = styled(pose(-42, 56, 56, -12, 6, 0.5, 0.5, 0.1, 0.5, 'point'), {
-  rightHand: 'point', face: 'wink',
+  rightHand: 'v_sign', face: 'wink',
 });
 
 /**
@@ -161,28 +161,28 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     }),
     styled(pose(-42, 56, 26, 10, 7, 0.6, 0.5, 0.12, 0.4, 'flick'), { rightHand: 'finger_heart', face: 'wink' }),
   ],
-  // Hây Hây = Pikki Pikki cheer: punch right "hây", punch left, alternating thumbs-up with a deadpan face
-  // (2 counts), windshield wipers overhead, back turn clapping + booty shake, V jump, finishing point
+  // Hây Hây = cheerful dance: punch right "hây", punch left, alternating cute V-sign & finger-heart
+  // (2 counts), windshield wipers overhead, back turn clapping + booty shake, V jump, finishing V-sign
   hay_hay: [
     styled(pose(-28, 30, 32, -80, 8, 0.5, 0.5, 0.1, 0.8, 'punch'), FISTS),
     styled(pose(-32, -80, 28, 30, 8, 0.5, -0.5, -0.1, 0.8, 'punch'), FISTS),
     styled(pose(-42, 54, 34, -40, 3, 0, 0, 0, 0.6, 'pikki'), {
-      leftHand: 'thumb', rightHand: 'thumb', face: 'deadpan',
+      leftHand: 'v_sign', rightHand: 'v_sign', face: 'blush',
     }),
     styled(pose(-42, 54, 34, -40, 3, 0, 0, 0, 0.6, 'pikki'), {
-      leftHand: 'thumb', rightHand: 'thumb', face: 'deadpan',
+      leftHand: 'finger_heart', rightHand: 'finger_heart', face: 'wink',
     }),
     pose(-38, -64, 38, -64, 6, 1, 0, 0, 0.5, 'wiper'),
     pose(-24, -70, 24, -70, 5, 1, 0, 0, 0.3, 'clap', true),
     styled(pose(-62, -72, 62, -72, 16, 0, 0, 0, 1, 'punch'), FISTS),
-    styled(pose(-46, 58, 60, -56, 7, 0.4, 0.5, 0.12, 0.5, 'point'), { rightHand: 'point', face: 'wink' }),
+    styled(pose(-46, 58, 60, -56, 7, 0.4, 0.5, 0.12, 0.5, 'point'), { rightHand: 'v_sign', face: 'wink' }),
   ],
-  // Idol: star-eye V wink (2 counts), point at the camera, hands to cheeks, wotagei light sticks (sweeps then
+  // Idol: star-eye V wink (2 counts), finger heart at the camera, hands to cheeks, wotagei light sticks (sweeps then
   // circles), spin, light stick held high, heart crown finale
   super_spin: [
     IDOL_V_WINK,
     styled(IDOL_V_WINK, { hipLean: -0.4, tilt: 0.2 }),
-    styled(pose(-40, 56, 52, -8, 7, 0.5, 0.5, 0.08, 0.5, 'point'), { rightHand: 'point', face: 'wink' }),
+    styled(pose(-40, 56, 52, -8, 7, 0.5, 0.5, 0.08, 0.5, 'point'), { rightHand: 'finger_heart', face: 'wink' }),
     styled(pose(-40, -16, 40, -16, 5, 0.8, 0, 0.12, 0.3, 'cheeks'), {
       leftHand: 'palm', rightHand: 'palm', face: 'blush',
     }),
@@ -224,7 +224,7 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     APT_HEAD_SHAKE,
     APT_CROSS,
     styled(pose(-40, -76, 40, -76, 12, 0.3, 0, 0, 1, 'pump'), {
-      leftHand: 'point', rightHand: 'point', face: 'wink',
+      leftHand: 'palm', rightHand: 'palm', face: 'wink',
     }),
   ],
   // Mèo Meo (parked): cat paws by the cheeks, paw swipes, cat ears wiggle, booty wiggle, paws under the chin

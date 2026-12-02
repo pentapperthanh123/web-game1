@@ -73,6 +73,8 @@ export const SHOWCASE_HANDOFF_MS = 680;
 const SHOWCASE_TRANSFER_MS = 180;
 const SHOWCASE_SLIDE_Y_PX = 28;
 const SHOWCASE_SCALE_BONUS = 0.06;
+const FRUIT_GARNISH_LAND_PROGRESS = 79.5;
+const FRIDGE_GARNISH_LAND_PROGRESS = 81;
 
 export function computeShowcaseSlideFactor(drink: ActiveDrink | null): number {
   if (!drink || drink.phase !== 'SHOWCASE') {
@@ -396,8 +398,12 @@ function drawDrinkCupAtStation(
     }
   }
 
-  // Floating white lychee pulp pieces resting atop ice cubes for Lychee Tea
-  if (recipe.fruitType === 'lychee' && progress >= 78) {
+  // Floating white lychee pulp pieces land only after the barista finishes fetching & decorates the poured cup
+  const garnishLandProgress =
+    recipe.id === 'strawberry_milk_tea' || recipe.id === 'lychee_tea'
+      ? FRIDGE_GARNISH_LAND_PROGRESS
+      : FRUIT_GARNISH_LAND_PROGRESS;
+  if (recipe.fruitType === 'lychee' && progress >= garnishLandProgress) {
     const floatBob = Math.sin(elapsedSec * 3.2) * 0.9;
     ctx.save();
     ctx.lineWidth = 1.6;
@@ -446,9 +452,9 @@ function drawDrinkCupAtStation(
     drawTopToppings(ctx, cupCx, topBaseY, topJellies, hasTopFlan, topAlpha, elapsedSec);
   }
 
-  // 7. Fresh fruit garnish perched on rim
+  // 7. Fresh fruit garnish perched on rim (appears only after shaking & pouring finish and the barista places it)
   const showFruitGarnish = Boolean(recipe.hasFruitGarnish);
-  if (showFruitGarnish && progress >= 78) {
+  if (showFruitGarnish && progress >= garnishLandProgress) {
     drawFruitGarnish(ctx, cupCx, recipe.fruitType, recipe.accentColor);
   }
 

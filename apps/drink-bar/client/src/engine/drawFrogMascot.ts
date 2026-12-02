@@ -1,7 +1,7 @@
 import { DRINK_BAR_PALETTE, FROG_MASCOT } from '@shared/config';
 import type { FrogMascotMode } from '@shared/frogMascot';
 import type { GiftTier } from '@shared/types';
-import type { FrogCheerFrame } from './frogMascotState';
+import type { FrogCheerFrame, FrogCupidHitFrame } from './frogMascotState';
 
 const OUTLINE_WIDTH = 2.5;
 const TAU = Math.PI * 2;
@@ -27,7 +27,273 @@ const FROG_COLORS = {
   TONGUE: '#FF8FA3',
   CHEEK_BRIGHT: 'rgba(255, 110, 145, 0.75)',
   GLOW: '#FFF3A6',
+  ARROW_SHAFT: '#FFE6A8',
+  ARROW_FLETCH: '#FF8FA3',
+  IMPACT_RING: '#FF7EA8',
 } as const;
+
+const SWOON_HEART_X: readonly number[] = [-18, 22, -4, 34, 10, -28];
+const SWOON_HEART_COLORS: readonly string[] = ['#FF5E7E', '#FF8FA3', '#FF6F91', '#FFB3C6', '#FF4F7B', '#FF99B8'];
+
+interface CupidSwoonPose {
+  angle: number;
+  shiftX: number;
+  dropY: number;
+  swoonBlend: number;
+  arrowAlpha: number;
+  arrowWobble: number;
+  legLift: number;
+}
+
+const reusableSwoonPose: CupidSwoonPose = {
+  angle: 0,
+  shiftX: 0,
+  dropY: 0,
+  swoonBlend: 0,
+  arrowAlpha: 0,
+  arrowWobble: 0,
+  legLift: 0,
+};
+
+function easeOutBackSoft(x: number): number {
+  const t = Math.max(0, Math.min(1, x));
+  const c1 = 1.45;
+  const c3 = c1 + 1;
+  const u = t - 1;
+  return 1 + c3 * u * u * u + c1 * u * u;
+}
+
+function resolveCupidSwoonPose(hit: FrogCupidHitFrame, elapsedSec: number): CupidSwoonPose {
+  const C = FROG_MASCOT.CUPID_HIT;
+  const ms = hit.elapsedMs;
+  const fallEndMs = C.IMPACT_MS + C.FALL_MS;
+  const recoverStartMs = hit.durationMs - C.RECOVER_MS;
+
+  if (ms < C.IMPACT_MS) {
+    const u = smoothstep01(ms / C.IMPACT_MS);
+    reusableSwoonPose.angle = C.RECOIL_ANGLE_RAD * u;
+    reusableSwoonPose.shiftX = -4 * u;
+    reusableSwoonPose.dropY = -C.RECOIL_HOP_PX * Math.sin(u * Math.PI);
+    reusableSwoonPose.swoonBlend = u * 0.45;
+    reusableSwoonPose.arrowAlpha = 1;
+    reusableSwoonPose.arrowWobble = Math.sin(ms * 0.09) * 0.22;
+    reusableSwoonPose.legLift = u * 0.6;
+    return reusableSwoonPose;
+  }
+
+  if (ms < fallEndMs) {
+    const rawT = (ms - C.IMPACT_MS) / C.FALL_MS;
+    const eased = easeOutBackSoft(rawT);
+    const smooth = smoothstep01(rawT);
+    reusableSwoonPose.angle = C.RECOIL_ANGLE_RAD + (C.SWOON_ANGLE_RAD - C.RECOIL_ANGLE_RAD) * eased;
+    reusableSwoonPose.shiftX = -4 + (C.SWOON_SHIFT_X + 4) * smooth;
+    reusableSwoonPose.dropY = C.SWOON_DROP_Y * smooth;
+    reusableSwoonPose.swoonBlend = 0.45 + smooth * 0.55;
+    reusableSwoonPose.arrowAlpha = 1;
+    reusableSwoonPose.arrowWobble = Math.sin(ms * 0.065) * 0.14 * (1 - rawT);
+    reusableSwoonPose.legLift = 0.6 + smooth * 0.4;
+    return reusableSwoonPose;
+  }
+
+  if (ms < recoverStartMs) {
+    const sway = Math.sin(elapsedSec * 3.4) * 0.038;
+    reusableSwoonPose.angle = C.SWOON_ANGLE_RAD + sway;
+    reusableSwoonPose.shiftX = C.SWOON_SHIFT_X;
+    reusableSwoonPose.dropY = C.SWOON_DROP_Y + Math.sin(elapsedSec * 3.4) * 1.2;
+    reusableSwoonPose.swoonBlend = 1;
+    reusableSwoonPose.arrowAlpha = 1;
+    reusableSwoonPose.arrowWobble = Math.sin(elapsedSec * 4) * 0.025;
+    reusableSwoonPose.legLift = 1;
+    return reusableSwoonPose;
+  }
+
+  const recT = smoothstep01((ms - recoverStartMs) / C.RECOVER_MS);
+  const inv = 1 - recT;
+  reusableSwoonPose.angle = C.SWOON_ANGLE_RAD * inv;
+  reusableSwoonPose.shiftX = C.SWOON_SHIFT_X * inv;
+  reusableSwoonPose.dropY = C.SWOON_DROP_Y * inv;
+  reusableSwoonPose.swoonBlend = inv;
+  reusableSwoonPose.arrowAlpha = Math.max(0, 1 - recT * 1.4);
+  reusableSwoonPose.arrowWobble = 0;
+  reusableSwoonPose.legLift = inv;
+  return reusableSwoonPose;
+}
+
+/** Cute mini Cupid arrow playfully stuck in the frog's sunflower hood after getting struck. */
+function drawStuckCupidArrow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  wobble: number,
+  alpha: number
+): void {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.translate(x, y);
+  // Tilted up-left in head-local space so when the head leans right it points cleanly into open pink space
+  ctx.rotate(-1.05 + wobble);
+  ctx.lineCap = 'round';
+
+  // Shaft sticking cleanly out of the top sunflower hood
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(24, -10);
+  ctx.lineWidth = 4.6;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = FROG_COLORS.ARROW_SHAFT;
+  ctx.stroke();
+
+  // Pink tail feathers (fletching)
+  ctx.beginPath();
+  ctx.moveTo(20, -8);
+  ctx.lineTo(29, -16);
+  ctx.lineTo(25, -9);
+  ctx.lineTo(31, -7);
+  ctx.lineTo(21, -6);
+  ctx.closePath();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  fillAndOutline(ctx, FROG_COLORS.ARROW_FLETCH);
+
+  // Small pink heart tucked at the hood edge (well clear of both eyes)
+  ctx.lineWidth = 1.6;
+  traceHeart(ctx, -1, 1, 4.8);
+  fillAndOutline(ctx, FROG_COLORS.HEART_EYE);
+  ctx.restore();
+}
+
+/** Expanding comic starburst flash, double shockwave rings & hearts/stars right when the Cupid arrow hits. */
+function drawCupidImpactBurst(ctx: CanvasRenderingContext2D, x: number, y: number, elapsedMs: number): void {
+  const ringMs = FROG_MASCOT.CUPID_HIT.IMPACT_RING_MS;
+  if (elapsedMs >= ringMs) return;
+  const t = elapsedMs / ringMs;
+  const ease = 1 - (1 - t) * (1 - t);
+  const radius = 12 + ease * 40;
+  ctx.save();
+
+  // Crisp comic starburst flash right on impact (first 40% of burst)
+  if (t < 0.42) {
+    const flashT = t / 0.42;
+    const outerR = 16 + flashT * 18;
+    const innerR = outerR * 0.48;
+    ctx.save();
+    ctx.globalAlpha *= (1 - flashT) * 0.95;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i += 1) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = (i * Math.PI) / 8 + flashT * 0.25;
+      const px = x + Math.cos(a) * r;
+      const py = y + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#FFF7C2';
+    ctx.fill();
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = FROG_COLORS.HEART_EYE;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Outer pink shockwave ring + inner gold ring
+  ctx.globalAlpha *= (1 - t) * 0.95;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, TAU);
+  ctx.lineWidth = 3.6 * (1 - t * 0.5);
+  ctx.strokeStyle = FROG_COLORS.IMPACT_RING;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(x, y, radius * 0.68, 0, TAU);
+  ctx.lineWidth = 2.2 * (1 - t * 0.5);
+  ctx.strokeStyle = FROG_COLORS.SPARK;
+  ctx.stroke();
+
+  // 8 radiating hearts and golden sparkles bursting outward
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  for (let i = 0; i < 8; i += 1) {
+    const a = -Math.PI * 0.85 + i * (TAU / 8) + t * 0.35;
+    const dist = radius * (i % 2 === 0 ? 1.05 : 0.82);
+    const px = x + Math.cos(a) * dist;
+    const py = y + Math.sin(a) * dist;
+    const scale = 1 - t * 0.35;
+    if (i % 2 === 0) {
+      traceHeart(ctx, px, py, 4.6 * scale);
+      fillAndOutline(ctx, FROG_COLORS.HEART_EYE);
+    } else {
+      traceSparkle(ctx, px, py, 5.8 * scale);
+      fillAndOutline(ctx, FROG_COLORS.SPARK);
+    }
+  }
+  ctx.restore();
+}
+
+/** Cute little pink-tinted heart-soul wisp drifting upward when the frog gets KO'd by Cupid's arrow. */
+function drawCupidSoulWisp(ctx: CanvasRenderingContext2D, x: number, y: number, alpha: number): void {
+  if (alpha <= 0.02) return;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.beginPath();
+  ctx.arc(x, y, 6.5, Math.PI, 0, false);
+  ctx.lineTo(x + 6.5, y + 6.5);
+  ctx.quadraticCurveTo(x + 3.2, y + 10, x + 1, y + 6.5);
+  ctx.quadraticCurveTo(x - 2, y + 10.5, x - 4.2, y + 6.5);
+  ctx.quadraticCurveTo(x - 6.5, y + 8.5, x - 6.5, y + 4.5);
+  ctx.closePath();
+  ctx.fillStyle = '#FFE8F0';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  traceHeart(ctx, x, y + 0.5, 2.8);
+  ctx.fillStyle = FROG_COLORS.HEART_EYE;
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Dreamy rising hearts, soul wisp and twinkles drifting upward while the frog swoons on top of the shaker. */
+function drawCupidSwoonHearts(
+  ctx: CanvasRenderingContext2D,
+  originX: number,
+  originY: number,
+  blend: number,
+  hitSec: number
+): void {
+  const { HEART_COUNT, HEART_CYCLE_SEC, HEART_RISE_PX } = FROG_MASCOT.CUPID_HIT;
+  ctx.save();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  for (let i = 0; i < HEART_COUNT; i += 1) {
+    const startSec = (i * HEART_CYCLE_SEC) / HEART_COUNT;
+    const t = ((hitSec + startSec) % HEART_CYCLE_SEC) / HEART_CYCLE_SEC;
+    const fade = t < 0.16 ? t / 0.16 : 1 - (t - 0.16) / 0.84;
+    const x = originX + SWOON_HEART_X[i] + Math.sin(t * TAU + i * 1.3) * 5;
+    const y = originY - 10 - t * HEART_RISE_PX;
+    ctx.globalAlpha = blend * fade;
+    traceHeart(ctx, x, y, 4.4 + t * 2.8);
+    fillAndOutline(ctx, SWOON_HEART_COLORS[i]);
+  }
+  const soulT = (hitSec * 0.55) % 1;
+  const soulFade = soulT < 0.15 ? soulT / 0.15 : 1 - (soulT - 0.15) / 0.85;
+  drawCupidSoulWisp(
+    ctx,
+    originX + 4 + Math.sin(soulT * TAU) * 5,
+    originY - 12 - soulT * 42,
+    blend * soulFade * 0.92
+  );
+  for (let i = 0; i < 2; i += 1) {
+    const twinkle = Math.abs(Math.sin(hitSec * TAU * 1.3 + i * 1.9));
+    ctx.globalAlpha = blend * (0.35 + twinkle * 0.65);
+    traceSparkle(ctx, originX + (i === 0 ? -18 : 28), originY - 26 + i * 10, 3 + twinkle * 3.8);
+    fillAndOutline(ctx, FROG_COLORS.SPARK);
+  }
+  ctx.restore();
+}
 
 /** Floating hearts during a gift cheer: x offsets from the head and colors (index-matched, no allocation). */
 const CHEER_HEART_X: readonly number[] = [-30, 27, -15, 37, 8];
@@ -145,14 +411,25 @@ function fillAndOutline(ctx: CanvasRenderingContext2D, color: string): void {
   ctx.stroke();
 }
 
-/** Long leg hanging down one side of the machine; `swingPx` nudges the foot sideways while shaking. */
-function drawLeg(ctx: CanvasRenderingContext2D, side: -1 | 1, swingPx: number): void {
+/** Long leg hanging down one side of the machine; optional hip override keeps it attached while swooning. */
+function drawLeg(
+  ctx: CanvasRenderingContext2D,
+  side: -1 | 1,
+  swingPx: number,
+  liftPx = 0,
+  hipXOverride?: number,
+  hipYOverride?: number
+): void {
   const L = FROG_LAYOUT;
-  const footX = side * FROG_MASCOT.LEG_HANG_X + swingPx;
-  const footY = FROG_MASCOT.LEG_FOOT_Y;
+  const hipX = hipXOverride ?? side * L.HIP_X;
+  const hipY = hipYOverride ?? L.HIP_Y;
+  const footX = side * (FROG_MASCOT.LEG_HANG_X + liftPx * 0.28) + swingPx;
+  const footY = FROG_MASCOT.LEG_FOOT_Y - liftPx;
+  const kneeX = side * (FROG_MASCOT.LEG_HANG_X + 1 + liftPx * 0.2);
+  const kneeY = Math.min(hipY, L.HIP_Y) - 2 - liftPx * 0.22;
   ctx.beginPath();
-  ctx.moveTo(side * L.HIP_X, L.HIP_Y);
-  ctx.quadraticCurveTo(side * (FROG_MASCOT.LEG_HANG_X + 1), L.HIP_Y - 2, footX, footY);
+  ctx.moveTo(hipX, hipY);
+  ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
   strokeLimb(ctx, L.LEG_WIDTH, FROG_COLORS.SKIN);
   ctx.beginPath();
   ctx.ellipse(footX + side * 1.5, footY + 1, L.FOOT_R + 1, L.FOOT_R, 0, 0, TAU);
@@ -285,6 +562,88 @@ function drawCheerEye(ctx: CanvasRenderingContext2D, x: number, y: number, isSta
   ctx.fillStyle = FROG_COLORS.EYE_WHITE;
   ctx.fill();
   ctx.restore();
+}
+
+/** Struck / KO'd face when Cupid's arrow hits: startled "> <" on impact, then cute "X X" KO eyes & tongue out. */
+function drawCupidHitHead(
+  ctx: CanvasRenderingContext2D,
+  hx: number,
+  hy: number,
+  elapsedMs: number,
+  eyePulse: number
+): void {
+  const L = FROG_LAYOUT;
+  const isImpactMoment = elapsedMs < FROG_MASCOT.CUPID_HIT.IMPACT_MS;
+
+  ctx.beginPath();
+  ctx.ellipse(hx, hy + 1, L.HEAD_RX, L.HEAD_RY, 0, 0, TAU);
+  fillAndOutline(ctx, FROG_COLORS.SKIN);
+
+  // Rosy cheeks
+  ctx.fillStyle = FROG_COLORS.CHEEK_BRIGHT;
+  ctx.beginPath();
+  ctx.ellipse(hx - 12, hy + 4.5, 3.8, 2.5, 0, 0, TAU);
+  ctx.ellipse(hx + 12, hy + 4.5, 3.8, 2.5, 0, 0, TAU);
+  ctx.fill();
+
+  const leftEyeX = hx - L.EYE_X;
+  const rightEyeX = hx + L.EYE_X;
+  const eyeY = hy + L.EYE_Y;
+
+  if (isImpactMoment) {
+    // Tightly squeezed "> <" wince eyes + shocked "O" mouth right at impact
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.beginPath();
+    ctx.moveTo(leftEyeX - 3.8, eyeY - 3.4);
+    ctx.lineTo(leftEyeX + 3.2, eyeY);
+    ctx.lineTo(leftEyeX - 3.8, eyeY + 3.4);
+    ctx.moveTo(rightEyeX + 3.8, eyeY - 3.4);
+    ctx.lineTo(rightEyeX - 3.2, eyeY);
+    ctx.lineTo(rightEyeX + 3.8, eyeY + 3.4);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(hx, hy + 8.2, 3.6, 4.4, 0, 0, TAU);
+    fillAndOutline(ctx, FROG_COLORS.OPEN_MOUTH);
+    ctx.lineWidth = OUTLINE_WIDTH;
+    return;
+  }
+
+  // Cute comic KO'd "X X" eyes inside white eye ovals
+  const crossR = 3.1 + eyePulse * 0.45;
+  for (const ex of [leftEyeX, rightEyeX]) {
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(ex, eyeY, L.EYE_RX, L.EYE_RY + 0.4, 0, 0, TAU);
+    fillAndOutline(ctx, FROG_COLORS.EYE_WHITE);
+
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = FROG_COLORS.HEART_EYE;
+    ctx.beginPath();
+    ctx.moveTo(ex - crossR, eyeY - crossR);
+    ctx.lineTo(ex + crossR, eyeY + crossR);
+    ctx.moveTo(ex + crossR, eyeY - crossR);
+    ctx.lineTo(ex - crossR, eyeY + crossR);
+    ctx.stroke();
+  }
+
+  // Wobbly fainted "~" mouth with a cute little pink tongue poking out on the side
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(hx - 6.5, hy + 7.5);
+  ctx.quadraticCurveTo(hx - 3.2, hy + 4.8, hx, hy + 7.5);
+  ctx.quadraticCurveTo(hx + 3.2, hy + 10.2, hx + 6.5, hy + 7.2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(hx + 4.2, hy + 9.2, 2.7, -0.15, Math.PI * 1.05, false);
+  ctx.closePath();
+  ctx.lineWidth = 1.6;
+  fillAndOutline(ctx, FROG_COLORS.TONGUE);
+  ctx.lineWidth = OUTLINE_WIDTH;
 }
 
 function drawHead(
@@ -469,17 +828,97 @@ export function drawFrogMascot(
   elapsedSec: number,
   shakerDy: number,
   shakePhase: number,
-  cheer: FrogCheerFrame | null
+  cheer: FrogCheerFrame | null,
+  cupidHit: FrogCupidHitFrame | null = null
 ): void {
   const L = FROG_LAYOUT;
   const { SHAKING, FRANTIC, CHEER } = FROG_MASCOT;
+  const isCupidSwoon = cupidHit !== null;
   // A cheer with no frame left (e.g. the mascot was just hidden) falls back to sitting still
   const activeMode: FrogMascotMode = mode === 'CHEER' && !cheer ? 'IDLE' : mode;
-  const isShaking = activeMode === 'SHAKING' || activeMode === 'FRANTIC';
+  const isShaking = !isCupidSwoon && (activeMode === 'SHAKING' || activeMode === 'FRANTIC');
   const ampMult = activeMode === 'FRANTIC' ? FRANTIC.AMP_MULT : 1;
-  const cheerBlend = activeMode === 'CHEER' && cheer ? resolveCheerBlend(cheer) : 0;
+  const cheerBlend = !isCupidSwoon && activeMode === 'CHEER' && cheer ? resolveCheerBlend(cheer) : 0;
   const cheerSec = cheer ? cheer.elapsedMs / 1000 : 0;
   const isBigCheer = cheer !== null && isBigCheerTier(cheer.tier);
+
+  if (cupidHit) {
+    const swoon = resolveCupidSwoonPose(cupidHit, elapsedSec);
+    const hitSec = cupidHit.elapsedMs / 1000;
+    const eyePulse = Math.abs(Math.sin(hitSec * TAU * 1.8));
+    const leftLift = swoon.legLift * (14 + Math.sin(hitSec * 8) * 3);
+    const rightLift = swoon.legLift * (6 + Math.cos(hitSec * 7) * 2.5);
+    const pivotX = swoon.shiftX;
+    const pivotY = -4 + swoon.dropY;
+    const cosA = Math.cos(swoon.angle);
+    const sinA = Math.sin(swoon.angle);
+    // Exact rotated hip anchor points inside the blue shirt so both legs stay 100% attached
+    const hipLocalX = L.HIP_X - 2;
+    const hipRelY = -1;
+    const leftHipX = pivotX - hipLocalX * cosA - hipRelY * sinA;
+    const leftHipY = pivotY - hipLocalX * sinA + hipRelY * cosA;
+    const rightHipX = pivotX + hipLocalX * cosA - hipRelY * sinA;
+    const rightHipY = pivotY + hipLocalX * sinA + hipRelY * cosA;
+
+    ctx.save();
+    ctx.translate(seatX, seatBaseY);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = OUTLINE_WIDTH;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+    // Legs stay glued to the rotated blue-shirt hips while kicking playfully on the shaker sides
+    drawLeg(ctx, -1, -swoon.legLift * 4, leftLift, leftHipX, leftHipY);
+    drawLeg(ctx, 1, swoon.legLift * 3, rightLift, rightHipX, rightHipY);
+
+    // Upper body pivots from the hips and swoons sideways-right (stays fully inside the 720px frame)
+    ctx.save();
+    ctx.translate(pivotX, pivotY);
+    ctx.rotate(swoon.angle);
+    ctx.translate(0, 4);
+
+    const hx = 0;
+    const hy = L.HEAD_Y;
+
+    // Round blue T-shirt body
+    ctx.beginPath();
+    ctx.ellipse(0, L.BODY_Y, L.BODY_RX, L.BODY_RY, 0, 0, TAU);
+    fillAndOutline(ctx, FROG_COLORS.SHIRT);
+    ctx.beginPath();
+    ctx.arc(0, L.BODY_Y - L.BODY_RY + 2, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.strokeStyle = FROG_COLORS.SHIRT_SHADE;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.lineWidth = OUTLINE_WIDTH;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+    const petalSpin = Math.sin(hitSec * 4.5) * 0.24 * swoon.swoonBlend;
+    drawSunflowerHood(ctx, hx, hy, petalSpin);
+    drawCupidHitHead(ctx, hx, hy, cupidHit.elapsedMs, eyePulse);
+
+    // Stuck Cupid arrow on the upper sunflower hood (clear of both heart eyes)
+    drawStuckCupidArrow(ctx, hx - 2, hy - 22, swoon.arrowWobble, swoon.arrowAlpha);
+
+    // Classic lovestruck fainting pose: left hand dramatically on forehead/hood, right hand clutched over heart
+    const armSway = Math.sin(hitSec * 4.2) * 2.0;
+    drawArm(ctx, -1, 0, 0, -14 + armSway * 0.4, -46 + armSway * 0.5);
+    drawHand(ctx, -14 + armSway * 0.4, -46 + armSway * 0.5);
+    drawArm(ctx, 1, 0, 0, 4 + armSway * 0.3, -18 + Math.abs(armSway) * 0.4);
+    drawHand(ctx, 4 + armSway * 0.3, -18 + Math.abs(armSway) * 0.4);
+
+    ctx.restore();
+
+    // World-upright impact burst & dreamy hearts floating upward above the swooning frog
+    const swoonHeadWorldX = pivotX + Math.sin(swoon.angle) * (-L.HEAD_Y - 4);
+    const swoonHeadWorldY = pivotY - Math.cos(swoon.angle) * (-L.HEAD_Y - 4);
+    drawCupidImpactBurst(ctx, FROG_MASCOT.CUPID_HIT.ARROW_HIT_OFFSET_X, FROG_MASCOT.CUPID_HIT.ARROW_HIT_OFFSET_Y, cupidHit.elapsedMs);
+    if (swoon.swoonBlend > 0.05) {
+      drawCupidSwoonHearts(ctx, swoonHeadWorldX, swoonHeadWorldY - 14, swoon.swoonBlend, hitSec);
+    }
+
+    ctx.restore();
+    return;
+  }
 
   // Body follows the shaker in phase; the head lags a little (inertia). Cheering hops on its own beat.
   // While the barista dances the frog bounces on her beat; otherwise on its own hop rhythm
