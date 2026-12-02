@@ -43,6 +43,26 @@ import {
   type FrogCheerFrame,
   type FrogCupidHitFrame,
 } from './frogMascotState';
+import {
+  DEFAULT_DRINK_BAR_THEME_ID,
+  getDrinkBarTheme,
+  type DrinkBarThemeConfig,
+  type DrinkBarThemeId,
+} from '@shared/themes';
+import {
+  ambientSnowPool,
+  drawNoelCounterFrontDecor,
+  drawNoelFairyLights,
+  drawNoelMiniTree,
+  drawNoelPlaqueFrame,
+  drawNoelPoinsettiaPlant,
+  drawNoelScarf,
+  drawNoelWallGarland,
+  drawNoelWallWreath,
+  drawNoelWinterWindow,
+  drawSantaHat,
+  drawSnowCap,
+} from './drawThemeDecor';
 import { drawJuicerSplashFx } from './toolFx';
 
 const { WIDTH, HEIGHT, COUNTER_TOP_Y, COUNTER_END_Y } = STAGE_METRICS;
@@ -216,6 +236,8 @@ export interface BarEquipmentState {
   frogCupidHit: FrogCupidHitFrame | null;
   /** A brewing mishap is playing (the frog panics while shaking). */
   isMishapActive: boolean;
+  /** Active visual concept theme (`default` | `noel`, extensible). */
+  themeId: DrinkBarThemeId;
 }
 
 const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
@@ -259,6 +281,7 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   frogCheer: null,
   frogCupidHit: null,
   isMishapActive: false,
+  themeId: DEFAULT_DRINK_BAR_THEME_ID,
 };
 
 export function roundedRectPath(
@@ -284,8 +307,11 @@ export function roundedRectPath(
 }
 
 let cachedRestingBackdropCanvas: HTMLCanvasElement | null = null;
+let cachedBackdropThemeId: DrinkBarThemeId | null = null;
 const cachedCounterStructureByLang: Partial<Record<Language, HTMLCanvasElement>> = {};
+let cachedCounterThemeId: DrinkBarThemeId | null = null;
 let cachedRestingCounterPropsCanvas: HTMLCanvasElement | null = null;
+let cachedCounterPropsThemeId: DrinkBarThemeId | null = null;
 
 function createOffscreenLayer(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
@@ -301,25 +327,27 @@ function renderBackdropInternal(
   equip: BarEquipmentState,
   includeTwinkleSparkles: boolean
 ): void {
+  const theme = getDrinkBarTheme(equip.themeId);
+  const { palette, decorations } = theme;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // 1. Soft pastel pinkish-cream wall gradient
+  // 1. Soft themed café wall gradient
   const wallGrad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-  wallGrad.addColorStop(0, DRINK_BAR_PALETTE.WALL_TOP);
-  wallGrad.addColorStop(0.74, DRINK_BAR_PALETTE.WALL_BOTTOM);
-  wallGrad.addColorStop(1, '#F7D5E0');
+  wallGrad.addColorStop(0, palette.wallTop);
+  wallGrad.addColorStop(0.74, palette.wallBottom);
+  wallGrad.addColorStop(1, palette.wallEdge);
   ctx.fillStyle = wallGrad;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
   // 2. Tall, airy panoramic warm pastel café arch alcove (y: 196 -> COUNTER_TOP_Y, centered at x = 360)
   ctx.save();
   const archGrad = ctx.createLinearGradient(360, 196, 360, COUNTER_TOP_Y);
-  archGrad.addColorStop(0, '#FFFBF8');
-  archGrad.addColorStop(0.58, '#FDEEF3');
-  archGrad.addColorStop(1, '#F8DCE6');
+  archGrad.addColorStop(0, palette.archTop);
+  archGrad.addColorStop(0.58, palette.archMid);
+  archGrad.addColorStop(1, palette.archBottom);
   ctx.fillStyle = archGrad;
-  ctx.strokeStyle = '#E6BCCB';
+  ctx.strokeStyle = palette.archBorder;
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.ellipse(360, 344, 272, 148, 0, Math.PI, 0, false);
@@ -331,7 +359,7 @@ function renderBackdropInternal(
 
   // Delicate inner cream molding arch (pulses smoothly on beat during TikTok dances, especially Quẩy Nhiệt!)
   const archBeat = equip.danceStyle ? equip.danceBeatPulse : 0;
-  let archRimStroke = 'rgba(255, 255, 255, 0.8)';
+  let archRimStroke = palette.archInnerRim;
   if (equip.danceStyle === 'super_spin') {
     archRimStroke = `rgba(255, 215, 0, ${(0.55 + archBeat * 0.45).toFixed(2)})`;
   } else if (equip.danceStyle === 'party_hype') {
@@ -385,19 +413,31 @@ function renderBackdropInternal(
 
   // 2.5 VIP Leaderboard (Drawn dynamically in drawBarBackdrop on top of backdrop layer)
   if (includeTwinkleSparkles) {
-    drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language);
+    drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language, theme);
     if (equip.isLikePartyLights) {
       drawLikePartyWallLights(ctx, elapsedSec);
     }
   }
 
+  // 2.8 Seasonal Noel hero wall anchors (winter night window, mini tree, wall wreath — baked in offscreen cache)
+  if (decorations.winterWindow) {
+    drawNoelWinterWindow(ctx);
+  }
+  if (decorations.christmasTree) {
+    drawNoelMiniTree(ctx, 166, 638);
+    drawNoelWallWreath(ctx, 548, 486);
+  }
+
   // 3. Upper Decorative Cafe Shelf (y: 282, x: 222 -> 498): Cute cafe charm props + CACAO canister
-  drawBackEquipmentShelf(ctx, 222, 282, 276);
-  drawUpperShelfDecor(ctx, 236, 282, equip.isTakingCacaoFromShelf);
+  drawBackEquipmentShelf(ctx, 222, 282, 276, theme);
+  drawUpperShelfDecor(ctx, 236, 282, equip.isTakingCacaoFromShelf, theme);
+  if (decorations.wallGarland) {
+    drawNoelWallGarland(ctx, 222, 282, 276);
+  }
 
   // 4. Lower Reachable Bar Equipment Shelf (y: 398, x: 158 -> 562):
   //    3 Tea Urns (TRÀ SỮA, THÁI XANH, TRÀ NỀN) + 5 Syrup Pump Bottles + Matcha Tin + Oatside Carton + Soda
-  drawBackEquipmentShelf(ctx, 158, BAR_STATION_COORDS.SHELF_Y, 404);
+  drawBackEquipmentShelf(ctx, 158, BAR_STATION_COORDS.SHELF_Y, 404, theme);
 
   const activeRecipe = equip.activeRecipeId ? RECIPE_MAP[equip.activeRecipeId] : null;
   const activePipeline = activeRecipe?.recipeType ?? null;
@@ -478,13 +518,13 @@ function renderBackdropInternal(
 
   // 5. Two balanced warm pastel pendant lamps centered symmetrically between left/right boards & above shelf
   const glowPulse = includeTwinkleSparkles ? 0.92 + Math.sin(elapsedSec * 1.8) * 0.08 : 0.96;
-  drawPendantLamp(ctx, 246, 86, 46, glowPulse);
-  drawPendantLamp(ctx, 474, 86, 46, glowPulse);
+  drawPendantLamp(ctx, 246, 86, 46, glowPulse, theme);
+  drawPendantLamp(ctx, 474, 86, 46, glowPulse, theme);
 
   // Subtle warm pastel wainscot accent near counter top
   const wainscotGrad = ctx.createLinearGradient(0, 558, 0, COUNTER_TOP_Y);
-  wainscotGrad.addColorStop(0, 'rgba(217, 155, 156, 0.04)');
-  wainscotGrad.addColorStop(1, 'rgba(217, 155, 156, 0.16)');
+  wainscotGrad.addColorStop(0, palette.wainscotTop);
+  wainscotGrad.addColorStop(1, palette.wainscotBottom);
   ctx.fillStyle = wainscotGrad;
   ctx.fillRect(0, 558, WIDTH, COUNTER_TOP_Y - 558);
 
@@ -501,14 +541,23 @@ function renderBackdropInternal(
     equip.isFetchingFlan,
     equip.isFlanTaken
   );
+  if (decorations.snowCaps) {
+    drawSnowCap(ctx, BAR_STATION_COORDS.FRIDGE_X, BAR_STATION_COORDS.FRIDGE_TOP_Y, 88, 10);
+  }
   ctx.restore();
 }
 
 export function drawBarBackdrop(
   ctx: CanvasRenderingContext2D,
   elapsedSec: number,
-  equip: BarEquipmentState = IDLE_EQUIPMENT_STATE
+  equip: BarEquipmentState = IDLE_EQUIPMENT_STATE,
+  dtSec = 1 / 30
 ): void {
+  const theme = getDrinkBarTheme(equip.themeId);
+  if (cachedBackdropThemeId !== theme.id) {
+    cachedRestingBackdropCanvas = null;
+    cachedBackdropThemeId = theme.id;
+  }
   const activeRecipe = equip.activeRecipeId ? RECIPE_MAP[equip.activeRecipeId] : null;
   const activePipeline = activeRecipe?.recipeType ?? null;
   const isDispensingReady =
@@ -542,7 +591,12 @@ export function drawBarBackdrop(
       const off = createOffscreenLayer();
       const offCtx = off?.getContext('2d');
       if (off && offCtx) {
-        renderBackdropInternal(offCtx, 0, IDLE_EQUIPMENT_STATE, false);
+        renderBackdropInternal(
+          offCtx,
+          0,
+          { ...IDLE_EQUIPMENT_STATE, themeId: theme.id },
+          false
+        );
         cachedRestingBackdropCanvas = off;
       }
     }
@@ -554,15 +608,31 @@ export function drawBarBackdrop(
       drawSoftArchSparkle(ctx, 510, 238, 4.8, twinkleB, '#F4A6BE');
       drawSoftArchSparkle(ctx, 360, 210, 4.4, twinkleA, '#FFFDF9');
       // Draw live VIP leaderboard on top of cached resting backdrop
-      drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language);
+      drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language, theme);
       if (equip.isLikePartyLights) {
         drawLikePartyWallLights(ctx, elapsedSec);
+      }
+      if (theme.decorations.fairyLights) {
+        drawNoelFairyLights(ctx, elapsedSec);
+      }
+      if (theme.decorations.ambientParticles === 'snow') {
+        ambientSnowPool.stepAndDraw(ctx, dtSec, elapsedSec);
+      } else {
+        ambientSnowPool.reset();
       }
       return;
     }
   }
 
   renderBackdropInternal(ctx, elapsedSec, equip, true);
+  if (theme.decorations.fairyLights) {
+    drawNoelFairyLights(ctx, elapsedSec);
+  }
+  if (theme.decorations.ambientParticles === 'snow') {
+    ambientSnowPool.stepAndDraw(ctx, dtSec, elapsedSec);
+  } else {
+    ambientSnowPool.reset();
+  }
 }
 
 // Café-menu styled VIP podium board (rank 2 | rank 1 | rank 3), tuned to the pastel bar palette
@@ -606,14 +676,18 @@ function fitTextToWidth(ctx: CanvasRenderingContext2D, text: string, maxW: numbe
   return `${chars.join('')}…`;
 }
 
-function drawVipRibbon(ctx: CanvasRenderingContext2D, title: string): void {
+function drawVipRibbon(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
+): void {
   const { CENTER_X, Y, RIBBON_W, RIBBON_H } = VIP_BOARD_LAYOUT;
   const left = CENTER_X - RIBBON_W / 2;
   const top = Y - RIBBON_H / 2;
   const tail = 10;
 
   // Folded tails tucked behind the banner
-  ctx.fillStyle = '#E07592';
+  ctx.fillStyle = theme.palette.vipRibbonTail;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = 1.6;
   for (const side of [-1, 1] as const) {
@@ -632,8 +706,8 @@ function drawVipRibbon(ctx: CanvasRenderingContext2D, title: string): void {
   // Main banner
   roundedRectPath(ctx, left, top, RIBBON_W, RIBBON_H, 6);
   const ribbonGrad = ctx.createLinearGradient(0, top, 0, top + RIBBON_H);
-  ribbonGrad.addColorStop(0, '#F9A8BE');
-  ribbonGrad.addColorStop(1, DRINK_BAR_PALETTE.ROSE_ACCENT);
+  ribbonGrad.addColorStop(0, theme.palette.vipRibbonTop);
+  ribbonGrad.addColorStop(1, theme.palette.vipRibbonBottom);
   ctx.fillStyle = ribbonGrad;
   ctx.fill();
   ctx.stroke();
@@ -651,7 +725,7 @@ function drawVipRibbon(ctx: CanvasRenderingContext2D, title: string): void {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 2.4;
-  ctx.strokeStyle = '#B83E63';
+  ctx.strokeStyle = theme.palette.vipRibbonStroke;
   ctx.strokeText(title, CENTER_X, Y + 0.5);
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText(title, CENTER_X, Y + 0.5);
@@ -745,7 +819,8 @@ export function drawVipLeaderboard(
   leaderboard: readonly VipLeaderEntry[] | undefined,
   isEnabledByHost: boolean,
   elapsedSec: number,
-  language: Language = 'VI'
+  language: Language = 'VI',
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
 ): void {
   // An empty board ("Tặng Hoa để lên Top 1…") makes the stream look flopped, so it stays hidden until a first VIP
   if (!isEnabledByHost || !leaderboard || leaderboard.length === 0) {
@@ -765,8 +840,8 @@ export function drawVipLeaderboard(
 
   roundedRectPath(ctx, X, Y, W, H, 12);
   const boardGrad = ctx.createLinearGradient(0, Y, 0, Y + H);
-  boardGrad.addColorStop(0, '#FFFDF8');
-  boardGrad.addColorStop(1, DRINK_BAR_PALETTE.CARD_SOFT);
+  boardGrad.addColorStop(0, theme.palette.boardBodyFrom);
+  boardGrad.addColorStop(1, theme.palette.boardBodyTo);
   ctx.fillStyle = boardGrad;
   ctx.fill();
   ctx.lineWidth = 2.2;
@@ -777,12 +852,12 @@ export function drawVipLeaderboard(
   ctx.save();
   ctx.setLineDash([4, 3]);
   ctx.lineWidth = 1.1;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.PEACH_BADGE;
+  ctx.strokeStyle = theme.palette.vipDashBorder;
   roundedRectPath(ctx, X + 4, Y + 4, W - 8, H - 8, 9);
   ctx.stroke();
   ctx.restore();
 
-  drawVipRibbon(ctx, msg.vipBoardTitle);
+  drawVipRibbon(ctx, msg.vipBoardTitle, theme);
 
   for (const slot of VIP_SLOTS) {
     const { rank, x, w, h } = slot;
@@ -879,32 +954,37 @@ function drawUpperShelfDecor(
   ctx: CanvasRenderingContext2D,
   x: number,
   shelfY: number,
-  isTakingCacao: boolean
+  isTakingCacao: boolean,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
 ): void {
   ctx.save();
   ctx.lineWidth = 2.2;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
-  // 1. Mini potted trailing plant on left end
-  roundedRectPath(ctx, x, shelfY - 22, 22, 22, 5);
-  ctx.fillStyle = '#F4A6BE';
-  ctx.fill();
-  ctx.stroke();
+  // 1. Mini potted trailing plant on left end (Poinsettia during Noel theme)
+  if (theme.decorations.poinsettiaPlant) {
+    drawNoelPoinsettiaPlant(ctx, x, shelfY);
+  } else {
+    roundedRectPath(ctx, x, shelfY - 22, 22, 22, 5);
+    ctx.fillStyle = '#F4A6BE';
+    ctx.fill();
+    ctx.stroke();
 
-  ctx.fillStyle = '#8BC478';
-  ctx.beginPath();
-  ctx.ellipse(x + 5, shelfY - 27, 6.5, 4.2, -0.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(x + 17, shelfY - 27, 6.5, 4.2, 0.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(x + 11, shelfY - 32, 5, 6.5, 0, 0, Math.PI * 2);
-  ctx.fillStyle = '#A7D397';
-  ctx.fill();
-  ctx.stroke();
+    ctx.fillStyle = '#8BC478';
+    ctx.beginPath();
+    ctx.ellipse(x + 5, shelfY - 27, 6.5, 4.2, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(x + 17, shelfY - 27, 6.5, 4.2, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(x + 11, shelfY - 32, 5, 6.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#A7D397';
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // 1b. "CACAO" chocolate-brown canister beside plant (hides while barista lifts it!)
   const cacaoX = 266;
@@ -937,18 +1017,22 @@ function drawUpperShelfDecor(
     ctx.fill();
   }
 
-  // 2. Cute pastel wooden café plaque in center
+  // 2. Cute pastel wooden café plaque in center (candy-cane Noel frame when Noel theme is active)
   const signX = 304;
-  roundedRectPath(ctx, signX, shelfY - 30, 112, 28, 8);
-  ctx.fillStyle = '#FFFDF9';
-  ctx.fill();
-  ctx.stroke();
-  roundedRectPath(ctx, signX + 4, shelfY - 26, 104, 20, 5);
-  ctx.fillStyle = '#FDEBF1';
-  ctx.fill();
+  if (theme.decorations.plaqueWreath) {
+    drawNoelPlaqueFrame(ctx, signX, shelfY - 30, 112, 28, theme.palette.plaqueInnerBg);
+  } else {
+    roundedRectPath(ctx, signX, shelfY - 30, 112, 28, 8);
+    ctx.fillStyle = '#FFFDF9';
+    ctx.fill();
+    ctx.stroke();
+    roundedRectPath(ctx, signX + 4, shelfY - 26, 104, 20, 5);
+    ctx.fillStyle = theme.palette.plaqueInnerBg;
+    ctx.fill();
+  }
 
   ctx.font = '900 10px "Fredoka", "Nunito", sans-serif';
-  ctx.fillStyle = '#9E3A5A';
+  ctx.fillStyle = theme.palette.plaqueText;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(SHOP_PLAQUE_TITLE, signX + 56, shelfY - 15.5);
@@ -1048,13 +1132,14 @@ function drawBackEquipmentShelf(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  w: number
+  w: number,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
 ): void {
   roundedRectPath(ctx, x + 6, y + 8, w - 12, 9, 4.5);
   ctx.fillStyle = 'rgba(181, 115, 120, 0.16)';
   ctx.fill();
 
-  ctx.fillStyle = '#D99BA7';
+  ctx.fillStyle = theme.palette.shelfBracket;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = 2;
   roundedRectPath(ctx, x + 22, y + 10, 11, 11, 4);
@@ -1065,14 +1150,14 @@ function drawBackEquipmentShelf(
   ctx.stroke();
 
   roundedRectPath(ctx, x, y, w, 13, 6.5);
-  ctx.fillStyle = '#E8B8C2';
+  ctx.fillStyle = theme.palette.shelfBg;
   ctx.fill();
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = OUTLINE_MEDIUM;
   ctx.stroke();
 
   roundedRectPath(ctx, x + 7, y + 2.4, w - 14, 3, 1.5);
-  ctx.fillStyle = 'rgba(255, 250, 252, 0.72)';
+  ctx.fillStyle = theme.palette.shelfHighlight;
   ctx.fill();
 }
 
@@ -1451,8 +1536,10 @@ function drawPendantLamp(
   anchorX: number,
   anchorY: number,
   cordLen: number,
-  glowPulse: number
+  glowPulse: number,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
 ): void {
+  const { palette } = theme;
   const lampX = anchorX;
   const domeTopY = anchorY + cordLen;
   const domeRadiusX = 22;
@@ -1462,9 +1549,9 @@ function drawPendantLamp(
 
   const haloRadius = 74 * glowPulse;
   const glow = ctx.createRadialGradient(lampX, bulbCenterY, 5, lampX, bulbCenterY, haloRadius);
-  glow.addColorStop(0, 'rgba(255, 245, 206, 0.36)');
-  glow.addColorStop(0.45, 'rgba(255, 232, 188, 0.14)');
-  glow.addColorStop(1, 'rgba(255, 232, 188, 0)');
+  glow.addColorStop(0, palette.lampGlowInner);
+  glow.addColorStop(0.45, palette.lampGlowMid);
+  glow.addColorStop(1, palette.lampGlowOuter);
   ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(lampX, bulbCenterY, haloRadius, 0, Math.PI * 2);
@@ -1511,8 +1598,25 @@ function drawPendantLamp(
   ctx.beginPath();
   ctx.ellipse(lampX, rimY - 2, domeRadiusX, domeHeight, 0, Math.PI, 0, false);
   ctx.closePath();
-  ctx.fillStyle = '#F4A6BE';
+  ctx.fillStyle = palette.lampShade;
   ctx.fill();
+  if (palette.lampStripe) {
+    // Festive candy-cane pastel stripes clipped inside the dome shade
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = palette.lampStripe;
+    ctx.lineWidth = 4.5;
+    for (let sx = -26; sx <= 26; sx += 12) {
+      ctx.beginPath();
+      ctx.moveTo(lampX + sx - 8, rimY + 2);
+      ctx.lineTo(lampX + sx + 10, domeTopY - 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.beginPath();
+    ctx.ellipse(lampX, rimY - 2, domeRadiusX, domeHeight, 0, Math.PI, 0, false);
+    ctx.closePath();
+  }
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = OUTLINE_MEDIUM;
   ctx.stroke();
@@ -1533,14 +1637,14 @@ function drawPendantLamp(
   ctx.stroke();
 
   roundedRectPath(ctx, lampX - domeRadiusX - 0.5, rimY - 4.5, domeRadiusX * 2 + 1, 5.5, 2.75);
-  ctx.fillStyle = '#FFF9FA';
+  ctx.fillStyle = palette.lampTrim;
   ctx.fill();
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = 2.2;
   ctx.stroke();
 
   roundedRectPath(ctx, lampX - 5.5, domeTopY - 5, 11, 6, 2.5);
-  ctx.fillStyle = '#FFF9FA';
+  ctx.fillStyle = palette.lampTrim;
   ctx.fill();
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = 2.2;
@@ -1550,8 +1654,10 @@ function drawPendantLamp(
 function renderCounterStructure(
   ctx: CanvasRenderingContext2D,
   language: Language,
-  ordersPaused = false
+  ordersPaused = false,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
 ): void {
+  const { palette } = theme;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1560,7 +1666,7 @@ function renderCounterStructure(
   const bodyHeight = COUNTER_END_Y - bodyY;
 
   // 1. Main counter body
-  ctx.fillStyle = DRINK_BAR_PALETTE.COUNTER_BODY;
+  ctx.fillStyle = palette.counterFront;
   ctx.fillRect(0, bodyY, WIDTH, bodyHeight);
 
   const downlight = ctx.createLinearGradient(0, bodyY, 0, bodyY + 76);
@@ -1579,7 +1685,7 @@ function renderCounterStructure(
     ctx.lineTo(sx, COUNTER_END_Y - 24);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 242, 246, 0.38)';
+    ctx.strokeStyle = palette.counterStripeLight;
     ctx.beginPath();
     ctx.moveTo(sx + 2.5, bodyY + 9);
     ctx.lineTo(sx + 2.5, COUNTER_END_Y - 25);
@@ -1587,12 +1693,12 @@ function renderCounterStructure(
   }
 
   // Cute scalloped pastel trim rủ nhẹ beneath counter top ledge
-  drawCounterScallopedTrim(ctx, bodyY);
+  drawCounterScallopedTrim(ctx, bodyY, theme);
 
   // Horizontal trim rail + centered order plaque, kept high so front-row guests (y >= 746) never cover it
   const trimY = bodyY + COUNTER_GUIDE_RAIL_OFFSET_Y;
   roundedRectPath(ctx, 18, trimY, WIDTH - 36, 10, 4.5);
-  ctx.fillStyle = DRINK_BAR_PALETTE.COUNTER_PANEL;
+  ctx.fillStyle = palette.counterPanel;
   ctx.fill();
   ctx.lineWidth = 2.2;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
@@ -1609,7 +1715,7 @@ function renderCounterStructure(
 
   // Bottom kickplate baseboard
   const kickY = COUNTER_END_Y - 18;
-  ctx.fillStyle = '#8C5156';
+  ctx.fillStyle = palette.counterKickplate;
   ctx.fillRect(0, kickY, WIDTH, 18);
   ctx.beginPath();
   ctx.moveTo(0, kickY);
@@ -1618,19 +1724,24 @@ function renderCounterStructure(
   ctx.lineWidth = OUTLINE_MEDIUM;
   ctx.stroke();
 
+  // Festive counter front ornaments (stockings, pine swags, jingle bells, candy canes & mini gifts)
+  if (theme.decorations.counterFrontDecor) {
+    drawNoelCounterFrontDecor(ctx, bodyY, trimY, kickY);
+  }
+
   ctx.fillStyle = 'rgba(59, 40, 32, 0.16)';
   ctx.fillRect(0, bodyY, WIDTH, 12);
 
   // 2. Wooden counter top surface
-  ctx.fillStyle = DRINK_BAR_PALETTE.COUNTER_TOP;
+  ctx.fillStyle = palette.counterTop;
   ctx.fillRect(0, COUNTER_TOP_Y, WIDTH, COUNTER_SURFACE_HEIGHT);
 
-  ctx.fillStyle = DRINK_BAR_PALETTE.COUNTER_HIGHLIGHT;
+  ctx.fillStyle = palette.counterHighlight;
   ctx.fillRect(0, COUNTER_TOP_Y + 2, WIDTH, 11);
 
   // Centered barista rubber mat beneath compact ~70% primary cup (x = 318..402)
   roundedRectPath(ctx, 318, COUNTER_TOP_Y + 7, 84, 20, 7.5);
-  ctx.fillStyle = 'rgba(181, 115, 120, 0.34)';
+  ctx.fillStyle = palette.counterMatTint;
   ctx.fill();
   ctx.strokeStyle = 'rgba(59, 40, 32, 0.25)';
   ctx.lineWidth = 1.5;
@@ -1652,7 +1763,7 @@ function renderCounterStructure(
   ctx.restore();
 }
 
-function renderRestingCounterProps(ctx: CanvasRenderingContext2D): void {
+function renderRestingCounterProps(ctx: CanvasRenderingContext2D, hasSnowCaps: boolean): void {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1674,10 +1785,14 @@ function renderRestingCounterProps(ctx: CanvasRenderingContext2D): void {
     false,
     0,
     false,
+    false,
     0
   );
   drawCupAndLidStacks(ctx, 486, COUNTER_TOP_Y + 16, false, false);
   drawCounterEspressoMachine(ctx, ESPRESSO_MACHINE_X, COUNTER_TOP_Y + 16, false, 0, 0);
+  if (hasSnowCaps) {
+    drawSnowCap(ctx, ESPRESSO_MACHINE_X, COUNTER_TOP_Y + 16 - ESPRESSO_MACHINE_H, ESPRESSO_MACHINE_W, 8.5);
+  }
   drawFrotherStandAndPlant(ctx, 646, COUNTER_TOP_Y + 16, false);
   ctx.restore();
 }
@@ -1689,6 +1804,17 @@ export function drawBarCounter(
   language: Language = 'VI',
   ordersPaused = false
 ): void {
+  const theme = getDrinkBarTheme(equip.themeId);
+  if (cachedCounterThemeId !== theme.id) {
+    delete cachedCounterStructureByLang.VI;
+    delete cachedCounterStructureByLang.EN;
+    cachedCounterThemeId = theme.id;
+  }
+  if (cachedCounterPropsThemeId !== theme.id) {
+    cachedRestingCounterPropsCanvas = null;
+    cachedCounterPropsThemeId = theme.id;
+  }
+
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1698,7 +1824,7 @@ export function drawBarCounter(
     const off = createOffscreenLayer();
     const offCtx = off?.getContext('2d');
     if (off && offCtx) {
-      renderCounterStructure(offCtx, language, false);
+      renderCounterStructure(offCtx, language, false, theme);
       cachedCounterStructureByLang[language] = off;
       structureCanvas = off;
     }
@@ -1707,9 +1833,9 @@ export function drawBarCounter(
   if (structureCanvas) {
     ctx.drawImage(structureCanvas, 0, 0);
   } else {
-    renderCounterStructure(ctx, language, ordersPaused);
+    renderCounterStructure(ctx, language, ordersPaused, theme);
   }
-  drawCounterBulletin(ctx, language, ordersPaused, elapsedSec);
+  drawCounterBulletin(ctx, language, ordersPaused, elapsedSec, theme);
 
   // 3. Full-width Balanced Countertop Equipment (zero overlap with center cup/badge x=318..402)
   const counterRecipe = equip.activeRecipeId ? RECIPE_MAP[equip.activeRecipeId] : null;
@@ -1752,14 +1878,14 @@ export function drawBarCounter(
       const off = createOffscreenLayer();
       const offCtx = off?.getContext('2d');
       if (off && offCtx) {
-        renderRestingCounterProps(offCtx);
+        renderRestingCounterProps(offCtx, theme.decorations.snowCaps);
         cachedRestingCounterPropsCanvas = off;
       }
     }
     if (cachedRestingCounterPropsCanvas) {
       ctx.drawImage(cachedRestingCounterPropsCanvas, 0, 0);
     } else {
-      renderRestingCounterProps(ctx);
+      renderRestingCounterProps(ctx, theme.decorations.snowCaps);
     }
   } else {
     const shakerLiquidColor = counterRecipe
@@ -1807,6 +1933,9 @@ export function drawBarCounter(
       equip.stepProgress,
       elapsedSec
     );
+    if (theme.decorations.snowCaps) {
+      drawSnowCap(ctx, ESPRESSO_MACHINE_X, COUNTER_TOP_Y + 16 - ESPRESSO_MACHINE_H, ESPRESSO_MACHINE_W, 8.5);
+    }
     drawFrotherStandAndPlant(ctx, 646, COUNTER_TOP_Y + 16, equip.isUsingFrother);
   }
 
@@ -1840,7 +1969,8 @@ export function drawBarCounter(
       shakerDy,
       shakePhase,
       equip.frogCheer,
-      equip.frogCupidHit
+      equip.frogCupidHit,
+      theme.decorations.hatType === 'santa'
     );
   }
 
@@ -1851,11 +1981,13 @@ export function drawBarCounter(
     elapsedSec,
     equip.manekiExcitedProgress,
     equip.danceStyle,
-    equip.danceBeatPulse
+    equip.danceBeatPulse,
+    theme.decorations.hatType === 'santa',
+    theme.decorations.scarves
   );
 
   // 4. Cozy pastel floor welcome mat beneath waiting customer lanes
-  drawCustomerFloorMat(ctx, equip.hasQueuedGuests);
+  drawCustomerFloorMat(ctx, equip.hasQueuedGuests, theme);
 
   ctx.restore();
 }
@@ -2611,7 +2743,9 @@ function drawManekiNeko(
   elapsedSec: number,
   excitedProgress: number,
   danceStyle: DanceStyle | null,
-  danceBeatPulse: number
+  danceBeatPulse: number,
+  hasSantaHat = false,
+  hasScarf = false
 ): void {
   const isExcited = excitedProgress > 0.01;
   const isDancing = danceStyle !== null;
@@ -2737,16 +2871,20 @@ function drawManekiNeko(
   ctx.fill();
   ctx.stroke();
 
-  // 6. Red collar ribbon + small golden bell
-  ctx.beginPath();
-  ctx.moveTo(-11.5, -21);
-  ctx.quadraticCurveTo(0, -17.5, 11.5, -21);
-  ctx.lineWidth = 4.6;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
-  ctx.lineWidth = 2.6;
-  ctx.strokeStyle = '#E85D75';
-  ctx.stroke();
+  // 6. Red collar ribbon + small golden bell (plus cozy winter scarf during Noel)
+  if (hasScarf) {
+    drawNoelScarf(ctx, 0, -21, 0.56, elapsedSec * (isExcited ? 10 : 2.8));
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(-11.5, -21);
+    ctx.quadraticCurveTo(0, -17.5, 11.5, -21);
+    ctx.lineWidth = 4.6;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#E85D75';
+    ctx.stroke();
+  }
 
   ctx.lineWidth = 2.0;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
@@ -2837,6 +2975,10 @@ function drawManekiNeko(
   ctx.moveTo(12.5, -28.8);
   ctx.lineTo(16.5, -28.5);
   ctx.stroke();
+
+  if (hasSantaHat) {
+    drawSantaHat(ctx, 0.5, -41.5, 0.44, 0.08, elapsedSec * (isExcited ? 10 : 3.2));
+  }
 
   ctx.restore();
 }
@@ -3017,7 +3159,11 @@ function drawFrotherHolderCup(
   ctx.fillRect(cx - topHalfW + 3, rimY + 4, 1.8, 9);
 }
 
-function drawCounterScallopedTrim(ctx: CanvasRenderingContext2D, bodyY: number): void {
+function drawCounterScallopedTrim(
+  ctx: CanvasRenderingContext2D,
+  bodyY: number,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
+): void {
   const scallopW = 24;
   const scallopH = 7.5;
 
@@ -3029,18 +3175,18 @@ function drawCounterScallopedTrim(ctx: CanvasRenderingContext2D, bodyY: number):
   }
   ctx.lineTo(WIDTH, bodyY);
   ctx.closePath();
-  ctx.fillStyle = '#FFF8FA';
+  ctx.fillStyle = theme.palette.counterScallopFill;
   ctx.fill();
   ctx.lineWidth = OUTLINE_MEDIUM;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
-  // Subtle soft pink accent line along the counter ledge
+  // Subtle accent line along the counter ledge
   ctx.beginPath();
   ctx.moveTo(0, bodyY + 1.5);
   ctx.lineTo(WIDTH, bodyY + 1.5);
   ctx.lineWidth = 1.2;
-  ctx.strokeStyle = '#F4A6BE';
+  ctx.strokeStyle = theme.palette.counterScallopAccent;
   ctx.stroke();
   ctx.restore();
 }
@@ -3154,7 +3300,7 @@ interface CounterBulletinCache {
   paused: HTMLCanvasElement | null;
 }
 
-const counterBulletinCache: Partial<Record<Language, CounterBulletinCache>> = {};
+const counterBulletinCache: Partial<Record<string, CounterBulletinCache>> = {};
 
 /**
  * "📢 BẢNG TIN" plaque on the counter rail: line 1 rotates through COUNTER_BULLETIN_TICKER every ROTATE_MS
@@ -3165,9 +3311,10 @@ function drawCounterBulletin(
   ctx: CanvasRenderingContext2D,
   language: Language,
   ordersPaused: boolean,
-  elapsedSec: number
+  elapsedSec: number,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
 ): void {
-  const cache = resolveCounterBulletinCache(language);
+  const cache = resolveCounterBulletinCache(language, theme);
   if (!cache) {
     const msg = getMessages(language);
     drawCounterBulletinPlaque(
@@ -3176,7 +3323,8 @@ function drawCounterBulletin(
       ordersPaused,
       ordersPaused ? msg.counterOrderPausedText : COUNTER_BULLETIN_TICKER[language][0],
       ordersPaused ? COUNTER_BULLETIN_PAUSED_SUBLINE[language] : COUNTER_BULLETIN_SUBLINE[language],
-      resolveCounterBulletinWidth(ctx, language)
+      resolveCounterBulletinWidth(ctx, language),
+      theme
     );
     return;
   }
@@ -3210,8 +3358,12 @@ function createCounterBulletinBand(): { canvas: HTMLCanvasElement; bandCtx: Canv
   return { canvas, bandCtx };
 }
 
-function resolveCounterBulletinCache(language: Language): CounterBulletinCache | null {
-  const cached = counterBulletinCache[language];
+function resolveCounterBulletinCache(
+  language: Language,
+  theme: DrinkBarThemeConfig
+): CounterBulletinCache | null {
+  const cacheKey = `${language}_${theme.id}`;
+  const cached = counterBulletinCache[cacheKey];
   if (cached) return cached;
   if (typeof document === 'undefined') return null;
   const measureBand = createCounterBulletinBand();
@@ -3221,7 +3373,15 @@ function resolveCounterBulletinCache(language: Language): CounterBulletinCache |
   for (const line of COUNTER_BULLETIN_TICKER[language]) {
     const band = createCounterBulletinBand();
     if (!band) return null;
-    drawCounterBulletinPlaque(band.bandCtx, language, false, line, COUNTER_BULLETIN_SUBLINE[language], plaqueW);
+    drawCounterBulletinPlaque(
+      band.bandCtx,
+      language,
+      false,
+      line,
+      COUNTER_BULLETIN_SUBLINE[language],
+      plaqueW,
+      theme
+    );
     open.push(band.canvas);
   }
   const pausedBand = createCounterBulletinBand();
@@ -3232,11 +3392,12 @@ function resolveCounterBulletinCache(language: Language): CounterBulletinCache |
       true,
       getMessages(language).counterOrderPausedText,
       COUNTER_BULLETIN_PAUSED_SUBLINE[language],
-      plaqueW
+      plaqueW,
+      theme
     );
   }
   const entry: CounterBulletinCache = { open, paused: pausedBand?.canvas ?? null };
-  counterBulletinCache[language] = entry;
+  counterBulletinCache[cacheKey] = entry;
   return entry;
 }
 
@@ -3280,9 +3441,20 @@ function drawCounterBulletinPlaque(
   ordersPaused: boolean,
   mainText: string,
   subText: string,
-  plaqueW: number
+  plaqueW: number,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
 ): void {
-  const palette = ordersPaused ? COUNTER_GUIDE_PAUSED : COUNTER_GUIDE_OPEN;
+  const palette: CounterGuidePalette = ordersPaused
+    ? COUNTER_GUIDE_PAUSED
+    : {
+        ...COUNTER_GUIDE_OPEN,
+        dotBorder: theme.palette.bulletinDotBorder,
+        badgeTop: theme.palette.bulletinBadgeTop,
+        badgeBottom: theme.palette.bulletinBadgeBottom,
+        badgeText: theme.palette.bulletinBadgeText,
+        bow: theme.palette.bulletinBow,
+        heart: theme.palette.bulletinHeart,
+      };
   const plaqueH = COUNTER_BULLETIN_PLAQUE_H;
   const plaqueX = Math.round(WIDTH * 0.5 - plaqueW * 0.5);
   const plaqueY = Math.round(COUNTER_BULLETIN_TRIM_Y + COUNTER_BULLETIN_CENTER_OFFSET_Y - plaqueH * 0.5);
@@ -3364,16 +3536,18 @@ function drawCounterBulletinPlaque(
   ctx.restore();
 }
 
-const { LOBBY_MAT_TOP_Y, LOBBY_MAT_BOTTOM_Y, SAFE_CHAT_START_Y } = STAGE_METRICS;
+const { LOBBY_MAT_TOP_Y } = STAGE_METRICS;
 const LOBBY_MAT_X = 16;
+const LOBBY_MAT_BOTTOM_MARGIN = 12;
 const LOBBY_MAT_W = WIDTH - LOBBY_MAT_X * 2;
-const LOBBY_MAT_H = LOBBY_MAT_BOTTOM_Y - LOBBY_MAT_TOP_Y;
+const LOBBY_MAT_H = HEIGHT - LOBBY_MAT_BOTTOM_MARGIN - LOBBY_MAT_TOP_Y;
 const LOBBY_MAT_RADIUS = 26;
 const LOBBY_GINGHAM_STEP = 22;
 const LOBBY_LACE_STEP = 16;
 /** Lane centres for the paw-print trails (left / right waiting lanes). */
 const CUSTOMER_LANE_CENTERS: readonly number[] = [168, 552];
-const PAW_TRAIL_STEPS = 3;
+const PAW_TRAIL_STEPS = 6;
+const PAW_TRAIL_STEP_Y = 34;
 
 /** Cat paw print (pad + three toes), pointing up toward the counter. */
 function tracePawPrint(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
@@ -3388,10 +3562,15 @@ function tracePawPrint(ctx: CanvasRenderingContext2D, cx: number, cy: number, si
 }
 
 /**
- * Pastel picnic-gingham lobby mat with lace trim, white stitching and tiny hearts / sparkles.
- * Ends at LOBBY_MAT_BOTTOM_Y so nothing sits under the TikTok chat (SAFE_CHAT_START_Y and below).
+ * Full-height pastel picnic-gingham lobby mat with lace trim, white stitching and tiny hearts / sparkles.
+ * Extends down to the bottom edge of the stage while EmptyLobbyCard stays above the TikTok chat zone.
  */
-function drawCustomerFloorMat(ctx: CanvasRenderingContext2D, hasQueuedGuests = true): void {
+function drawCustomerFloorMat(
+  ctx: CanvasRenderingContext2D,
+  hasQueuedGuests = true,
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
+): void {
+  const { palette } = theme;
   ctx.save();
 
   // Soft warm floor shadow cast beneath the bar kickplate
@@ -3411,22 +3590,23 @@ function drawCustomerFloorMat(ctx: CanvasRenderingContext2D, hasQueuedGuests = t
   ctx.fillStyle = 'rgba(181, 115, 120, 0.16)';
   ctx.fill();
 
-  // Cream-rose base
+  // Warm rug base (pastel rose default / warm snow cream Noel)
   const matGrad = ctx.createLinearGradient(0, matY, 0, matY + matH);
-  matGrad.addColorStop(0, '#FFF9FB');
-  matGrad.addColorStop(1, '#FDEAF1');
+  matGrad.addColorStop(0, palette.matTop);
+  matGrad.addColorStop(1, palette.matBottom);
   roundedRectPath(ctx, matX, matY, matW, matH, LOBBY_MAT_RADIUS);
   ctx.fillStyle = matGrad;
   ctx.fill();
 
-  // Pink gingham: translucent stripes both ways (crossings read darker, like woven picnic cloth)
+  // Woven gingham / Christmas tartan stripes (separate vertical & horizontal stripe tints)
   ctx.save();
   roundedRectPath(ctx, matX, matY, matW, matH, LOBBY_MAT_RADIUS);
   ctx.clip();
-  ctx.fillStyle = 'rgba(247, 168, 191, 0.16)';
+  ctx.fillStyle = palette.matStripeV;
   for (let x = matX + 6; x < matX + matW; x += LOBBY_GINGHAM_STEP * 2) {
     ctx.fillRect(x, matY, LOBBY_GINGHAM_STEP, matH);
   }
+  ctx.fillStyle = palette.matStripeH;
   for (let y = matY + 8; y < matY + matH; y += LOBBY_GINGHAM_STEP * 2) {
     ctx.fillRect(matX, y, matW, LOBBY_GINGHAM_STEP);
   }
@@ -3435,7 +3615,7 @@ function drawCustomerFloorMat(ctx: CanvasRenderingContext2D, hasQueuedGuests = t
   // Rim
   roundedRectPath(ctx, matX, matY, matW, matH, LOBBY_MAT_RADIUS);
   ctx.lineWidth = 2.4;
-  ctx.strokeStyle = '#E7A3B8';
+  ctx.strokeStyle = palette.matRim;
   ctx.stroke();
 
   // White lace scallops hanging just inside the top edge
@@ -3450,7 +3630,7 @@ function drawCustomerFloorMat(ctx: CanvasRenderingContext2D, hasQueuedGuests = t
   ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
   ctx.fill();
   ctx.lineWidth = 1.1;
-  ctx.strokeStyle = 'rgba(231, 163, 184, 0.85)';
+  ctx.strokeStyle = palette.matLaceStroke;
   ctx.stroke();
 
   // White running stitch
@@ -3463,13 +3643,13 @@ function drawCustomerFloorMat(ctx: CanvasRenderingContext2D, hasQueuedGuests = t
   ctx.stroke();
   ctx.restore();
 
-  // Corner charms: pink hearts bottom, butter-yellow sparkles top
+  // Corner charms: themed hearts bottom, butter-yellow sparkles top
   ctx.lineWidth = 1.4;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.beginPath();
   traceHeart(ctx, matX + 26, matY + matH - 20, 11);
   traceHeart(ctx, matX + matW - 26, matY + matH - 20, 11);
-  ctx.fillStyle = '#F7A8BF';
+  ctx.fillStyle = palette.matCharmBottom;
   ctx.fill();
   ctx.stroke();
   ctx.beginPath();
@@ -3485,19 +3665,12 @@ function drawCustomerFloorMat(ctx: CanvasRenderingContext2D, hasQueuedGuests = t
     for (const laneX of CUSTOMER_LANE_CENTERS) {
       for (let i = 0; i < PAW_TRAIL_STEPS; i += 1) {
         const side = i % 2 === 0 ? -1 : 1;
-        tracePawPrint(ctx, laneX + side * 10, matY + matH - 24 - i * 30, 6.5);
+        tracePawPrint(ctx, laneX + side * 10, matY + matH - 28 - i * PAW_TRAIL_STEP_Y, 6.5);
       }
     }
-    ctx.fillStyle = 'rgba(231, 140, 166, 0.30)';
+    ctx.fillStyle = palette.matPawTint;
     ctx.fill();
   }
-
-  // Gentle floor-to-chat tint below the mat so the TikTok chat zone stays open & balanced
-  const chatFloorFade = ctx.createLinearGradient(0, SAFE_CHAT_START_Y - 4, 0, SAFE_CHAT_START_Y + 60);
-  chatFloorFade.addColorStop(0, 'rgba(247, 213, 224, 0)');
-  chatFloorFade.addColorStop(1, 'rgba(244, 198, 214, 0.22)');
-  ctx.fillStyle = chatFloorFade;
-  ctx.fillRect(0, SAFE_CHAT_START_Y - 4, WIDTH, 64);
 
   ctx.restore();
 }

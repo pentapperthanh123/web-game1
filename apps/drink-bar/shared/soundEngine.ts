@@ -3,6 +3,11 @@ import { BgmShuffleBag } from './bgmShuffle';
 import { GAMEPLAY_LIMITS, LANG_LA_DANCE, SFX_LEVELS, SFX_SAMPLES } from './config';
 import { DANCE_BEATS_PER_COUNT, DANCE_CATALOG, DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from './danceCatalog';
 import { isDanceSfxKind, playDanceSfx } from './danceSfxSynth';
+import {
+  DEFAULT_DRINK_BAR_THEME_ID,
+  getDrinkBarTheme,
+  type DrinkBarThemeId,
+} from './themes';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
 const MIC_DUCK_FACTOR = 0.25;
@@ -196,6 +201,8 @@ export class WebAudioSoundEngine {
   private bgmMediaSource: MediaElementAudioSourceNode | null = null;
   private bgmConsecutiveFailures = 0;
   private readonly bgmShuffle = new BgmShuffleBag();
+  private readonly bgmShuffleNoel = new BgmShuffleBag();
+  private activeThemeId: DrinkBarThemeId = DEFAULT_DRINK_BAR_THEME_ID;
   private bgmSessionSeq = 0;
   private bgmDesired = false;
   private bgmLoading = false;
@@ -346,6 +353,34 @@ export class WebAudioSoundEngine {
     }
   }
 
+  public setTheme(themeId: DrinkBarThemeId): void {
+    const prevNoel = getDrinkBarTheme(this.activeThemeId).decorations.preferNoelBgm;
+    const nextNoel = getDrinkBarTheme(themeId).decorations.preferNoelBgm;
+    this.activeThemeId = themeId;
+    if (prevNoel === nextNoel) return;
+    this.bgmConsecutiveFailures = 0;
+    if (this.bgmAudioEl || this.bgmLoading) {
+      this.stopCafeBgm();
+      if (this.bgmDesired && this.bgmEnabled && !this.hostAudioSuspended) {
+        this.ensureCafeBgmStarted();
+      }
+    }
+  }
+
+  private resolveActiveBgmPlaylist(): readonly string[] {
+    if (getDrinkBarTheme(this.activeThemeId).decorations.preferNoelBgm) {
+      return GAMEPLAY_LIMITS.NOEL_BGM_PLAYLIST;
+    }
+    return GAMEPLAY_LIMITS.CAFE_BGM_PLAYLIST;
+  }
+
+  private resolveActiveBgmShuffle(): BgmShuffleBag {
+    if (getDrinkBarTheme(this.activeThemeId).decorations.preferNoelBgm) {
+      return this.bgmShuffleNoel;
+    }
+    return this.bgmShuffle;
+  }
+
   public enableAutoCafeBgm(desired = true): void {
     this.bgmDesired = desired;
     if (!desired) {
@@ -405,10 +440,11 @@ export class WebAudioSoundEngine {
     }
     if (!ctx || ctx.state !== 'running' || !this.bgmGain) return;
 
-    const playlist = GAMEPLAY_LIMITS.CAFE_BGM_PLAYLIST;
+    const playlist = this.resolveActiveBgmPlaylist();
     if (!playlist.length || this.bgmConsecutiveFailures >= playlist.length) return;
 
-    const trackUrl = playlist[this.bgmShuffle.current(playlist.length)];
+    const shuffle = this.resolveActiveBgmShuffle();
+    const trackUrl = playlist[shuffle.current(playlist.length)];
     const sessionSeq = ++this.bgmSessionSeq;
     const audio = new Audio(trackUrl);
     audio.preload = 'metadata';
@@ -491,7 +527,7 @@ export class WebAudioSoundEngine {
 
   private advanceToNextBgmTrack(playlistLength: number): void {
     if (playlistLength <= 0 || this.bgmConsecutiveFailures >= playlistLength) return;
-    this.bgmShuffle.advance();
+    this.resolveActiveBgmShuffle().advance();
     this.ensureCafeBgmStarted();
   }
 
@@ -1675,10 +1711,7 @@ export class WebAudioSoundEngine {
    */
   private scheduleHayHayTrack(ctx: AudioContext, now: number, totalSec: number, beatSec: number): void {
     const totalBeats = Math.max(4, Math.floor(totalSec / beatSec));
-    const hasRecordedHey = this.sampleBuffers.has('dance_hey');
-    if (!hasRecordedHey) {
-      this.scheduleVocalHey(ctx, now, 233.08);
-    }
+    this.scheduleVocalHey(ctx, now, 233.08);
     for (let b = 0; b < totalBeats; b += 1) {
       const t = now + b * beatSec;
       const barBeat = b % 4;
@@ -1694,9 +1727,7 @@ export class WebAudioSoundEngine {
         this.schedulePopChirp(ctx, t, PIKKI_SQUEAK.HIGH_FROM, PIKKI_SQUEAK.HIGH_TO, 0.12, beatSec * 0.22);
         this.schedulePopChirp(ctx, t + beatSec * 0.5, PIKKI_SQUEAK.LOW_FROM, PIKKI_SQUEAK.LOW_TO, 0.1, beatSec * 0.2);
       } else if (barBeat <= 1) {
-        if (!hasRecordedHey) {
-          this.scheduleVocalHey(ctx, t + 0.005, barBeat === 0 ? 220.0 : 246.94);
-        }
+        this.scheduleVocalHey(ctx, t + 0.005, barBeat === 0 ? 220.0 : 246.94);
       } else {
         const chord = HAY_HAY_STABS[Math.floor(b / 4) % HAY_HAY_STABS.length];
         this.scheduleBrassStab(ctx, t + beatSec * 0.5, chord, beatSec * 0.32);
@@ -2272,9 +2303,7 @@ export class WebAudioSoundEngine {
       }
       if (count === Q.HEY_COUNT) {
         if (b % B === 0) this.scheduleMusicPercussion(ctx, t, 3800, 0.2, 0.25);
-        if (!this.sampleBuffers.has('dance_hey')) {
-          this.scheduleVocalHey(ctx, t + 0.005, b % B === 0 ? 220.0 : 246.94);
-        }
+        this.scheduleVocalHey(ctx, t + 0.005, b % B === 0 ? 220.0 : 246.94);
       }
     }
   }

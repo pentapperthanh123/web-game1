@@ -24,7 +24,6 @@ const DANCE_SFX_KIND_SET: ReadonlySet<string> = new Set<DanceSfxKind>([
   'dance_meow',
   'dance_bubble_rub',
   'dance_chop_thud',
-  'dance_hey',
 ]);
 
 export function isDanceSfxKind(kind: SfxKind): kind is DanceSfxKind {
@@ -285,12 +284,6 @@ export function playDanceSfx(
       // Crisp wooden chopping-board tap
       playToneSweep(ctx, dest, now, 0.06, 'triangle', 340 * p, 130 * p, 0.22, 0.003);
       playFilteredNoise(ctx, dest, now, 0.04, 'bandpass', 1800, 900, 1.5, 0.14, 0.003);
-      break;
-
-    case 'dance_hey':
-      // Synth cheer fallback if sfx-dance-hey.mp3 has not finished loading
-      playToneSweep(ctx, dest, now, 0.14, 'triangle', 540 * p, 780 * p, 0.18, 0.008);
-      playToneSweep(ctx, dest, now + 0.03, 0.12, 'sine', 1080 * p, 1320 * p, 0.12, 0.008);
       break;
   }
 }

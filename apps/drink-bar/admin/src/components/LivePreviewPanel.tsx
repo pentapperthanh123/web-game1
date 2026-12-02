@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { EyeOff, Loader2, MonitorPlay } from 'lucide-react';
 import { ROOM_JOIN_GREETING_RULES } from '@shared/config';
 import { getMessages } from '@shared/i18n';
+import { DEFAULT_DRINK_BAR_THEME_ID } from '@shared/themes';
 import type { DrinkBarConfig } from '@shared/types';
 import { drinkBarAdminBridge, getClientStageUrl } from '../services/adminBridge';
 
@@ -89,6 +90,10 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
       joinGreetingEnabled:
         config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED,
       joinGreetingUpdatedAt: config.joinGreetingUpdatedAt ?? 0,
+    });
+    drinkBarAdminBridge.syncConfigToPreviewOnly('SET_THEME', {
+      themeId: config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID,
+      themeUpdatedAt: config.themeUpdatedAt ?? 0,
     });
   };
 

@@ -7,6 +7,13 @@ import {
   ORDER_STORM,
   ROOM_JOIN_GREETING_RULES,
 } from '@shared/config';
+import {
+  DEFAULT_DRINK_BAR_THEME_ID,
+  isDrinkBarThemeId,
+  resolveInitialDrinkBarTheme,
+  saveStoredDrinkBarTheme,
+  type DrinkBarThemeId,
+} from '@shared/themes';
 import { formatJoinGreetingBubble, getMessages } from '@shared/i18n';
 import {
   activatePendingDanceOnState,
@@ -38,6 +45,7 @@ import {
   type QueueStepSideEffects,
 } from '@shared/queue';
 import { isHotDrinkOrder, RECIPE_MAP } from '@shared/recipes';
+import { sharedSoundEngine } from '@shared/soundEngine';
 import type {
   ActiveDrink,
   BaristaExpression,
@@ -562,6 +570,7 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   setOrdersPaused: (ordersPaused: boolean, updatedAt?: number, silent?: boolean) => void;
   setIdleAutoOrderEnabled: (enabled: boolean, updatedAt?: number) => void;
   setJoinGreetingEnabled: (enabled: boolean, updatedAt?: number) => void;
+  setThemeId: (themeId: DrinkBarThemeId, updatedAt?: number) => void;
   speakCustomText: (text: string, showBubble?: boolean) => void;
   unlockUserToppings: (userId: string, unlocked?: boolean) => void;
   applyExternalSnapshot: (snapshot: DrinkBarLiveState) => void;
@@ -718,9 +727,12 @@ const initialBase: DrinkBarLiveState = {
     idleAutoOrderUpdatedAt: 0,
     joinGreetingEnabled: loadStoredJoinGreeting(),
     joinGreetingUpdatedAt: 0,
+    themeId: resolveInitialDrinkBarTheme(),
+    themeUpdatedAt: 0,
   },
   unlockedToppingUserIds: loadStoredUnlockedUsers(),
 };
+sharedSoundEngine.setTheme(initialBase.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID);
 const initialIsMirror = detectIsMirrorPreview();
 const initialLanes = reconcileGuestLanes(
   {},
@@ -1515,6 +1527,27 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       }));
     },
 
+    setThemeId: (themeId, updatedAt) => {
+      if (!isDrinkBarThemeId(themeId)) {
+        return;
+      }
+      const curr = get();
+      const currTs = curr.config.themeUpdatedAt ?? 0;
+      const nextTs = updatedAt ?? Date.now();
+      if (updatedAt !== undefined && updatedAt < currTs) {
+        return;
+      }
+      saveStoredDrinkBarTheme(themeId);
+      sharedSoundEngine.setTheme(themeId);
+      set((prev) => ({
+        config: {
+          ...prev.config,
+          themeId,
+          themeUpdatedAt: Math.max(currTs, nextTs),
+        },
+      }));
+    },
+
     speakCustomText: (text, showBubble = true) => {
       const clean = text.trim().slice(0, GAMEPLAY_LIMITS.MANUAL_TTS_MAX_CHARS).trim();
       if (!clean) return;
@@ -1608,6 +1641,16 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         ? currJoinGreetTs
         : snapJoinGreetTs;
 
+      const currThemeTs = curr.config.themeUpdatedAt ?? 0;
+      const snapThemeTs = snapshot.config.themeUpdatedAt ?? 0;
+      const currThemeId = curr.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID;
+      const snapThemeId = snapshot.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID;
+      const shouldKeepLocalTheme =
+        currThemeTs > snapThemeTs ||
+        (currThemeTs === snapThemeTs && currThemeId !== snapThemeId && currThemeTs > 0);
+      const resolvedThemeId = shouldKeepLocalTheme ? currThemeId : snapThemeId;
+      const resolvedThemeUpdatedAt = shouldKeepLocalTheme ? currThemeTs : snapThemeTs;
+
       const currActiveId = curr.activeDrink?.orderId ?? null;
       const snapActiveId = snapshot.activeDrink?.orderId ?? null;
       const currProgress = Math.floor(curr.activeDrink?.progress ?? -1);
@@ -1645,6 +1688,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         resolvedIdleAutoUpdatedAt > currIdleAutoTs ||
         currJoinGreetEnabled !== resolvedJoinGreetEnabled ||
         resolvedJoinGreetUpdatedAt > currJoinGreetTs ||
+        currThemeId !== resolvedThemeId ||
+        resolvedThemeUpdatedAt > currThemeTs ||
         currUnlocked.length !== snapUnlocked.length;
 
       if (!isOutOfSync) {
@@ -1661,6 +1706,9 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       if (currJoinGreetEnabled !== resolvedJoinGreetEnabled) {
         saveStoredJoinGreeting(resolvedJoinGreetEnabled);
       }
+      if (currThemeId !== resolvedThemeId) {
+        saveStoredDrinkBarTheme(resolvedThemeId);
+      }
 
       commitLiveState({
         ...snapshot,
@@ -1672,6 +1720,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
           idleAutoOrderUpdatedAt: resolvedIdleAutoUpdatedAt,
           joinGreetingEnabled: resolvedJoinGreetEnabled,
           joinGreetingUpdatedAt: resolvedJoinGreetUpdatedAt,
+          themeId: resolvedThemeId,
+          themeUpdatedAt: resolvedThemeUpdatedAt,
         },
         resetEpoch: Math.max(currEpoch, snapEpoch),
         secondaryDrink: null,

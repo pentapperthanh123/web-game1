@@ -194,7 +194,6 @@ export class DanceSfxDirector {
   private onHayHayBeat(count: number, beatInCount: number, playSfx: PlaySfxFn): void {
     const Q = DANCE_CUES.HAY;
     if (count === 0 || count === 1) {
-      playSfx('dance_hey', beatInCount === 0 ? 1 : 1.06);
       playSfx('dance_punch_whoosh', beatInCount === 0 ? 1 : 1.14);
       return;
     }
@@ -212,7 +211,6 @@ export class DanceSfxDirector {
       return;
     }
     if (count === 6) {
-      playSfx('dance_hey', beatInCount === 0 ? 1.04 : 1.1);
       if (beatInCount === 0) {
         playSfx('dance_confetti_pop', 1.04);
       }
@@ -272,11 +270,8 @@ export class DanceSfxDirector {
       }
       return;
     }
-    if (count === Q.HEY_COUNT) {
-      playSfx('dance_hey', beatInCount === 0 ? 1 : 1.07);
-      if (beatInCount === 0) {
-        playSfx('dance_confetti_pop', 1);
-      }
+    if (count === Q.HEY_COUNT && beatInCount === 0) {
+      playSfx('dance_confetti_pop', 1);
     }
   }
 

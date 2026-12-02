@@ -2,6 +2,7 @@ import { DRINK_BAR_PALETTE, FROG_MASCOT } from '@shared/config';
 import type { FrogMascotMode } from '@shared/frogMascot';
 import type { GiftTier } from '@shared/types';
 import type { FrogCheerFrame, FrogCupidHitFrame } from './frogMascotState';
+import { drawNoelScarf, drawSantaHat } from './drawThemeDecor';
 
 const OUTLINE_WIDTH = 2.5;
 const TAU = Math.PI * 2;
@@ -829,7 +830,8 @@ export function drawFrogMascot(
   shakerDy: number,
   shakePhase: number,
   cheer: FrogCheerFrame | null,
-  cupidHit: FrogCupidHitFrame | null = null
+  cupidHit: FrogCupidHitFrame | null = null,
+  hasSantaHat = false
 ): void {
   const L = FROG_LAYOUT;
   const { SHAKING, FRANTIC, CHEER } = FROG_MASCOT;
@@ -895,6 +897,10 @@ export function drawFrogMascot(
     const petalSpin = Math.sin(hitSec * 4.5) * 0.24 * swoon.swoonBlend;
     drawSunflowerHood(ctx, hx, hy, petalSpin);
     drawCupidHitHead(ctx, hx, hy, cupidHit.elapsedMs, eyePulse);
+    if (hasSantaHat) {
+      drawNoelScarf(ctx, 0, L.BODY_Y - L.BODY_RY + 6, 0.6, elapsedSec * 3.4);
+      drawSantaHat(ctx, hx - 2, hy - 19, 0.52, -0.1, elapsedSec * 3.8);
+    }
 
     // Stuck Cupid arrow on the upper sunflower hood (clear of both heart eyes)
     drawStuckCupidArrow(ctx, hx - 2, hy - 22, swoon.arrowWobble, swoon.arrowAlpha);
@@ -973,6 +979,11 @@ export function drawFrogMascot(
   drawSunflowerHood(ctx, hx, hy, petalSpin);
   const eyePulse = Math.abs(Math.sin(cheerSec * TAU * 1.6));
   drawHead(ctx, hx, hy, activeMode, elapsedSec * 6, isBigCheer, eyePulse);
+  if (hasSantaHat) {
+    drawNoelScarf(ctx, bodyDx, L.BODY_Y + bodyDy - L.BODY_RY + 6, 0.6, elapsedSec * 3.4);
+    const hatTilt = isShaking ? Math.sin(shakePhase) * 0.1 : -0.08;
+    drawSantaHat(ctx, hx - 1, hy - 19, 0.52, hatTilt, elapsedSec * 3.8);
+  }
 
   if (isShaking) drawMotionArcs(ctx, bodyDx, bodyDy, shakePhase);
 

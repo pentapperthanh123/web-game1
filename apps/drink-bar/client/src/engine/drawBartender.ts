@@ -139,6 +139,8 @@ import {
 } from './drawDanceHands';
 import { drawAptEffects, drawCupidEffects, drawDanceFace, drawHorseRideEffects, drawIdolEffects } from './drawDanceEffects';
 import { drawLangLaLeafStorm } from './drawLangLaLeaves';
+import { drawSantaHat } from './drawThemeDecor';
+import { DEFAULT_DRINK_BAR_THEME_ID, getDrinkBarTheme, type DrinkBarThemeId } from '@shared/themes';
 
 export type { DanceMotion } from './danceChoreography';
 import { computeShowcaseSlideFactor, SHOWCASE_HANDOFF_MS } from './drawDrinkCup';
@@ -162,10 +164,25 @@ const PARTY_OUTFIT = {
   CROWN_HALF_WIDTH: 15,
 } as const;
 
-const baristaOutfit = { isParty: false };
+const baristaOutfit: { isParty: boolean; themeId: DrinkBarThemeId } = {
+  isParty: false,
+  themeId: DEFAULT_DRINK_BAR_THEME_ID,
+};
 
 export function setBaristaPartyOutfit(isParty: boolean): void {
   baristaOutfit.isParty = isParty;
+}
+
+export function setBaristaTheme(themeId: DrinkBarThemeId): void {
+  baristaOutfit.themeId = themeId;
+}
+
+function getBaristaTheme() {
+  return getDrinkBarTheme(baristaOutfit.themeId);
+}
+
+function hasBaristaSantaHat(): boolean {
+  return getBaristaTheme().decorations.hatType === 'santa';
 }
 
 /** Three-point gold crown in head-local coordinates. */
@@ -2332,7 +2349,8 @@ function drawBackTurnedPartyHypeBarista(
   ctx.strokeStyle = 'rgba(59, 40, 32, 0.28)';
   ctx.stroke();
 
-  // Crisscross pink apron back straps
+  // Crisscross themed apron back straps
+  const backPalette = getBaristaTheme().palette;
   for (let i = 0; i < BACK_APRON_STRAP_SEGMENTS.length; i += 1) {
     const seg = BACK_APRON_STRAP_SEGMENTS[i];
     ctx.beginPath();
@@ -2342,7 +2360,7 @@ function drawBackTurnedPartyHypeBarista(
     ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
     ctx.stroke();
     ctx.lineWidth = 7.4;
-    ctx.strokeStyle = '#E5809E';
+    ctx.strokeStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON_TRIM : backPalette.apronTrim;
     ctx.stroke();
   }
 
@@ -2350,7 +2368,7 @@ function drawBackTurnedPartyHypeBarista(
   ctx.lineWidth = OUTLINE_W;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   roundedRectPath(ctx, -36, 26, 72, 9.5, 4.5);
-  ctx.fillStyle = '#F29BB5';
+  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON : backPalette.apronFill;
   ctx.fill();
   ctx.stroke();
 
@@ -2359,7 +2377,7 @@ function drawBackTurnedPartyHypeBarista(
   ctx.translate(dance.hipShakeX * 0.14, 31);
   ctx.rotate(dance.hipTiltRad * 0.55);
 
-  ctx.fillStyle = '#E5809E';
+  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON_TRIM : backPalette.apronTrim;
   ctx.beginPath();
   ctx.moveTo(-4, 2);
   ctx.lineTo(-16, 24);
@@ -2375,7 +2393,7 @@ function drawBackTurnedPartyHypeBarista(
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#F0788C';
+  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON : backPalette.apronBow;
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.quadraticCurveTo(-20, -12, -18, 4);
@@ -2460,49 +2478,54 @@ function drawBackTurnedPartyHypeBarista(
   ctx.lineWidth = 2.0;
   ctx.stroke();
 
-  // Subtle visor side edge hints
-  ctx.fillStyle = '#F4A6BE';
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.lineWidth = OUTLINE_W;
-  ctx.beginPath();
-  ctx.ellipse(-36, -11, 5.5, 2.8, -0.2, 0, Math.PI * 2);
-  ctx.ellipse(36, -11, 5.5, 2.8, 0.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  // Replace uniform cap completely with a single fitted chibi Santa hat during Noel theme
+  if (hasBaristaSantaHat()) {
+    drawSantaHat(ctx, 0, -11, 1.32, -0.04 + dance.hipTiltRad * 0.25, dance.hipTiltRad * 6);
+  } else {
+    // Subtle visor side edge hints
+    ctx.fillStyle = '#F4A6BE';
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.lineWidth = OUTLINE_W;
+    ctx.beginPath();
+    ctx.ellipse(-36, -11, 5.5, 2.8, -0.2, 0, Math.PI * 2);
+    ctx.ellipse(36, -11, 5.5, 2.8, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
-  // Barista cap back crown
-  ctx.beginPath();
-  ctx.arc(0, -10, 38, Math.PI * 1.02, Math.PI * 1.98, false);
-  ctx.quadraticCurveTo(0, -4, -38, -10);
-  ctx.closePath();
-  ctx.fillStyle = '#7D4D4A';
-  ctx.fill();
-  ctx.stroke();
+    // Barista cap back crown
+    ctx.beginPath();
+    ctx.arc(0, -10, 38, Math.PI * 1.02, Math.PI * 1.98, false);
+    ctx.quadraticCurveTo(0, -4, -38, -10);
+    ctx.closePath();
+    ctx.fillStyle = '#7D4D4A';
+    ctx.fill();
+    ctx.stroke();
 
-  // Cap back keyhole cutout revealing hair + pastel pink adjustable strap
-  ctx.beginPath();
-  ctx.arc(0, -11, 14, Math.PI, 0, false);
-  ctx.closePath();
-  ctx.fillStyle = '#4B3227';
-  ctx.fill();
-  ctx.stroke();
+    // Cap back keyhole cutout revealing hair + pastel pink adjustable strap
+    ctx.beginPath();
+    ctx.arc(0, -11, 14, Math.PI, 0, false);
+    ctx.closePath();
+    ctx.fillStyle = '#4B3227';
+    ctx.fill();
+    ctx.stroke();
 
-  roundedRectPath(ctx, -16, -15, 32, 7.5, 3.5);
-  ctx.fillStyle = '#F4A6BE';
-  ctx.fill();
-  ctx.stroke();
+    roundedRectPath(ctx, -16, -15, 32, 7.5, 3.5);
+    ctx.fillStyle = '#F4A6BE';
+    ctx.fill();
+    ctx.stroke();
 
-  ctx.beginPath();
-  ctx.arc(5, -11.2, 2.2, 0, Math.PI * 2);
-  ctx.fillStyle = '#F7C95B';
-  ctx.fill();
+    ctx.beginPath();
+    ctx.arc(5, -11.2, 2.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#F7C95B';
+    ctx.fill();
 
-  // Cap top golden button
-  ctx.beginPath();
-  ctx.arc(0, -49, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = '#F7C95B';
-  ctx.fill();
-  ctx.stroke();
+    // Cap top golden button
+    ctx.beginPath();
+    ctx.arc(0, -49, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#F7C95B';
+    ctx.fill();
+    ctx.stroke();
+  }
 
   ctx.restore();
 }
@@ -2630,14 +2653,43 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fill();
   ctx.stroke();
 
-  // 4. Compact pastel strawberry-pink barista apron overlapping skirt waist (gold during a big-gift party)
+  // 4. Themed barista apron overlapping skirt waist (gold during a big-gift party, festive red + fur hem in Noel)
+  const outfitPalette = getBaristaTheme().palette;
+  const apronFill = baristaOutfit.isParty ? PARTY_OUTFIT.APRON : outfitPalette.apronFill;
+  const apronTrim = baristaOutfit.isParty ? PARTY_OUTFIT.APRON_TRIM : outfitPalette.apronTrim;
   roundedRectPath(ctx, cx - 29, torsoY + 25, 58, 74, 13);
-  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON : '#F29BB5';
+  ctx.fillStyle = apronFill;
   ctx.fill();
+
+  // Cozy scalloped white fur trim clipped flush inside the apron bottom contour during Noel
+  if (outfitPalette.apronHasFurTrim && !baristaOutfit.isParty) {
+    ctx.save();
+    roundedRectPath(ctx, cx - 29, torsoY + 25, 58, 74, 13);
+    ctx.clip();
+    const hemY = torsoY + 89;
+    ctx.beginPath();
+    ctx.moveTo(cx - 31, torsoY + 102);
+    ctx.lineTo(cx - 31, hemY + 1);
+    ctx.quadraticCurveTo(cx - 21, hemY - 4, cx - 12, hemY + 1);
+    ctx.quadraticCurveTo(cx, hemY - 4, cx + 12, hemY + 1);
+    ctx.quadraticCurveTo(cx + 21, hemY - 4, cx + 31, hemY + 1);
+    ctx.lineTo(cx + 31, torsoY + 102);
+    ctx.closePath();
+    ctx.fillStyle = '#FFFDF9';
+    ctx.fill();
+    ctx.lineWidth = 1.9;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  roundedRectPath(ctx, cx - 29, torsoY + 25, 58, 74, 13);
+  ctx.lineWidth = OUTLINE_W;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
   // Apron straps
-  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON_TRIM : '#E5809E';
+  ctx.fillStyle = apronTrim;
   roundedRectPath(ctx, cx - 22, torsoY + 2, 9.5, 27, 4);
   ctx.fill();
   ctx.stroke();
@@ -2645,18 +2697,27 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fill();
   ctx.stroke();
 
-  // Coffee-leaf pin on apron chest
-  ctx.beginPath();
-  ctx.ellipse(cx - 17, torsoY + 38, 5.8, 3.6, -0.4, 0, Math.PI * 2);
-  ctx.fillStyle = '#89C073';
-  ctx.fill();
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
+  // Coffee-leaf pin (or golden holiday holly/star pin in Noel) on apron chest
+  if (outfitPalette.apronHasFurTrim) {
+    ctx.beginPath();
+    ctx.arc(cx - 17, torsoY + 38, 4.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#F7C95B';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(cx - 17, torsoY + 38, 5.8, 3.6, -0.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#89C073';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
 
   // Stitched apron front pocket
   ctx.lineWidth = OUTLINE_W;
   roundedRectPath(ctx, cx - 16, torsoY + 52, 32, 22, 7);
-  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON_TRIM : '#E5809E';
+  ctx.fillStyle = apronTrim;
   ctx.fill();
   ctx.stroke();
   ctx.strokeStyle = 'rgba(255, 253, 249, 0.72)';
@@ -2671,7 +2732,7 @@ function drawCentralBaristaTorsoAndHead(
   ctx.lineWidth = OUTLINE_W;
 
   // Neck bow tie
-  ctx.fillStyle = '#F0788C';
+  ctx.fillStyle = outfitPalette.apronBow;
   ctx.beginPath();
   ctx.moveTo(cx, torsoY + 12);
   ctx.lineTo(cx - 11, torsoY + 6);
@@ -2722,45 +2783,60 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fill();
   ctx.stroke();
 
-  // Barista Cap crown
-  ctx.beginPath();
-  ctx.arc(0, -10, 38, Math.PI * 1.03, Math.PI * 1.97, false);
-  ctx.closePath();
-  ctx.fillStyle = '#7D4D4A';
-  ctx.fill();
-  ctx.lineWidth = OUTLINE_W;
-  ctx.stroke();
+  // Headwear: replace the brown uniform cap with a single fitted chibi Santa hat during Noel theme
+  if (hasBaristaSantaHat()) {
+    // Cozy hair dome beneath the brim so there is no gap above the bangs
+    ctx.beginPath();
+    ctx.arc(0, -10, 36.5, Math.PI * 1.04, Math.PI * 1.96, false);
+    ctx.closePath();
+    ctx.fillStyle = '#4B3227';
+    ctx.fill();
+    ctx.lineWidth = OUTLINE_W;
+    ctx.stroke();
 
-  // Cap top button
-  ctx.beginPath();
-  ctx.arc(0, -49, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = '#F7C95B';
-  ctx.fill();
-  ctx.stroke();
+    drawSantaHat(ctx, 0, -11, 1.32, 0.04, elapsedSec * 3.2);
+    if (baristaOutfit.isParty) drawPartyCrown(ctx);
+  } else {
+    // Barista Cap crown
+    ctx.beginPath();
+    ctx.arc(0, -10, 38, Math.PI * 1.03, Math.PI * 1.97, false);
+    ctx.closePath();
+    ctx.fillStyle = '#7D4D4A';
+    ctx.fill();
+    ctx.lineWidth = OUTLINE_W;
+    ctx.stroke();
 
-  if (baristaOutfit.isParty) drawPartyCrown(ctx);
+    // Cap top button
+    ctx.beginPath();
+    ctx.arc(0, -49, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#F7C95B';
+    ctx.fill();
+    ctx.stroke();
 
-  // Pastel visor brim
-  ctx.beginPath();
-  ctx.moveTo(-38, -11);
-  ctx.quadraticCurveTo(0, -22, 42, -11);
-  ctx.quadraticCurveTo(10, -3, -38, -11);
-  ctx.closePath();
-  ctx.fillStyle = '#F4A6BE';
-  ctx.fill();
-  ctx.stroke();
+    if (baristaOutfit.isParty) drawPartyCrown(ctx);
 
-  // Emblem badge
-  ctx.beginPath();
-  ctx.arc(0, -26, 7, 0, Math.PI * 2);
-  ctx.fillStyle = '#FFF9FA';
-  ctx.fill();
-  ctx.lineWidth = 1.9;
-  ctx.stroke();
-  ctx.fillStyle = '#F0788C';
-  ctx.beginPath();
-  ctx.arc(0, -26, 2.8, 0, Math.PI * 2);
-  ctx.fill();
+    // Pastel visor brim
+    ctx.beginPath();
+    ctx.moveTo(-38, -11);
+    ctx.quadraticCurveTo(0, -22, 42, -11);
+    ctx.quadraticCurveTo(10, -3, -38, -11);
+    ctx.closePath();
+    ctx.fillStyle = '#F4A6BE';
+    ctx.fill();
+    ctx.stroke();
+
+    // Emblem badge
+    ctx.beginPath();
+    ctx.arc(0, -26, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFF9FA';
+    ctx.fill();
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+    ctx.fillStyle = '#F0788C';
+    ctx.beginPath();
+    ctx.arc(0, -26, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const danceFace: DanceFace | null = dance && dance.isDancing ? dance.face : null;
   drawCharacterFace(

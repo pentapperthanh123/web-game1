@@ -364,7 +364,6 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'bean',
     hasCreamCap: true,
     hasSteam: true,
-    shakesWhenCold: true,
     keywords: [
       'cà phê kem muối',
       'ca phe kem muoi',

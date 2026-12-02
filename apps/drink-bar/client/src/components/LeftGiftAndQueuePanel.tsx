@@ -2,6 +2,7 @@ import React from 'react';
 import { Crown, Sparkles } from 'lucide-react';
 import { getMessages } from '@shared/i18n';
 import { getRecipeLabel, RECIPE_MAP } from '@shared/recipes';
+import { getDrinkBarTheme } from '@shared/themes';
 import type { DrinkOrder, Language, RecipeId } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 
@@ -111,6 +112,7 @@ const NextQueueStrip: React.FC<{
 
 export const LeftGiftAndQueuePanel: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
+  const themeId = useDrinkBarStore((s) => s.config.themeId);
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
   const hasActiveDrink = useDrinkBarStore((s) => s.activeDrink !== null);
   const activeNickname = useDrinkBarStore((s) => s.activeDrink?.user.nickname ?? '');
@@ -126,6 +128,7 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
   const normalQueue = useDrinkBarStore((s) => s.normalQueue);
 
   const msg = getMessages(language);
+  const theme = getDrinkBarTheme(themeId);
 
   return (
     <section
@@ -133,7 +136,10 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
       className="absolute top-[42px] left-0 right-0 pointer-events-none z-20 flex flex-col"
     >
       {/* Tier 2: Docked Active Brew + Next-Up Strip */}
-      <div className="h-[44px] px-3 bg-[#FFF4F7]/94 border-b-[2px] border-[#3B2820] shadow-[0_2px_0_rgba(59,40,32,0.1)] flex items-center gap-2.5">
+      <div
+        className="h-[44px] px-3 border-b-[2px] border-[#3B2820] shadow-[0_2px_0_rgba(59,40,32,0.1)] flex items-center gap-2.5 transition-colors duration-300"
+        style={{ backgroundColor: theme.palette.dockBg }}
+      >
         <div className="flex-1 min-w-0 flex items-center">
           {hasActiveDrink ? (
             <CompactActiveBrewBar

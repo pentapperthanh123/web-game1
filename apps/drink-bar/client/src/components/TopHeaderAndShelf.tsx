@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Coffee, Crown, Heart, PauseCircle, Sparkles, Users, Zap } from 'lucide-react';
 import { GAMEPLAY_LIMITS, resolveNextLikeMilestoneTarget } from '@shared/config';
 import { getMessages } from '@shared/i18n';
+import { getDrinkBarTheme } from '@shared/themes';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 
 export const TopHeaderAndShelf: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
+  const themeId = useDrinkBarStore((s) => s.config.themeId);
   const todayDoneCount = useDrinkBarStore((s) => s.todayDoneCount);
   const vipCount = useDrinkBarStore((s) => s.vipQueue.length);
   const sessionVipCount = useDrinkBarStore((s) => s.sessionVipCount ?? 0);
@@ -45,6 +47,7 @@ export const TopHeaderAndShelf: React.FC = () => {
   }, [turboUntil]);
 
   const msg = getMessages(language);
+  const theme = getDrinkBarTheme(themeId);
   const totalQueue = vipCount + normalCount;
   const turboRemainingMs = Math.max(0, turboUntil - nowMs);
   const isTurboActive = turboRemainingMs > 0;
@@ -54,10 +57,16 @@ export const TopHeaderAndShelf: React.FC = () => {
   const heartTarget = resolveNextLikeMilestoneTarget(heartCount);
 
   return (
-    <header className="absolute top-0 left-0 right-0 h-[42px] px-3 bg-[#FFF9FA]/95 border-b-[1.5px] border-[#3B2820]/20 pointer-events-none z-20 flex items-center justify-between gap-2">
+    <header
+      className="absolute top-0 left-0 right-0 h-[42px] px-3 border-b-[1.5px] border-[#3B2820]/20 pointer-events-none z-20 flex items-center justify-between gap-2 transition-colors duration-300"
+      style={{ backgroundColor: theme.palette.headerBg }}
+    >
       {/* Left Brand Title & Done Counter */}
       <div className="flex items-center gap-2 min-w-0">
-        <span className="w-6 h-6 rounded-full bg-[#F4A6BE] border-[2px] border-[#3B2820] flex items-center justify-center shrink-0">
+        <span
+          className="w-6 h-6 rounded-full border-[2px] border-[#3B2820] flex items-center justify-center shrink-0 transition-colors duration-300"
+          style={{ backgroundColor: theme.palette.headerAccent }}
+        >
           <Coffee className="w-3.5 h-3.5 text-[#3B2820]" strokeWidth={2.6} />
         </span>
         {isOwnerSignActive && honoraryOwner ? (
@@ -70,8 +79,18 @@ export const TopHeaderAndShelf: React.FC = () => {
             {msg.brandTitle}
           </span>
         )}
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#FDE4EC] border-[1.5px] border-[#3B2820]/30 px-2 py-[3px] text-[11px] font-black leading-none text-[#9E3A5A] shrink-0">
-          <Sparkles className="w-3 h-3 text-[#9E3A5A]" strokeWidth={2.6} />
+        <span
+          className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#3B2820]/30 px-2 py-[3px] text-[11px] font-black leading-none shrink-0 transition-colors duration-300"
+          style={{
+            backgroundColor: theme.palette.headerBadgeBg,
+            color: theme.palette.headerBadgeText,
+          }}
+        >
+          <Sparkles
+            className="w-3 h-3"
+            style={{ color: theme.palette.headerBadgeText }}
+            strokeWidth={2.6}
+          />
           {msg.doneBadge}: {todayDoneCount}
         </span>
 

@@ -1,3 +1,4 @@
+import { DEFAULT_DRINK_BAR_THEME_ID, DRINK_BAR_THEME_STORAGE_KEY } from './themes';
 import type {
   AutoBotPace,
   BaristaExpression,
@@ -37,6 +38,7 @@ export const DRINK_BAR_STORAGE_KEYS = {
   IDLE_AUTO_ORDER: 'drink_bar_idle_auto_order_v1',
   JOIN_GREETING: 'drink_bar_join_greeting_v1',
   FROG_MASCOT: 'drink_bar_frog_mascot_v1',
+  THEME: DRINK_BAR_THEME_STORAGE_KEY,
 } as const;
 
 export const DEFAULT_TIKTOK_USERNAME = 'bap.daily.lifestyle99' as const;
@@ -452,6 +454,14 @@ export const GAMEPLAY_LIMITS = {
     '/audio/kpop-seoul-skyline.mp3',
     '/audio/kpop-sweet-escape.mp3',
   ],
+  // Dedicated Christmas BGM rotation auto-prioritized when the Noel concept is active
+  NOEL_BGM_PLAYLIST: [
+    '/audio/cafe-bgm.mp3',
+    '/audio/noel-2.mp3',
+    '/audio/noel-3.mp3',
+    '/audio/noel-4.mp3',
+    '/audio/noel-angels.mp3',
+  ],
   CAFE_BGM_BASE_GAIN: 0.42,
   CAFE_BGM_DANCE_DUCK_GAIN: 0,
   MANEKI_NEKO_EXCITED_MS: 1500,
@@ -486,8 +496,6 @@ export const SFX_SAMPLES: Readonly<Partial<Record<SfxKind, SfxSampleSpec>>> = {
   whip_froth: { url: FROTHER_SFX_URL, gain: 0.8, minIntervalMs: 0, exclusive: true },
   yawn: { url: '/audio/sfx-yawn.mp3', gain: 0.75, minIntervalMs: 2000 },
   startled: { url: '/audio/sfx-startled.mp3', gain: 0.7, minIntervalMs: 1500 },
-  // Cute energetic girl "Hây!" cheer voice synced to every "HÂY!" shout bubble during dances
-  dance_hey: { url: '/audio/sfx-dance-hey.mp3', gain: 0.72, minIntervalMs: 120 },
 };
 
 /** Synth fallbacks / tails (used when a sample file is not available). */
@@ -695,6 +703,8 @@ export const DEFAULT_DRINK_BAR_CONFIG: DrinkBarConfig = {
   idleAutoOrderUpdatedAt: 0,
   joinGreetingEnabled: ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED,
   joinGreetingUpdatedAt: 0,
+  themeId: DEFAULT_DRINK_BAR_THEME_ID,
+  themeUpdatedAt: 0,
   mishapRatePercent: DEFAULT_MISHAP_RATE,
 };
 

@@ -1,3 +1,4 @@
+import type { DrinkBarThemeId } from './themes';
 import type { TtsEmotion, TtsEngineSettings } from './tts/types';
 export type Language = 'EN' | 'VI';
 
@@ -216,8 +217,7 @@ export type DanceSfxKind =
   | 'dance_wobble_shake'
   | 'dance_meow'
   | 'dance_bubble_rub'
-  | 'dance_chop_thud'
-  | 'dance_hey';
+  | 'dance_chop_thud';
 
 export type SfxKind =
   | 'cup_place'
@@ -433,6 +433,9 @@ export interface DrinkBarConfig {
   /** Auto-greet newly joined viewers when the live room is quiet and the barista is free. */
   joinGreetingEnabled?: boolean;
   joinGreetingUpdatedAt?: number;
+  /** Active visual concept theme (`default` | `noel`, extensible). */
+  themeId?: DrinkBarThemeId;
+  themeUpdatedAt?: number;
   /** Mishap chance per order in percent (0 = off); doubled during an order storm. */
   mishapRatePercent?: number;
 }
@@ -591,6 +594,7 @@ export type DrinkBarAdminActionName =
   | 'SET_ORDERS_PAUSED'
   | 'SET_IDLE_AUTO_ORDER'
   | 'SET_JOIN_GREETING'
+  | 'SET_THEME'
   | 'SPEAK_CUSTOM_TEXT'
   | 'UNLOCK_USER_TOPPINGS'
   | 'TEST_BARISTA_EXPRESSION'
@@ -630,6 +634,8 @@ export interface DrinkBarAdminActionPayload {
   idleAutoOrderUpdatedAt?: number;
   joinGreetingEnabled?: boolean;
   joinGreetingUpdatedAt?: number;
+  themeId?: DrinkBarThemeId;
+  themeUpdatedAt?: number;
   speechText?: string;
   showSpeechBubble?: boolean;
   /** Voice engine chain chosen in the Admin (SET_TTS_SETTINGS). */

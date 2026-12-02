@@ -1,6 +1,7 @@
 import { getMessages } from '@shared/i18n';
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
 import { FROG_MASCOT, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
+import { DEFAULT_DRINK_BAR_THEME_ID } from '@shared/themes';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { getUserBatchCupsCount, normalizeUserId } from '@shared/queue';
 import {
@@ -90,6 +91,7 @@ import {
   resolveShakerMachineFillRatio,
   resolveTargetBaristaX,
   setBaristaPartyOutfit,
+  setBaristaTheme,
   setDanceShoutTexts,
   stepDanceKinematics,
   WAKE_UP_DURATION_MS,
@@ -278,6 +280,7 @@ export class DrinkBarCanvasLoop {
   private visibilityHandler: (() => void) | null = null;
   private lastTickMs = 0;
   private lastSimWallMs = 0;
+  private lastStepDtSec = 1 / 30;
   private elapsedSec = 0;
   private prevStationKey1 = '';
   private lastAmbientSfxSec = 0;
@@ -368,6 +371,7 @@ export class DrinkBarCanvasLoop {
     frogCheer: null,
     frogCupidHit: null,
     isMishapActive: false,
+    themeId: DEFAULT_DRINK_BAR_THEME_ID,
   };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -454,6 +458,7 @@ export class DrinkBarCanvasLoop {
   };
 
   private stepSimulation(dtSec: number): void {
+    this.lastStepDtSec = dtSec;
     this.elapsedSec += dtSec;
 
     const store = useDrinkBarStore.getState();
@@ -704,6 +709,7 @@ export class DrinkBarCanvasLoop {
     );
     this.equipmentState.frogCupidHit = resolveFrogCupidHit(nowEpoch);
     this.equipmentState.isMishapActive = this.baristaFx.mishapKind !== null;
+    this.equipmentState.themeId = state.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID;
 
     if (primary && primary.phase === 'BREWING') {
       if (primary.progress >= GAMEPLAY_LIMITS.TTS_READY_PREWARM_PROGRESS) {
@@ -918,10 +924,11 @@ export class DrinkBarCanvasLoop {
     isDancing: boolean
   ): void {
     // Layer 1: Airy café wall, 2-tier pastel shelves (tea urns, syrup pumps, matcha tin, oatside), pendant lamps
-    drawBarBackdrop(ctx, this.elapsedSec, this.equipmentState);
+    drawBarBackdrop(ctx, this.elapsedSec, this.equipmentState, this.lastStepDtSec);
     // Layer 1b: big-gift show light (golden hour / party) behind the barista
     drawGiftSpectacleBackdrop(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
     setBaristaPartyOutfit(isPartySpectacleActive(state.giftSpectacle, nowEpoch));
+    setBaristaTheme(this.equipmentState.themeId);
 
     const wakeUpProgress =
       this.wakeUpUntil > nowEpoch ? (this.wakeUpUntil - nowEpoch) / WAKE_UP_DURATION_MS : 0;

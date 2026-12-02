@@ -1,5 +1,10 @@
 import { normalizeTtsSettings, storeTtsSettings } from '@shared/tts/ttsSettings';
 import { isFrogMascotTestMode, storeFrogMascotEnabled } from '@shared/frogMascot';
+import {
+  DEFAULT_DRINK_BAR_THEME_ID,
+  isDrinkBarThemeId,
+  type DrinkBarThemeId,
+} from '@shared/themes';
 import { setFrogMascotEnabled, startFrogMascotTest } from '../engine/frogMascotState';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { io, type Socket } from 'socket.io-client';
@@ -99,12 +104,13 @@ function computeSnapshotFingerprint(s: {
     ordersPaused?: boolean;
     idleAutoOrderEnabled?: boolean;
     joinGreetingEnabled?: boolean;
+    themeId?: DrinkBarThemeId;
     unlimitedInventory: boolean;
   };
 }): string {
   const act = s.activeDrink;
   const pctBucket = act ? Math.floor(act.progress / 3) : -1;
-  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pctBucket}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.pendingDances?.length ?? 0}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.danceUntil}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED}|${s.config.unlimitedInventory}`;
+  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pctBucket}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.pendingDances?.length ?? 0}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.danceUntil}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED}|${s.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID}|${s.config.unlimitedInventory}`;
 }
 
 let activeCoreReceiver: DrinkBarCoreReceiver | null = null;
@@ -196,7 +202,10 @@ export class DrinkBarCoreReceiver {
         (next.config.idleAutoOrderUpdatedAt ?? 0) !== (prev.config.idleAutoOrderUpdatedAt ?? 0) ||
         (next.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED) !==
           (prev.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED) ||
-        (next.config.joinGreetingUpdatedAt ?? 0) !== (prev.config.joinGreetingUpdatedAt ?? 0);
+        (next.config.joinGreetingUpdatedAt ?? 0) !== (prev.config.joinGreetingUpdatedAt ?? 0) ||
+        (next.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID) !==
+          (prev.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID) ||
+        (next.config.themeUpdatedAt ?? 0) !== (prev.config.themeUpdatedAt ?? 0);
       if (didImportantFieldChange) {
         this.scheduleImmediateSnapshot();
       }
@@ -514,6 +523,11 @@ export class DrinkBarCoreReceiver {
             payload.joinGreetingEnabled,
             payload.joinGreetingUpdatedAt
           );
+        }
+        break;
+      case 'SET_THEME':
+        if (isDrinkBarThemeId(payload.themeId)) {
+          store.setThemeId(payload.themeId, payload.themeUpdatedAt);
         }
         break;
       case 'SPEAK_CUSTOM_TEXT':
@@ -871,6 +885,8 @@ function isPristineInitialSnapshot(snapshot: {
     idleAutoOrderEnabled?: boolean;
     idleAutoOrderUpdatedAt?: number;
     joinGreetingUpdatedAt?: number;
+    themeId?: DrinkBarThemeId;
+    themeUpdatedAt?: number;
   };
   resetEpoch?: number;
   activeDrink: unknown;
@@ -888,7 +904,9 @@ function isPristineInitialSnapshot(snapshot: {
     (snapshot.config?.ordersPausedUpdatedAt ?? 0) === 0 &&
     !snapshot.config?.idleAutoOrderEnabled &&
     (snapshot.config?.idleAutoOrderUpdatedAt ?? 0) === 0 &&
-    (snapshot.config?.joinGreetingUpdatedAt ?? 0) === 0
+    (snapshot.config?.joinGreetingUpdatedAt ?? 0) === 0 &&
+    (snapshot.config?.themeUpdatedAt ?? 0) === 0 &&
+    (snapshot.config?.themeId ?? DEFAULT_DRINK_BAR_THEME_ID) === DEFAULT_DRINK_BAR_THEME_ID
   );
 }
 

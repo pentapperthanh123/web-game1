@@ -118,6 +118,8 @@ export interface DrinkBarMessages {
   btnTestDance: string;
   liveControlsTitle: string;
   languageLabel: string;
+  themeSwitcherTitle: string;
+  themeSwitcherHint: string;
   brewDurationLabel: string;
   maxOrdersPerUserLabel: string;
   maxOrdersPerUserHint: string;
@@ -371,6 +373,8 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnTestDance: 'Test TikTok Dance',
   liveControlsTitle: 'Live Bar Controls',
   languageLabel: 'Stage Language',
+  themeSwitcherTitle: 'Choose Concept (Theme)',
+  themeSwitcherHint: 'Updates stage & preview live without interrupting orders or dance',
   brewDurationLabel: 'Standard Brew Time',
   maxOrdersPerUserLabel: 'Max Cups / Viewer in Queue',
   maxOrdersPerUserHint: 'How many cups 1 viewer can queue at the same time',
@@ -638,6 +642,8 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnTestDance: 'Test NV Nhảy TikTok',
   liveControlsTitle: 'Điều Khiển Trực Tiếp',
   languageLabel: 'Ngôn ngữ sân khấu',
+  themeSwitcherTitle: 'Chọn Concept (Theme)',
+  themeSwitcherHint: 'Đổi giao diện tức thì, không gián đoạn đơn pha chế & tiết mục nhảy',
   brewDurationLabel: 'Thời lượng chuẩn mỗi ly',
   maxOrdersPerUserLabel: 'Số ly tối đa / 1 người cùng lúc',
   maxOrdersPerUserHint: 'Cho phép 1 khán giả đặt liên tiếp nhiều ly vào hàng chờ',

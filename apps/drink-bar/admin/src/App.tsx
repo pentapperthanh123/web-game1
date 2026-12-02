@@ -20,6 +20,11 @@ import {
 import { getMessages } from '@shared/i18n';
 import { formatBrewStepBadge, getRecipeLabel } from '@shared/recipes';
 import { sharedSoundEngine } from '@shared/soundEngine';
+import {
+  DEFAULT_DRINK_BAR_THEME_ID,
+  isDrinkBarThemeId,
+  type DrinkBarThemeId,
+} from '@shared/themes';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import type {
   AutoBotPace,
@@ -32,13 +37,16 @@ import { AutoBotBarPanel } from './components/AutoBotBarPanel';
 import { LiveControlsPanel } from './components/LiveControlsPanel';
 import { LivePreviewPanel } from './components/LivePreviewPanel';
 import { ManualVoicePanel } from './components/ManualVoicePanel';
+import { ThemeSwitcherCard } from './components/ThemeSwitcherCard';
 import { TtsVoicePanel } from './components/TtsVoicePanel';
 import {
   drinkBarAdminBridge,
   loadStoredIdleAutoOrder,
   loadStoredJoinGreeting,
+  loadStoredTheme,
   saveStoredIdleAutoOrder,
   saveStoredJoinGreeting,
+  saveStoredTheme,
 } from './services/adminBridge';
 import { autoBotBar } from './services/autoBotBar';
 
@@ -50,6 +58,8 @@ export const App: React.FC = () => {
     idleAutoOrderUpdatedAt: 0,
     joinGreetingEnabled: loadStoredJoinGreeting(),
     joinGreetingUpdatedAt: 0,
+    themeId: loadStoredTheme(),
+    themeUpdatedAt: 0,
   }));
   const [liveSnapshot, setLiveSnapshot] = useState<DrinkBarLiveState | null>(null);
   const [tiktokStatus, setTiktokStatus] = useState<TikTokStatusPayload>({
@@ -98,6 +108,14 @@ export const App: React.FC = () => {
       drinkBarAdminBridge.emitAdminAction('SET_JOIN_GREETING', {
         joinGreetingEnabled: false,
         joinGreetingUpdatedAt: 1,
+      });
+    }
+    const storedTheme = loadStoredTheme();
+    sharedSoundEngine.setTheme(storedTheme);
+    if (storedTheme !== DEFAULT_DRINK_BAR_THEME_ID) {
+      drinkBarAdminBridge.emitAdminAction('SET_THEME', {
+        themeId: storedTheme,
+        themeUpdatedAt: 1,
       });
     }
     const offSnapshot = drinkBarAdminBridge.subscribeSnapshot(setLiveSnapshot);
@@ -154,6 +172,23 @@ export const App: React.FC = () => {
       joinGreetingUpdatedAt: snapTs,
     }));
   }, [liveSnapshot, config.joinGreetingUpdatedAt]);
+
+  useEffect(() => {
+    const snapTs = liveSnapshot?.config.themeUpdatedAt ?? 0;
+    const localTs = config.themeUpdatedAt ?? 0;
+    if (!liveSnapshot || snapTs <= localTs) {
+      return;
+    }
+    const nextThemeId: DrinkBarThemeId = isDrinkBarThemeId(liveSnapshot.config.themeId)
+      ? liveSnapshot.config.themeId
+      : DEFAULT_DRINK_BAR_THEME_ID;
+    saveStoredTheme(nextThemeId);
+    setConfig((prev) => ({
+      ...prev,
+      themeId: nextThemeId,
+      themeUpdatedAt: snapTs,
+    }));
+  }, [liveSnapshot, config.themeUpdatedAt]);
 
   // After an admin reload, adopt the overlay's current VIP board choice once instead of the default
   const hasAdoptedOverlayPrefsRef = useRef(false);
@@ -311,6 +346,20 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleChangeTheme = (themeId: DrinkBarThemeId) => {
+    const themeUpdatedAt = Date.now();
+    saveStoredTheme(themeId);
+    setConfig((prev) => ({
+      ...prev,
+      themeId,
+      themeUpdatedAt,
+    }));
+    drinkBarAdminBridge.emitAdminAction('SET_THEME', {
+      themeId,
+      themeUpdatedAt,
+    });
+  };
+
   const msg = getMessages(config.language);
   const isJoinGreetingEnabled =
     config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED;
@@ -452,6 +501,12 @@ export const App: React.FC = () => {
 
         {/* Scrollable Controls Stack */}
         <div className="flex-1 min-h-0 overflow-y-auto bar-scroll px-2 space-y-2.5 pb-2">
+          <ThemeSwitcherCard
+            activeThemeId={config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID}
+            language={config.language}
+            onSelectTheme={handleChangeTheme}
+          />
+
           <AutoBotBarPanel
             language={config.language}
             inventory={liveSnapshot?.inventory ?? null}

@@ -6,6 +6,7 @@ import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { normalizeUserId } from '@shared/queue';
 import { getRecipeLabel } from '@shared/recipes';
+import { getDrinkBarTheme } from '@shared/themes';
 import type { DrinkOrder, FinishedDrink, Language, RecipeId } from '@shared/types';
 import { MiniDrinkSvg } from './MiniDrinkSvg';
 import type { CelebratingGuestState, GuestLaneIndex } from '../store/drinkBarStore';
@@ -1036,10 +1037,39 @@ function resolveGuestRingColor(isSignature: boolean, isVip: boolean): string {
   return OUTLINE_COLOR;
 }
 
-/** Pastel cat-ear card shown on the lobby mat while nobody is queuing (stays inside the mat, above the chat zone). */
-const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = ({ language, ordersPaused }) => {
+const PAUSED_LOBBY_COLORS = {
+  BADGE_BG: '#D9667F',
+  CARD_FROM: '#FFF5F7',
+  CARD_TO: '#FFE8EE',
+  DASHED_BORDER: '#F2B4C4',
+  MEDALLION_FROM: '#FCE1E8',
+  MEDALLION_TO: '#F6C2D0',
+  HEADLINE: '#881337',
+} as const;
+
+/** Cozy chibi café signboard CTA shown on the lobby mat while nobody is queuing. */
+const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = ({
+  language,
+  ordersPaused,
+}) => {
+  const themeId = useDrinkBarStore((s) => s.config.themeId);
+  const theme = getDrinkBarTheme(themeId);
   const msg = getMessages(language);
-  const earFill = ordersPaused ? 'bg-[#F9C6D2]' : 'bg-[#FFD3E0]';
+
+  const badgeBgColor = ordersPaused ? PAUSED_LOBBY_COLORS.BADGE_BG : theme.palette.bannerAccent;
+  const cardFrom = ordersPaused ? PAUSED_LOBBY_COLORS.CARD_FROM : theme.palette.boardBodyFrom;
+  const cardTo = ordersPaused ? PAUSED_LOBBY_COLORS.CARD_TO : theme.palette.boardBodyTo;
+  const dashedBorder = ordersPaused
+    ? PAUSED_LOBBY_COLORS.DASHED_BORDER
+    : theme.palette.boardDashedBorder;
+  const medallionFrom = ordersPaused
+    ? PAUSED_LOBBY_COLORS.MEDALLION_FROM
+    : theme.palette.menuHeaderFrom;
+  const medallionTo = ordersPaused
+    ? PAUSED_LOBBY_COLORS.MEDALLION_TO
+    : theme.palette.menuHeaderTo;
+  const headlineColor = ordersPaused ? PAUSED_LOBBY_COLORS.HEADLINE : OUTLINE_COLOR;
+
   return (
     <section
       className="absolute pointer-events-none z-20 flex items-center justify-center"
@@ -1052,47 +1082,86 @@ const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = 
       aria-label="Empty lobby order guide"
     >
       <div className="relative mt-[6px] animate-lobby-card-float">
-        {/* Cat ears peeking over the card */}
-        <span className={`absolute -top-[10px] left-[30px] w-[24px] h-[24px] rotate-45 rounded-[7px] border-[2.4px] border-[#3B2820] ${earFill}`} />
-        <span className={`absolute -top-[10px] right-[30px] w-[24px] h-[24px] rotate-45 rounded-[7px] border-[2.4px] border-[#3B2820] ${earFill}`} />
-
-        <div
-          className={`relative flex items-center gap-3 rounded-[22px] border-[2.5px] border-[#3B2820] pl-2.5 pr-5 py-2 shadow-[0_3px_0_#3B2820] ${
-            ordersPaused ? 'bg-[#FFF1F3]' : 'bg-[#FFFDF9]'
-          }`}
-        >
-          <div
-            className={`w-[56px] h-[56px] shrink-0 rounded-[16px] border-[2px] border-[#3B2820] flex items-center justify-center ${
-              ordersPaused ? 'bg-[#FDE2E8]' : 'bg-[#FFE4EC]'
-            }`}
+        {/* Centered floating signboard ribbon pill along the top border */}
+        <div className="absolute -top-[12px] left-1/2 -translate-x-1/2 z-20">
+          <span
+            className="relative inline-flex items-center gap-1.5 rounded-full border-[2px] border-[#3B2820] px-3.5 py-[2.5px] text-[10px] font-black uppercase tracking-[0.06em] text-white shadow-[0_2px_0_#3B2820] whitespace-nowrap transition-colors duration-300"
+            style={{ backgroundColor: badgeBgColor }}
           >
-            <MiniDrinkSvg drink={LOBBY_SAMPLE_DRINKS.matcha} sizeClassName="w-[44px] h-[46px]" />
+            <span className="pointer-events-none absolute inset-x-3 top-[1.5px] h-[2px] rounded-full bg-white/35" />
+            <Sparkles className="w-3 h-3 text-[#FFF4B8] shrink-0" strokeWidth={2.8} />
+            <span>{ordersPaused ? msg.ordersPausedLobbyBadge : msg.lobbyIdleBadge}</span>
+            <Sparkles className="w-3 h-3 text-[#FFF4B8] shrink-0" strokeWidth={2.8} />
+          </span>
+        </div>
+
+        {/* Double-framed chibi café card with stitched inner dashed border */}
+        <div
+          className="relative flex items-center gap-3.5 rounded-[20px] border-[2.5px] border-[#3B2820] pt-[16px] pb-[10px] pl-[13px] pr-[18px] shadow-[0_4px_0_#3B2820,0_8px_16px_rgba(59,40,32,0.14)] transition-colors duration-300"
+          style={{ backgroundImage: `linear-gradient(180deg, ${cardFrom}, ${cardTo})` }}
+        >
+          {/* Stitched inner dashed frame matching MENU / DANCE café boards */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[4px] rounded-[15px] border-[1.3px] border-dashed transition-colors duration-300"
+            style={{ borderColor: dashedBorder }}
+          />
+
+          {/* Left framed drink medallion */}
+          <div className="relative shrink-0">
+            <div
+              className="relative w-[58px] h-[58px] rounded-[16px] border-[2.2px] border-[#3B2820] shadow-[0_2.5px_0_#3B2820] flex items-center justify-center transition-colors duration-300"
+              style={{ backgroundImage: `linear-gradient(180deg, ${medallionFrom}, ${medallionTo})` }}
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-[3px] rounded-[11px] bg-white/50"
+              />
+              <MiniDrinkSvg
+                drink={LOBBY_SAMPLE_DRINKS.matcha}
+                sizeClassName="relative z-10 w-[44px] h-[46px]"
+              />
+            </div>
+            <span
+              aria-hidden="true"
+              className="absolute -top-[5px] -right-[5px] w-[17px] h-[17px] rounded-full bg-[#FCE397] border-[1.8px] border-[#3B2820] flex items-center justify-center shadow-[0_1px_0_#3B2820]"
+            >
+              <Sparkles className="w-2.5 h-2.5 text-[#3B2820]" strokeWidth={2.8} />
+            </span>
           </div>
 
-          <div className="flex flex-col items-start gap-[5px]">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border-[2px] border-[#3B2820] px-2.5 py-[2px] text-[10.5px] font-black uppercase tracking-wide text-white shadow-[0_1.5px_0_#3B2820] ${
-                ordersPaused ? 'bg-[#D9667F]' : 'bg-[#F48BA3]'
-              }`}
+          {/* Right call-to-action copy & drink command pills */}
+          <div className="relative z-10 flex flex-col items-start gap-[5px]">
+            <p
+              className="text-[14.5px] font-black leading-[1.15] tracking-tight"
+              style={{ color: headlineColor }}
             >
-              <Sparkles className="w-3 h-3" strokeWidth={2.6} />
-              {ordersPaused ? msg.ordersPausedLobbyBadge : msg.lobbyIdleBadge}
-            </span>
-            <p className={`text-[14.5px] font-black leading-tight tracking-tight ${ordersPaused ? 'text-[#881337]' : 'text-[#5C2A3A]'}`}>
               {ordersPaused ? msg.ordersPausedLobbyHint : msg.lobbyIdleHint}
             </p>
             {!ordersPaused && (
-              <p className="-mt-[3px] text-[11px] font-bold leading-tight text-[#7A5C50]">{LOBBY_IDLE_SUBLINE[language]}</p>
+              <p className="-mt-[2px] text-[10.5px] font-bold leading-none text-[#7A5C50]">
+                {LOBBY_IDLE_SUBLINE[language]}
+              </p>
             )}
             {!ordersPaused && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 pt-[1px]">
                 {LOBBY_SUGGESTED_RECIPES.map((recipeId) => (
                   <span
                     key={recipeId}
-                    className="inline-flex items-center gap-0.5 rounded-full border-[1.6px] border-[#F3B9CB] bg-[#FFF1F6] pl-0.5 pr-2 py-[1px] text-[10.5px] font-extrabold text-[#7A2340] leading-none"
+                    className="inline-flex items-center gap-1 rounded-full border-[1.8px] border-[#3B2820]/70 bg-[#FFFDF9] pl-[3px] pr-2.5 py-[2px] shadow-[0_1.5px_0_rgba(59,40,32,0.2)] transition-colors duration-300"
                   >
-                    <MiniDrinkSvg drink={LOBBY_SAMPLE_DRINKS[recipeId]} sizeClassName="w-[17px] h-[18px]" />
-                    {getRecipeLabel(recipeId, language, true)}
+                    <span
+                      className="w-[19px] h-[19px] rounded-full flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: theme.palette.headerBadgeBg }}
+                    >
+                      <MiniDrinkSvg
+                        drink={LOBBY_SAMPLE_DRINKS[recipeId]}
+                        sizeClassName="w-[15px] h-[16px]"
+                      />
+                    </span>
+                    <span className="text-[10.5px] font-black text-[#3B2820] leading-none whitespace-nowrap">
+                      {getRecipeLabel(recipeId, language, true)}
+                    </span>
                   </span>
                 ))}
               </div>
@@ -1100,13 +1169,14 @@ const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = 
           </div>
         </div>
 
-        {/* Floating charms */}
+        {/* Corner floating charms kept neatly inside mat bounds */}
         <Heart
-          className="absolute -top-[14px] -right-[12px] w-[18px] h-[18px] text-[#3B2820] fill-[#F7A8BF] animate-lobby-charm"
+          className="absolute -top-[8px] -right-[10px] w-[17px] h-[17px] text-[#3B2820] animate-lobby-charm"
+          style={{ fill: theme.palette.headerAccent }}
           strokeWidth={2.2}
         />
         <Sparkles
-          className="absolute -bottom-[10px] -left-[12px] w-[16px] h-[16px] text-[#3B2820] fill-[#FCE397] animate-lobby-charm [animation-delay:1.1s]"
+          className="absolute -bottom-[7px] -left-[9px] w-[15px] h-[15px] text-[#3B2820] fill-[#FCE397] animate-lobby-charm [animation-delay:1.1s]"
           strokeWidth={2.2}
         />
       </div>

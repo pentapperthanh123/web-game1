@@ -14,6 +14,13 @@ import { MENU_RECIPE_LIST, RECIPE_MAP } from '@shared/recipes';
 import { buildVirtualGuestAvatarUrl, buildVirtualGuestId, pickVirtualGuestName } from '@shared/virtualGuests';
 import { isRecipeAvailable } from '@shared/inventory';
 import { shouldAcceptExternalSnapshot } from '@shared/queue';
+import {
+  DEFAULT_DRINK_BAR_THEME_ID,
+  isDrinkBarThemeId,
+  readStoredDrinkBarTheme,
+  saveStoredDrinkBarTheme,
+  type DrinkBarThemeId,
+} from '@shared/themes';
 import type { FrogMascotTestMode } from '@shared/frogMascot';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
@@ -63,7 +70,7 @@ function randomGuestProfile(): ViewerProfile {
 function computeAdminSnapshotKey(s: DrinkBarLiveState): string {
   const act = s.activeDrink;
   const pct = act ? Math.floor(act.progress / 3) : -1;
-  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pct}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.finishedShelf.length}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.config.language}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED}|${s.config.unlimitedInventory}|${s.config.maxOrdersPerUser}`;
+  return `${s.resetEpoch ?? 0}|${act?.orderId ?? ''}|${pct}|${act?.phase ?? ''}|${s.vipQueue.length}|${s.normalQueue.length}|${s.finishedShelf.length}|${s.todayDoneCount}|${s.sessionVipCount ?? 0}|${s.heartGoalProgress ?? 0}|${s.bartenderMood}|${s.config.language}|${s.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID}|${s.config.brewDurationSec}|${Boolean(s.config.ordersPaused)}|${Boolean(s.config.idleAutoOrderEnabled)}|${s.config.joinGreetingEnabled ?? ROOM_JOIN_GREETING_RULES.DEFAULT_ENABLED}|${s.config.unlimitedInventory}|${s.config.maxOrdersPerUser}`;
 }
 
 class DrinkBarAdminBridge {
@@ -78,6 +85,7 @@ class DrinkBarAdminBridge {
   private localOrdersPaused: { value: boolean; updatedAt: number } | null = null;
   private localIdleAutoOrder: { value: boolean; updatedAt: number } | null = null;
   private localJoinGreeting: { value: boolean; updatedAt: number } | null = null;
+  private localTheme: { value: DrinkBarThemeId; updatedAt: number } | null = null;
   private lastStatus: TikTokStatusPayload = {
     status: 'DISCONNECTED',
     username: '',
@@ -298,6 +306,29 @@ class DrinkBarAdminBridge {
         updatedAt: incomingJoinGreetTs,
       };
     }
+
+    const incomingThemeTs = resolvedIncoming.config.themeUpdatedAt ?? 0;
+    const incomingThemeVal: DrinkBarThemeId = isDrinkBarThemeId(resolvedIncoming.config.themeId)
+      ? resolvedIncoming.config.themeId
+      : DEFAULT_DRINK_BAR_THEME_ID;
+    if (this.localTheme && incomingThemeTs < this.localTheme.updatedAt) {
+      resolvedIncoming = {
+        ...resolvedIncoming,
+        config: {
+          ...resolvedIncoming.config,
+          themeId: this.localTheme.value,
+          themeUpdatedAt: this.localTheme.updatedAt,
+        },
+      };
+    } else if (
+      incomingThemeTs > (this.localTheme?.updatedAt ?? 0) ||
+      (!this.localTheme && incomingThemeVal !== DEFAULT_DRINK_BAR_THEME_ID)
+    ) {
+      this.localTheme = {
+        value: incomingThemeVal,
+        updatedAt: incomingThemeTs,
+      };
+    }
     const nextKey = computeAdminSnapshotKey(resolvedIncoming);
     this.latestSnapshot = resolvedIncoming;
     if (nextKey === this.latestSnapshotKey) {
@@ -383,6 +414,9 @@ class DrinkBarAdminBridge {
     if (typeof payload.micMode === 'boolean') {
       sharedSoundEngine.setMicMode(payload.micMode);
     }
+    if (isDrinkBarThemeId(payload.themeId)) {
+      sharedSoundEngine.setTheme(payload.themeId);
+    }
   }
 
   public emitAdminAction(
@@ -439,6 +473,23 @@ class DrinkBarAdminBridge {
             ...this.latestSnapshot.config,
             joinGreetingEnabled: payload.joinGreetingEnabled,
             joinGreetingUpdatedAt: updatedAt,
+          },
+        };
+      }
+    }
+    if (action === 'SET_THEME' && isDrinkBarThemeId(payload?.themeId)) {
+      const updatedAt = payload.themeUpdatedAt ?? Date.now();
+      this.localTheme = {
+        value: payload.themeId,
+        updatedAt,
+      };
+      if (this.latestSnapshot) {
+        this.latestSnapshot = {
+          ...this.latestSnapshot,
+          config: {
+            ...this.latestSnapshot.config,
+            themeId: payload.themeId,
+            themeUpdatedAt: updatedAt,
           },
         };
       }
@@ -705,6 +756,14 @@ export function saveStoredJoinGreeting(enabled: boolean): void {
   } catch {
     // Ignore localStorage errors
   }
+}
+
+export function loadStoredTheme(): DrinkBarThemeId {
+  return readStoredDrinkBarTheme();
+}
+
+export function saveStoredTheme(themeId: DrinkBarThemeId): void {
+  saveStoredDrinkBarTheme(themeId);
 }
 
 /** Show / hide the sunflower frog on the espresso machine (overlay keeps it in its own localStorage). */
