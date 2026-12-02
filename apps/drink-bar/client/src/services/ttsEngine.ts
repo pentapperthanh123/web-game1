@@ -3,6 +3,9 @@ import { GAMEPLAY_LIMITS } from '@shared/config';
 import {
   formatMultiDrinkLabel,
   formatTtsDonateMessage,
+  formatTtsGiftSpectacleMessage,
+  formatTtsGiftThanksMessage,
+  formatTtsSocialThanksMessage,
   formatTtsFatigueMessage,
   ensureTtsMentionsCupLabel,
   formatDrinkOrderLabel,
@@ -38,8 +41,10 @@ import { sharedTtsPlayer, selectPreferredSpeechVoice } from '@shared/ttsPlayer';
 import type {
   DanceStyle,
   DrinkBarSyncMessage,
+  GiftSpectacleKind,
   IceLevel,
   Language,
+  SocialActionKind,
   MishapKind,
   RecipeId,
   RushBanterKind,
@@ -848,6 +853,61 @@ class DrinkBarTtsEngine {
       text,
       language,
       preemptCurrent: shouldPreempt,
+    });
+  }
+
+  /** Spoken thanks for a batch of follows / shares; skipped while an order storm keeps the barista busy. */
+  public enqueueSocialThanks(
+    kind: SocialActionKind,
+    names: readonly string[],
+    total: number,
+    language: Language = this.language
+  ): void {
+    if (!this.enabled || this.isOrderStormActive) return;
+    this.isBaristaDozing = false;
+    this.interruptIdle();
+    this.enqueue({
+      priority: PRIORITY_ORDER_DELIVER,
+      slotKind: 'order',
+      text: formatTtsSocialThanksMessage(kind, names, total, language),
+      language,
+    });
+  }
+
+  /** Big-gift show announcement (golden hour, shop party, honorary owner); queued after the gift's thank-you. */
+  public enqueueGiftSpectacle(
+    kind: GiftSpectacleKind,
+    nickname: string,
+    language: Language = this.language
+  ): void {
+    if (!this.enabled) return;
+    this.isBaristaDozing = false;
+    this.interruptIdle();
+    this.enqueue({
+      priority: PRIORITY_DONATE,
+      slotKind: 'donate',
+      text: formatTtsGiftSpectacleMessage(kind, nickname, language),
+      language,
+      preemptCurrent: false,
+    });
+  }
+
+  /** Thank-you without a dance: a finished gift combo, or a gift that arrived while the dance queue was full. */
+  public enqueueGiftThanks(
+    nickname: string,
+    language: Language = this.language,
+    giftName?: string,
+    count?: number
+  ): void {
+    if (!this.enabled) return;
+    this.isBaristaDozing = false;
+    this.interruptIdle();
+    this.enqueue({
+      priority: PRIORITY_DONATE,
+      slotKind: 'donate',
+      text: formatTtsGiftThanksMessage(nickname, language, giftName, count),
+      language,
+      preemptCurrent: false,
     });
   }
 

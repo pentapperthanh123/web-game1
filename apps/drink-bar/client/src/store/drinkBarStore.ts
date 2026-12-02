@@ -14,6 +14,9 @@ import {
   advanceDrinkBarTick,
   applyChatToState,
   applyGiftToState,
+  applySocialToState,
+  clearHonoraryOwnerOnState,
+  type GiftComboInfo,
   applyLikesToState,
   completeActiveDrink,
   createEmptyResetDrinkBarState,
@@ -46,6 +49,7 @@ import type {
   Language,
   NormalizedLiveEvent,
   RecipeId,
+  SocialActionKind,
   ToppingId,
   ViewerProfile,
 } from '@shared/types';
@@ -230,6 +234,15 @@ function runTtsSideEffect(
   }
   if (hint.kind === 'leaderboard_top1_changed') {
     drinkBarTts.enqueueTop1ThroneChanged(hint.nickname, lang);
+    return;
+  }
+  if (hint.kind === 'gift_thanks' || hint.kind === 'gift_combo') {
+    drinkBarTts.enqueueGiftThanks(hint.nickname, lang, hint.giftName, hint.giftCount);
+    return;
+  }
+  // Follow / share thanks stay quiet while a dance plays (the banner already thanked them)
+  if (hint.kind === 'social_thanks' && hint.socialKind && hint.socialNames && Date.now() >= state.danceUntil) {
+    drinkBarTts.enqueueSocialThanks(hint.socialKind, hint.socialNames, hint.socialTotal ?? hint.socialNames.length, lang);
   }
 }
 
@@ -264,6 +277,10 @@ function runSideEffects(
     effects,
     effects.pendingDance ? onActivatePendingDance : undefined
   );
+  if (effects.spectacle) {
+    drinkBarAudio.play('signature', state.danceTier, state.danceStyle);
+    drinkBarTts.enqueueGiftSpectacle(effects.spectacle.kind, effects.spectacle.nickname, state.config.language);
+  }
   if (effects.burstKind) {
     const isCompletion =
       effects.burstKind === 'complete' || effects.burstKind === 'signature';
@@ -493,13 +510,17 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   departingGuests: DepartingGuest[];
   /** Admin "Test Biểu Cảm" request (overlay-only, never relayed in live snapshots). */
   baristaExpressionTest: { expression: BaristaExpression; requestedAt: number } | null;
-  /** Latest ordered drink: the MENU board jumps to its tab and lights its pill (MENU_ORDER_SPOTLIGHT_MS). */
-  menuOrderSpotlight: { recipeId: RecipeId; at: number } | null;
   testBaristaExpression: (expression: BaristaExpression) => void;
   tick: (dtSec: number) => void;
   processChat: (user: ViewerProfile, text: string) => void;
   processLikes: (count: number) => void;
-  processGift: (user: ViewerProfile, coins: number, eventId?: string, giftName?: string) => void;
+  processGift: (
+    user: ViewerProfile,
+    coins: number,
+    eventId?: string,
+    giftName?: string,
+    combo?: GiftComboInfo
+  ) => void;
   updateViewerCount: (viewerCount: number) => void;
   processRoomJoin: (
     user: ViewerProfile,
@@ -529,6 +550,8 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   activatePendingDance: () => void;
   triggerRushFatigue: () => void;
   triggerTurboBoost: () => void;
+  clearHonoraryOwner: () => void;
+  processSocial: (user: ViewerProfile, kind: SocialActionKind) => void;
   triggerTikTokDance: (tier?: GiftTier, danceStyle?: DanceStyle) => void;
   restockRecipe: (recipeId: RecipeId, addMl?: number) => void;
   restockAll: () => void;
@@ -745,7 +768,9 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       prevStore.todayDoneCount === nextState.todayDoneCount &&
       prevStore.speedBoostUntil === nextState.speedBoostUntil &&
       prevStore.waveUntil === nextState.waveUntil &&
-      prevStore.danceUntil === nextState.danceUntil
+      prevStore.danceUntil === nextState.danceUntil &&
+      prevStore.giftBursts === nextState.giftBursts &&
+      prevStore.socialThanks === nextState.socialThanks
     ) {
       return;
     }
@@ -993,7 +1018,6 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     celebratingByOrderId: {},
     departingGuests: [],
     baristaExpressionTest: null,
-    menuOrderSpotlight: null,
 
     testBaristaExpression: (expression) => {
       set({ baristaExpressionTest: { expression, requestedAt: Date.now() } });
@@ -1024,10 +1048,6 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const { state, effects } = applyChatToState(get().getSnapshot(), user, text, now);
       commitLiveState(state, effects);
       runSideEffects(state, effects);
-      // Chat and Admin "+1 Order" both land here: point the MENU board at the drink just ordered
-      if (effects.ttsHint?.kind === 'order' && effects.ttsHint.recipeId) {
-        set({ menuOrderSpotlight: { recipeId: effects.ttsHint.recipeId, at: now } });
-      }
     },
 
     processLikes: (count) => {
@@ -1043,10 +1063,10 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       runSideEffects(state, effects);
     },
 
-    processGift: (user, coins, eventId, giftName) => {
+    processGift: (user, coins, eventId, giftName, combo) => {
       const now = Date.now();
       const currSnapshot = get().getSnapshot();
-      const { state, effects } = applyGiftToState(currSnapshot, user, coins, now, eventId, giftName);
+      const { state, effects } = applyGiftToState(currSnapshot, user, coins, now, eventId, giftName, combo);
       if (state === currSnapshot) return;
       commitLiveState(state, effects);
       runSideEffects(state, effects, () => get().activatePendingDance());
@@ -1351,6 +1371,18 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const now = Date.now();
       const { state, effects } = triggerManualRushFatigue(get().getSnapshot(), now);
       commitLiveState(state, effects);
+    },
+
+    processSocial: (user, kind) => {
+      const currSnapshot = get().getSnapshot();
+      const { state, effects } = applySocialToState(currSnapshot, user, kind, Date.now());
+      if (state === currSnapshot) return;
+      commitLiveState(state, effects);
+      runSideEffects(state, effects);
+    },
+
+    clearHonoraryOwner: () => {
+      commitLiveState(clearHonoraryOwnerOnState(get().getSnapshot(), Date.now()));
     },
 
     triggerTurboBoost: () => {
@@ -1721,6 +1753,11 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         pendingDances: s.pendingDances ?? [],
         vipLeaderboard: s.vipLeaderboard ?? [],
         recentGiftEventIds: s.recentGiftEventIds ?? [],
+        giftBursts: s.giftBursts ?? [],
+        giftSpectacle: s.giftSpectacle ?? null,
+        honoraryOwner: s.honoraryOwner ?? null,
+        socialThanks: s.socialThanks ?? null,
+        socialThanksLog: s.socialThanksLog ?? [],
         giftCheerAt: s.giftCheerAt,
         giftCheerTier: s.giftCheerTier,
         guestBubbles: s.guestBubbles,

@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { MessageCircle, Music, UserPlus, type LucideIcon } from 'lucide-react';
-import { MENU_ORDER_SPOTLIGHT_MS, MENU_TAB_CYCLE_MS } from '@shared/config';
+import { MENU_TAB_CYCLE_MS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getDanceDisplayName, getMessages } from '@shared/i18n';
-import { DRINK_CATEGORIES, getRecipesByCategory, RECIPE_MAP } from '@shared/recipes';
+import { DRINK_CATEGORIES, getRecipesByCategory } from '@shared/recipes';
 import { ToppingProductThumb } from '@shared/ToppingProductThumb';
 import { TOPPING_LIST } from '@shared/toppings';
-import type { DanceStyle, RecipeId } from '@shared/types';
+import type { DanceStyle } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 // Real TikTok gift icons (1 / 5 / 10 coins), bundled so the stage never depends on TikTok's CDN
 import GIFT_IMAGE_ROSE from '@shared/assets/gifts/rose.webp';
@@ -34,8 +34,6 @@ const DANCE_GUIDE_ROWS: readonly DanceGuideRow[] = [
 ];
 
 const BOARD_OUTLINE = '#3B2820';
-/** Pastel background of the MENU pill that was just ordered. */
-const MENU_SPOTLIGHT_PILL_BG = '#FFE3EC';
 
 interface WallSignHangerProps {
   width?: number;
@@ -151,31 +149,16 @@ const CafeBoard: React.FC<CafeBoardProps> = ({
 
 export const LeftCtaGuidePanel: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
-  const orderSpotlight = useDrinkBarStore((s) => s.menuOrderSpotlight);
   const [slideIndex, setSlideIndex] = useState<number>(0);
-  const [spotlightRecipeId, setSpotlightRecipeId] = useState<RecipeId | null>(null);
   const msg = getMessages(language);
 
-  // A fresh order (chat or Admin) jumps to its category tab and lights its pill
+  // Auto-flip through the tabs (orders never move the board)
   useEffect(() => {
-    if (!orderSpotlight) return undefined;
-    const categoryIndex = DRINK_CATEGORIES.findIndex(
-      (category) => category.id === RECIPE_MAP[orderSpotlight.recipeId]?.category
-    );
-    if (categoryIndex >= 0) setSlideIndex(categoryIndex);
-    setSpotlightRecipeId(orderSpotlight.recipeId);
-    const timerId = window.setTimeout(() => setSpotlightRecipeId(null), MENU_ORDER_SPOTLIGHT_MS);
-    return () => window.clearTimeout(timerId);
-  }, [orderSpotlight]);
-
-  // Auto-flip through the tabs; paused while a pill is lit, restarted after every flip or jump
-  useEffect(() => {
-    if (spotlightRecipeId) return undefined;
     const timerId = window.setTimeout(() => {
       setSlideIndex((prev) => (prev + 1) % DRINK_CATEGORIES.length);
     }, MENU_TAB_CYCLE_MS);
     return () => window.clearTimeout(timerId);
-  }, [slideIndex, spotlightRecipeId]);
+  }, [slideIndex]);
 
   const activeCategory = DRINK_CATEGORIES[slideIndex] ?? DRINK_CATEGORIES[0];
   const categoryRecipes = getRecipesByCategory(activeCategory.id);
@@ -224,28 +207,21 @@ export const LeftCtaGuidePanel: React.FC = () => {
 
               {/* Auto-sliding 2-column drink pills */}
               <div key={activeCategory.id} className="grid grid-cols-2 gap-[4px] animate-order-slide">
-                {categoryRecipes.map((recipe) => {
-                  const isSpotlit = recipe.id === spotlightRecipeId;
-                  return (
-                    <div
-                      key={recipe.id}
-                      className={`flex items-center justify-start gap-1 px-1 rounded-[8px] overflow-hidden h-[36px] ${
-                        isSpotlit
-                          ? 'border-[1.6px] border-[#E84A6F] animate-menu-spotlight'
-                          : 'border border-[#3B2820]/15'
-                      }`}
-                      style={{ backgroundColor: isSpotlit ? MENU_SPOTLIGHT_PILL_BG : activeCategory.pillBg }}
-                    >
-                      <span className="w-[22px] h-[32px] shrink-0 flex items-center justify-center">
-                        <DrinkProductThumb recipeId={recipe.id} alt={recipe.menuCommand} tight />
-                      </span>
-                      {/* Nunito: Fredoka has no Vietnamese glyphs, so accented names would lose their marks */}
-                      <span className="font-black text-[11px] tracking-tight text-[#3B2820] leading-[1.15] break-words line-clamp-2 min-w-0">
-                        {recipe.menuCommand}
-                      </span>
-                    </div>
-                  );
-                })}
+                {categoryRecipes.map((recipe) => (
+                  <div
+                    key={recipe.id}
+                    className="flex items-center justify-start gap-1 px-1 rounded-[8px] overflow-hidden h-[36px] border border-[#3B2820]/15"
+                    style={{ backgroundColor: activeCategory.pillBg }}
+                  >
+                    <span className="w-[22px] h-[32px] shrink-0 flex items-center justify-center">
+                      <DrinkProductThumb recipeId={recipe.id} alt={recipe.menuCommand} tight />
+                    </span>
+                    {/* Nunito: Fredoka has no Vietnamese glyphs, so accented names would lose their marks */}
+                    <span className="font-black text-[11px] tracking-tight text-[#3B2820] leading-[1.15] break-words line-clamp-2 min-w-0">
+                      {recipe.menuCommand}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           </CafeBoard>

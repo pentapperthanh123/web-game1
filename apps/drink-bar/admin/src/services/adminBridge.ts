@@ -933,6 +933,24 @@ export function triggerGiftLargeSimulation(
   });
 }
 
+/** Admin test for the big-gift shows: one gift worth `coins` (100 golden hour, 500 shop party, 1000 honorary owner). */
+export function triggerGiftSpectacleSimulation(coins: number, preferredName?: string): void {
+  const user = pickGiftDonorProfile('SIMULATOR', preferredName);
+  drinkBarAdminBridge.emitLiveEvent({
+    type: 'GIFT',
+    source: 'SIMULATOR',
+    timestamp: Date.now(),
+    user,
+    giftName: `Spectacle Test (${coins} Coins)`,
+    coinValue: coins,
+    repeatCount: 1,
+  });
+}
+
+export function triggerClearHonoraryOwner(): void {
+  drinkBarAdminBridge.emitAdminAction('CLEAR_HONORARY_OWNER');
+}
+
 export function triggerGiftSuperSimulation(
   source: 'SIMULATOR' | 'AUTOBOT' = 'SIMULATOR',
   preferredName?: string

@@ -190,6 +190,17 @@ export interface DrinkBarMessages {
   danceNameApt: string;
   /** How the voice reads the APT dance name: the letters one by one, not the word "apt". */
   danceNameAptSpoken: string;
+  /** Big-gift show banners (see GIFT_SPECTACLE_LADDER). */
+  spectacleGoldenHour: string;
+  spectacleShopParty: string;
+  spectacleHonoraryOwner: string;
+  /** Shop sign while an honorary owner is named; `{name}` is the donor. */
+  honoraryBrandTitle: string;
+  /** Admin test buttons for the big-gift shows. */
+  btnSpectacle100: string;
+  btnSpectacle500: string;
+  btnSpectacle1000: string;
+  btnClearHonoraryOwner: string;
   /** Shout bubble of the APT. hand-stack dance. */
   danceAptShout: string;
   /** Chant word popping out of the fist in the Hây Hây dance. */
@@ -452,6 +463,14 @@ const EN_MESSAGES: DrinkBarMessages = {
   danceNameCuoiNgua: 'Horse Ride',
   danceNameApt: 'APT Hand Stack',
   danceNameAptSpoken: 'A P T Hand Stack',
+  spectacleGoldenHour: 'GOLDEN HOUR',
+  spectacleShopParty: 'SHOP PARTY',
+  spectacleHonoraryOwner: 'HONORARY OWNER',
+  honoraryBrandTitle: "{name}'S CAFÉ",
+  btnSpectacle100: 'Golden Hour (100 coins)',
+  btnSpectacle500: 'Shop Party (500 coins)',
+  btnSpectacle1000: 'Honorary Owner (1000 coins)',
+  btnClearHonoraryOwner: 'Clear honorary owner',
   danceAptShout: 'APT!',
   danceHayShout: 'HEY!',
   ttsIdlePhrases: getBaristaPhrases('EN', 'idle'),
@@ -711,6 +730,14 @@ const VI_MESSAGES: DrinkBarMessages = {
   danceNameCuoiNgua: 'Cưỡi Ngựa',
   danceNameApt: 'Chồng Tay APT',
   danceNameAptSpoken: 'Chồng Tay A Pê Tê',
+  spectacleGoldenHour: 'GIỜ VÀNG',
+  spectacleShopParty: 'TIỆC CẢ QUÁN',
+  spectacleHonoraryOwner: 'CHỦ QUÁN DANH DỰ',
+  honoraryBrandTitle: 'QUÁN CỦA {name}',
+  btnSpectacle100: 'Giờ vàng (100 xu)',
+  btnSpectacle500: 'Tiệc cả quán (500 xu)',
+  btnSpectacle1000: 'Chủ quán danh dự (1000 xu)',
+  btnClearHonoraryOwner: 'Tắt chủ quán danh dự',
   danceAptShout: 'APT!',
   danceHayShout: 'HÂY!',
   ttsIdlePhrases: getBaristaPhrases('VI', 'idle'),
@@ -2195,6 +2222,115 @@ export function formatTurboActivatedSpeechBubble(language: Language): string {
     return '100 ❤️! TURBO MODE ON ⚡🔥';
   }
   return 'Đủ 100 ❤️! SIÊU TỐC ⚡🔥';
+}
+
+/** TikTok gift names are short Latin labels ("Rose", "Finger Heart"); keep letters, digits and spaces only. */
+function sanitizeTtsGiftName(giftName: string): string {
+  return giftName
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/[^\p{L}\p{N} ]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 24);
+}
+
+/**
+ * Thank-you without a dance: a finished gift combo ("thanks for 30 Rose") when `count` is given, otherwise a
+ * gift that arrived while the dance queue was full.
+ */
+export function formatTtsGiftThanksMessage(
+  nickname: string,
+  language: Language,
+  giftName?: string,
+  count?: number
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  const cleanGift = giftName ? sanitizeTtsGiftName(giftName) : '';
+  if (count && count > 1) {
+    const giftLabel = cleanGift || (language === 'EN' ? 'gifts' : 'món quà');
+    if (language === 'EN') {
+      return pickRandomVariant([
+        `Wow, ${cleanName} sent ${count} ${giftLabel}! Thank you so much!`,
+        `A ${count} ${giftLabel} combo from ${cleanName}! You're amazing!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Trời ơi ${cleanName} tặng liền ${count} ${giftLabel} luôn! Cảm ơn bạn nhiều lắm nha!`,
+      `Combo ${count} ${giftLabel} từ ${cleanName} nè cả nhà ơi! Thương ghê luôn á!`,
+    ]);
+  }
+  if (language === 'EN') {
+    return pickRandomVariant([
+      `Thank you ${cleanName} for the gift!`,
+      `${cleanName}, thank you so much for the sweet gift!`,
+    ]);
+  }
+  return pickRandomVariant([
+    `Cảm ơn ${cleanName} đã tặng quà nha!`,
+    `Quà của ${cleanName} nè, cảm ơn bạn yêu nhiều lắm!`,
+  ]);
+}
+
+/** Short speech-banner text for a follow / share batch: "Cảm ơn Lan, Minh +3 bạn đã follow!". */
+export function formatSocialThanksSpeech(
+  kind: 'FOLLOW' | 'SHARE',
+  names: readonly string[],
+  total: number,
+  language: Language
+): string {
+  const extra = total - names.length;
+  const who = names.join(', ') + (extra > 0 ? (language === 'EN' ? ` +${extra}` : ` +${extra} bạn`) : '');
+  if (language === 'EN') {
+    return kind === 'FOLLOW' ? `Thanks ${who} for the follow!` : `Thanks ${who} for sharing!`;
+  }
+  return kind === 'FOLLOW' ? `Cảm ơn ${who} đã follow!` : `Cảm ơn ${who} đã chia sẻ live!`;
+}
+
+/** Spoken thanks for a follow / share batch, with a nudge for the free toppings a follow unlocks. */
+export function formatTtsSocialThanksMessage(
+  kind: 'FOLLOW' | 'SHARE',
+  names: readonly string[],
+  total: number,
+  language: Language
+): string {
+  const clean = names.map((n) => sanitizeTtsNickname(n, language));
+  const extra = total - clean.length;
+  const andWord = language === 'EN' ? 'and' : 'và';
+  let who = clean.join(` ${andWord} `);
+  if (extra > 0) who = `${clean.join(', ')} ${andWord} ${extra} ${language === 'EN' ? 'more friends' : 'bạn nữa'}`;
+  if (language === 'EN') {
+    return kind === 'FOLLOW'
+      ? `Thank you ${who} for following the shop! Followers get free toppings, enjoy!`
+      : `Thank you ${who} for sharing the live! More friends, more fun!`;
+  }
+  return kind === 'FOLLOW'
+    ? `Cảm ơn ${who} đã follow quán nha! Follow là được mở topping miễn phí đó!`
+    : `Cảm ơn ${who} đã chia sẻ live nha! Rủ thêm bạn vào quẩy cho vui nè!`;
+}
+
+/** Announcement when a big-gift show starts. */
+export function formatTtsGiftSpectacleMessage(
+  kind: 'GOLDEN_HOUR' | 'SHOP_PARTY' | 'HONORARY_OWNER',
+  nickname: string,
+  language: Language
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  if (language === 'EN') {
+    if (kind === 'GOLDEN_HOUR') {
+      return `Golden hour, thanks to ${cleanName}! Every drink is brewed double fast for a whole minute!`;
+    }
+    if (kind === 'SHOP_PARTY') {
+      return `Party time! ${cleanName} just threw a party for the whole shop! Every waiting cup gets the glow upgrade!`;
+    }
+    return `Everyone, please welcome ${cleanName}, our honorary shop owner! This café carries your name now!`;
+  }
+  if (kind === 'GOLDEN_HOUR') {
+    return `Giờ vàng bắt đầu nhờ ${cleanName} nè cả nhà! Một phút pha siêu tốc cho tất cả mọi người luôn!`;
+  }
+  if (kind === 'SHOP_PARTY') {
+    return `Quẩy thôi! ${cleanName} vừa mở tiệc cho cả quán rồi! Ly nào đang chờ cũng được nâng cấp phát sáng hết nha!`;
+  }
+  return `Xin chào chủ quán danh dự ${cleanName}! Từ giờ quán mang tên của bạn luôn nha cả nhà ơi!`;
 }
 
 export function formatTtsTop1ThroneChangedMessage(

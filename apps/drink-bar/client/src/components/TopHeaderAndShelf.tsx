@@ -13,7 +13,18 @@ export const TopHeaderAndShelf: React.FC = () => {
   const heartGoalProgress = useDrinkBarStore((s) => s.heartGoalProgress ?? 0);
   const turboUntil = useDrinkBarStore((s) => s.turboUntil ?? 0);
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
+  const honoraryOwner = useDrinkBarStore((s) => s.honoraryOwner ?? null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [isOwnerSignActive, setIsOwnerSignActive] = useState<boolean>(false);
+
+  // The shop sign carries the honorary owner's name until their time runs out
+  useEffect(() => {
+    const remainingMs = honoraryOwner ? honoraryOwner.until - Date.now() : 0;
+    setIsOwnerSignActive(remainingMs > 0);
+    if (remainingMs <= 0) return undefined;
+    const timer = window.setTimeout(() => setIsOwnerSignActive(false), remainingMs);
+    return () => window.clearTimeout(timer);
+  }, [honoraryOwner]);
 
   useEffect(() => {
     const current = Date.now();
@@ -49,9 +60,16 @@ export const TopHeaderAndShelf: React.FC = () => {
         <span className="w-6 h-6 rounded-full bg-[#F4A6BE] border-[2px] border-[#3B2820] flex items-center justify-center shrink-0">
           <Coffee className="w-3.5 h-3.5 text-[#3B2820]" strokeWidth={2.6} />
         </span>
-        <span className="font-display font-bold text-[15.5px] tracking-wide leading-none text-[#3B2820] truncate">
-          {msg.brandTitle}
-        </span>
+        {isOwnerSignActive && honoraryOwner ? (
+          <span className="inline-flex items-center gap-1 min-w-0 font-black text-[14px] tracking-wide leading-[1.3] text-[#6B1F8A] truncate">
+            <Crown className="w-3.5 h-3.5 shrink-0 text-[#B57400]" strokeWidth={2.8} />
+            <span className="truncate">{msg.honoraryBrandTitle.replace('{name}', honoraryOwner.nickname.toUpperCase())}</span>
+          </span>
+        ) : (
+          <span className="font-display font-bold text-[15.5px] tracking-wide leading-none text-[#3B2820] truncate">
+            {msg.brandTitle}
+          </span>
+        )}
         <span className="inline-flex items-center gap-1 rounded-full bg-[#FDE4EC] border-[1.5px] border-[#3B2820]/30 px-2 py-[3px] text-[11px] font-black leading-none text-[#9E3A5A] shrink-0">
           <Sparkles className="w-3 h-3 text-[#9E3A5A]" strokeWidth={2.6} />
           {msg.doneBadge}: {todayDoneCount}

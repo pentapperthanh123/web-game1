@@ -48,6 +48,12 @@ const OUTLINE_MEDIUM = 2.5;
 export const BAR_STATION_COORDS = {
   SHAKER_X: 56,
   SHAKER_RIGHT_CLAMP_X: 76,
+  /** Shaker machine start button (panel at the top-left of the machine) and its right edge. */
+  SHAKER_START_BTN_X: 25,
+  SHAKER_START_BTN_Y: COUNTER_TOP_Y - 72,
+  SHAKER_MACHINE_RIGHT_X: 100,
+  /** Center of the shaker held in the machine's right clamp (its open mouth is 16px above). */
+  SHAKER_CLAMPED_CENTER_Y: COUNTER_TOP_Y - 24,
   SUGAR_JAR_X: 126,
   SUGAR_BTN_X: 126,
   SUGAR_BTN_Y: COUNTER_TOP_Y - 34,
@@ -129,6 +135,8 @@ const SHAKER_MACHINE_X = 12;
 const SHAKER_MACHINE_BASE_Y = COUNTER_TOP_Y + 14;
 const SHAKER_MACHINE_LEFT_COL_X = SHAKER_MACHINE_X + 24;
 const SHAKER_MACHINE_LEFT_LIQUID = '#D89E68';
+/** Top clamp bracket height (shaker-local) while the shaker is open for filling. */
+const SHAKER_OPEN_CLAMP_Y = -44;
 
 const ESPRESSO_MACHINE_X = 554;
 const ESPRESSO_MACHINE_W = 82;
@@ -163,6 +171,10 @@ export interface BarEquipmentState {
   isHoldingBrownSugarBottle: boolean;
   isShakerDetached: boolean;
   shakerFillRatio: number; // 0..1 visible milk tea level inside machine shaker (stays 0 after pouring!)
+  /** Shaker in the machine has its lid off while the barista fills it. */
+  isShakerLidOff: boolean;
+  /** The shaker machine is running (after the barista loads it and presses start). */
+  isShakerRunning: boolean;
   isBlenderDetached: boolean;
   blenderFillRatio: number; // 0..1 visible smoothie puree inside blender jar (stays 0 when idle/pouring/done!)
   isPressingSugarButton: boolean;
@@ -210,6 +222,8 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   isHoldingBrownSugarBottle: false,
   isShakerDetached: false,
   shakerFillRatio: 0,
+  isShakerLidOff: false,
+  isShakerRunning: false,
   isBlenderDetached: false,
   blenderFillRatio: 0,
   isPressingSugarButton: false,
@@ -1687,9 +1701,7 @@ export function drawBarCounter(
 
   // 3. Full-width Balanced Countertop Equipment (zero overlap with center cup/badge x=318..402)
   const counterRecipe = equip.activeRecipeId ? RECIPE_MAP[equip.activeRecipeId] : null;
-  const isShakingMilkTea =
-    (counterRecipe?.recipeType === 'milktea_boba' || Boolean(counterRecipe?.usesShaker)) &&
-    equip.activeAction === 'tool_prep';
+  const isShakingMilkTea = equip.isShakerRunning;
   const isExtractingCoffee =
     counterRecipe?.recipeType === 'coffee' &&
     !equip.isPickingCup &&
@@ -1712,6 +1724,7 @@ export function drawBarCounter(
   const isCounterPropsAtRest =
     !isShakerMoving &&
     !equip.isShakerDetached &&
+    !equip.isShakerLidOff &&
     equip.shakerFillRatio === 0 &&
     !equip.isPressingSugarButton &&
     !equip.isHoldingBrownSugarBottle &&
@@ -1751,7 +1764,8 @@ export function drawBarCounter(
       equip.shakerFillRatio,
       shakerLiquidColor,
       isShakerBoost,
-      elapsedSec
+      elapsedSec,
+      equip.isShakerLidOff
     );
     drawSugarJarAndButton(ctx, 108, COUNTER_TOP_Y + 16, equip.isPressingSugarButton, elapsedSec);
     drawCounterBrownSugarBottle(ctx, 148, COUNTER_TOP_Y + 16, equip.isHoldingBrownSugarBottle);
@@ -2146,7 +2160,8 @@ function drawDoubleShakerMachine(
   shakerFillRatio: number,
   shakerLiquidColor: string,
   isFastBoost: boolean,
-  elapsedSec: number
+  elapsedSec: number,
+  isLidOff = false
 ): void {
   const w = 88;
   const h = 104;
@@ -2208,7 +2223,7 @@ function drawDoubleShakerMachine(
     return;
   }
 
-  drawClampedShaker(ctx, rightColX, baseY, isShaking, isFastBoost, shakerLiquidColor, shakerFillRatio, elapsedSec);
+  drawClampedShaker(ctx, rightColX, baseY, isShaking, isFastBoost, shakerLiquidColor, shakerFillRatio, elapsedSec, isLidOff);
   ctx.restore();
 }
 
@@ -2221,7 +2236,8 @@ function drawClampedShaker(
   isFastBoost: boolean,
   liquidColor: string,
   fillRatio: number,
-  elapsedSec: number
+  elapsedSec: number,
+  isLidOff = false
 ): void {
   const shakePhase = resolveShakerMachinePhase(isFastBoost, elapsedSec);
   const shakeDy = isShaking ? Math.sin(shakePhase) * SHAKER_MACHINE_MOTION.AMP_PX : 0;
@@ -2243,12 +2259,13 @@ function drawClampedShaker(
     isPouringTilted: false,
     isShaking,
     elapsedSec,
+    isLidOff,
   });
 
-  // Top & bottom mechanical stainless shaker machine clamping brackets
+  // Top & bottom mechanical stainless shaker machine clamping brackets (top clamp swings up while filling)
   ctx.lineWidth = OUTLINE_MEDIUM;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  roundedRectPath(ctx, -12, -35.5, 24, 5.5, 2.5);
+  roundedRectPath(ctx, -12, isLidOff ? SHAKER_OPEN_CLAMP_Y : -35.5, 24, 5.5, 2.5);
   ctx.fillStyle = '#B4C0CB';
   ctx.fill();
   ctx.stroke();

@@ -99,17 +99,20 @@ function resolveStormLevel(orderCount: number): OrderStormLevel {
   return 0;
 }
 
-function isShakingStep(drink: ActiveDrink): boolean {
+/** Pushing the juicer / blender plunger is real effort; the shaker machine shakes on its own. */
+function isPressingPlungerStep(drink: ActiveDrink): boolean {
   const recipe = RECIPE_MAP[drink.recipeId];
   const action = getBrewStep(drink.progress, drink.recipeId).action;
-  return action === 'tool_prep' && (Boolean(recipe.usesShaker) || recipe.recipeType === 'juice_smoothie');
+  return action === 'tool_prep' && recipe.recipeType === 'juice_smoothie';
 }
 
 function resolveDefaultBrewExpression(activeDrink: ActiveDrink | null, now: number): BaristaExpression {
   if (!activeDrink || activeDrink.phase !== 'BREWING') {
     return 'normal';
   }
-  if (isShakingStep(activeDrink)) return 'shaking';
+  // Straining at the blender plunger is a short push now and then, not the whole step
+  const inEffortSlice = now % BARISTA_FACE_TIMING.EFFORT_CYCLE_MS < BARISTA_FACE_TIMING.EFFORT_SLICE_MS;
+  if (inEffortSlice && isPressingPlungerStep(activeDrink)) return 'shaking';
   // The concentrating face is a short beat now and then, not the whole brew
   const inFocusSlice = now % BARISTA_FACE_TIMING.FOCUS_CYCLE_MS < BARISTA_FACE_TIMING.FOCUS_SLICE_MS;
   return inFocusSlice ? 'focused' : 'normal';

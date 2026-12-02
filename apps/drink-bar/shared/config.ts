@@ -190,6 +190,12 @@ export const BARISTA_FACE_TIMING = {
   /** While brewing the face is mostly normal; the concentrating (tongue-out) face shows FOCUS_SLICE_MS of every FOCUS_CYCLE_MS. */
   FOCUS_CYCLE_MS: 7000,
   FOCUS_SLICE_MS: 1500,
+  /**
+   * Blender / shaker step: the straining (> <) face is a short push of EFFORT_SLICE_MS in every EFFORT_CYCLE_MS,
+   * the rest of the step uses the normal brewing faces.
+   */
+  EFFORT_CYCLE_MS: 4200,
+  EFFORT_SLICE_MS: 1300,
 } as const;
 
 export interface IdleActionStep {
@@ -365,7 +371,6 @@ export const GAMEPLAY_LIMITS = {
   TURBO_SHOWCASE_DURATION_MS: 1850,
   /** Safety cap; a dance normally lasts exactly one full routine of its style (see shared/danceCatalog.ts). */
   DANCE_MAX_DURATION_MS: 12000,
-  DANCE_BURST_EXTEND_MS: 1200,
   DANCE_TRANSITION_MS: 200,
   SPEECH_MAX_CHARS: 24,
   SPEECH_TTL_MS: 3200,
@@ -489,6 +494,59 @@ export const SFX_LEVELS = {
   COMPLETION_CHIME_PEAK: 0.16,
   /** Fade-out when a long sample (frother) is cut at the end of its step. */
   SAMPLE_STOP_FADE_SEC: 0.12,
+} as const;
+
+/**
+ * Gift combos: ticks of the same gift from the same viewer arriving within BURST_WINDOW_MS of each other are one
+ * combo (one dance, one thank-you, tier from the combo's total coins). Waiting gift dances are capped so a gift
+ * storm cannot freeze brewing for minutes; gifts over the cap get a frog cheer and a spoken thank-you instead.
+ */
+export const GIFT_COMBO_RULES = {
+  BURST_WINDOW_MS: 3000,
+  MAX_PENDING_DANCES: 3,
+  /** A finished combo of at least this many gifts gets a spoken "thanks for N gifts". */
+  SUMMARY_MIN_COUNT: 5,
+  /** Combos remembered in the live state (oldest finished ones are dropped first). */
+  MAX_TRACKED_BURSTS: 6,
+  /** The on-stage combo counter shows from this count and stays this long after the combo ends. */
+  BADGE_MIN_COUNT: 2,
+  BADGE_LINGER_MS: 1600,
+} as const;
+
+/**
+ * Big-gift shows, triggered when one gift combo's total coins reaches `minCoins` (once per combo and rank):
+ * - GOLDEN_HOUR: golden light, donor banner, every cup brews at Turbo speed for `durationMs`;
+ * - SHOP_PARTY: golden hour + every waiting cup glows, the barista wears a crown and a gold apron, confetti;
+ * - HONORARY_OWNER: shop party + the shop sign carries the donor's name for GIFT_SPECTACLE_RULES.HONORARY_OWNER_MS.
+ */
+export const GIFT_SPECTACLE_LADDER = [
+  { kind: 'GOLDEN_HOUR', minCoins: 100, durationMs: 60_000 },
+  { kind: 'SHOP_PARTY', minCoins: 500, durationMs: 120_000 },
+  { kind: 'HONORARY_OWNER', minCoins: 1000, durationMs: 120_000 },
+] as const;
+
+export const GIFT_SPECTACLE_RULES = {
+  /** Repeated shows of the same rank extend the running one, up to this long from its start. */
+  MAX_DURATION_MS: 300_000,
+  HONORARY_OWNER_MS: 30 * 60_000,
+  /** Golden light / confetti fade in and out over this long. */
+  FADE_MS: 700,
+  /** Ranks (1-based) from which the party look applies: crown, gold apron, confetti, glowing cups. */
+  PARTY_MIN_RANK: 2,
+} as const;
+
+/**
+ * Follow / share thank-yous: shown at once on the speech banner (frog cheers too); the spoken thanks waits until
+ * the batch goes quiet (or MAX_MS) so a burst of follows is one sentence.
+ */
+export const SOCIAL_THANKS_RULES = {
+  BATCH_QUIET_MS: 2500,
+  BATCH_MAX_MS: 4000,
+  /** Names shown / spoken before "+N bạn". */
+  MAX_NAMES: 2,
+  /** A viewer's share is thanked again only after this long; a follow only once per live. */
+  SHARE_REPEAT_MS: 5 * 60_000,
+  LOG_MAX: 200,
 } as const;
 
 export const GIFT_TIER_THRESHOLDS = {
@@ -926,6 +984,5 @@ export const MANUAL_TTS_PRESET_PHRASES_EN: readonly string[] = [
   'You can customize with less sugar, less ice or no ice right in chat!',
 ];
 
-/** MENU board on the live overlay: 6 category tabs auto-flip; a fresh order jumps to its tab and lights its pill. */
+/** MENU board on the live overlay: the 6 category tabs auto-flip at this pace. */
 export const MENU_TAB_CYCLE_MS = 3800;
-export const MENU_ORDER_SPOTLIGHT_MS = 2500;

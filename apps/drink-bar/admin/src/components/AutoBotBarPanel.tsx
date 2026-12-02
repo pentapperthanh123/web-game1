@@ -42,7 +42,9 @@ import {
   triggerFollowSimulation,
   triggerGiftLargeSimulation,
   triggerGiftMediumSimulation,
+  triggerClearHonoraryOwner,
   triggerGiftSmallSimulation,
+  triggerGiftSpectacleSimulation,
   triggerGiftSuperSimulation,
   triggerJoinSimulation,
   triggerOrderSimulation,
@@ -87,6 +89,17 @@ const QUICK_CHAT_PRESETS: readonly string[] = [
 ];
 
 /** One test button per dance (same order and names as the stage dance board). */
+/** Admin tests for the big-gift shows (see GIFT_SPECTACLE_LADDER). */
+const SPECTACLE_TEST_BUTTONS: readonly {
+  coins: number;
+  labelKey: 'btnSpectacle100' | 'btnSpectacle500' | 'btnSpectacle1000';
+  className: string;
+}[] = [
+  { coins: 100, labelKey: 'btnSpectacle100', className: 'bg-[#FFE799] hover:bg-[#FCDA6A]' },
+  { coins: 500, labelKey: 'btnSpectacle500', className: 'bg-[#FFD1E1] hover:bg-[#FDBBD1]' },
+  { coins: 1000, labelKey: 'btnSpectacle1000', className: 'bg-[#F3D5FF] hover:bg-[#E9B9FC]' },
+];
+
 const DANCE_BUTTON_CLASSES: Readonly<Record<DanceStyle, string>> = {
   heart_sway: 'bg-[#FDE0C6] hover:bg-[#FBD1AC] text-[#3B2820]',
   hay_hay: 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235F70]',
@@ -466,6 +479,29 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
           >
             <Star className="w-3.5 h-3.5 shrink-0 text-[#8E24AA] fill-[#FFD54F]" />
             <span className="truncate">{msg.btnGift4}</span>
+          </button>
+        </div>
+
+        {/* Big-gift shows: golden hour / shop party / honorary owner */}
+        <div className="grid grid-cols-2 gap-1.5">
+          {SPECTACLE_TEST_BUTTONS.map(({ coins, labelKey, className }) => (
+            <button
+              key={coins}
+              type="button"
+              onClick={() => triggerGiftSpectacleSimulation(coins, viewerName)}
+              className={`bar-btn ${className} px-2 py-1.5 text-[11.5px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer`}
+            >
+              <Crown className="w-3.5 h-3.5 shrink-0 text-[#B57400]" />
+              <span className="truncate">{msg[labelKey]}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={triggerClearHonoraryOwner}
+            className="bar-btn bg-[#FFFDF9] hover:bg-[#F3ECE6] px-2 py-1.5 text-[11.5px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Square className="w-3.5 h-3.5 shrink-0 text-[#8A6A5A]" />
+            <span className="truncate">{msg.btnClearHonoraryOwner}</span>
           </button>
         </div>
 

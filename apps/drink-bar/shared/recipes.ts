@@ -145,7 +145,10 @@ export interface DrinkRecipe {
   isSmoothie?: boolean;
   hasSteam?: boolean;
   syrupSlot?: SyrupSlot;
+  /** Always made in the shaker machine (milk teas, fruit teas, coconut coffee). */
   usesShaker?: boolean;
+  /** Iced orders are shaken in the shaker machine like the boba-shop version; hot orders keep the frother. */
+  shakesWhenCold?: boolean;
   /**
    * Vietnamese cà phê sữa order: condensed milk goes into the cup while the espresso extracts, the coffee is
    * poured on top, whisked into one even colour, and the ice goes in last (MILK_FIRST_WHISK_BREW_PHASES).
@@ -361,6 +364,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'bean',
     hasCreamCap: true,
     hasSteam: true,
+    shakesWhenCold: true,
     keywords: [
       'cà phê kem muối',
       'ca phe kem muoi',
@@ -410,6 +414,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     fruitType: 'bean',
     hasCreamCap: true,
     hasSteam: true,
+    shakesWhenCold: true,
     keywords: [
       'trà sữa socola',
       'tra sua socola',
@@ -2492,6 +2497,76 @@ export function isHotDrinkOrder(
   return Boolean(drink.isHot || (recipe?.hasSteam && drink.iceLevel === 'NONE'));
 }
 
+/** Does this order go through the shaker machine? (Shaken-when-cold recipes only when served cold.) */
+export function drinkUsesShaker(
+  drink: Pick<ActiveDrink, 'recipeId' | 'iceLevel' | 'isHot' | 'isSeparateIce'>
+): boolean {
+  const recipe = RECIPE_MAP[drink.recipeId];
+  if (recipe.usesShaker) return true;
+  return Boolean(recipe.shakesWhenCold) && !isHotDrinkOrder(drink);
+}
+
+/**
+ * Loading the shaker at the start of step 2 (progress %): pour the prep jug into the open shaker, scoop ice in,
+ * put the lid on, then press the machine's start button; the machine shakes from START_END to the end of step 2.
+ */
+export const SHAKER_LOAD_PROGRESS = { POUR_END: 24.5, ICE_END: 27, LID_END: 28.5, START_END: 30 } as const;
+/** Coconut coffee fills its shaker with coconut cream and ice in step 1, so step 2 only closes and starts it. */
+const COCONUT_SHAKER_LOAD_PROGRESS = { POUR_END: 20, ICE_END: 20, LID_END: 22, START_END: 23.5 } as const;
+/** Coconut coffee: ice (11.5..15.5%) then coconut cream (15.5..20%) go into the open shaker in step 1. */
+export const COCONUT_SHAKER_FILL_START_PROGRESS = 11.5;
+
+export type ShakerLoadBeat = 'pour' | 'ice' | 'lid' | 'start';
+
+function resolveShakerLoadWindow(recipeId: RecipeId): typeof SHAKER_LOAD_PROGRESS | typeof COCONUT_SHAKER_LOAD_PROGRESS {
+  return recipeId === 'coconut_coffee' ? COCONUT_SHAKER_LOAD_PROGRESS : SHAKER_LOAD_PROGRESS;
+}
+
+/** Progress where the shaker machine starts shaking this order. */
+export function resolveShakerMachineStartProgress(recipeId: RecipeId): number {
+  return resolveShakerLoadWindow(recipeId).START_END;
+}
+
+/** Step 2 (tool_prep) starts here; the shaker is loaded at its start. */
+const SHAKER_LOAD_START_PROGRESS = 20;
+
+/** No-ice orders skip the ice beat: the pour stretches over it. */
+function resolveShakerPourEnd(drink: ActiveDrink): number {
+  const w = resolveShakerLoadWindow(drink.recipeId);
+  return drink.iceLevel === 'NONE' ? w.ICE_END : w.POUR_END;
+}
+
+/** Current shaker-loading beat of a brewing order, or null outside the loading window. */
+export function resolveShakerLoadBeat(drink: ActiveDrink): ShakerLoadBeat | null {
+  if (drink.phase !== 'BREWING' || !drinkUsesShaker(drink)) return null;
+  const w = resolveShakerLoadWindow(drink.recipeId);
+  const p = drink.progress;
+  if (p < SHAKER_LOAD_START_PROGRESS || p >= w.START_END) return null;
+  if (p < resolveShakerPourEnd(drink)) return 'pour';
+  if (p < w.ICE_END) return 'ice';
+  if (p < w.LID_END) return 'lid';
+  return 'start';
+}
+
+/** 0..1 through the given loading beat. */
+export function resolveShakerLoadBeatT(drink: ActiveDrink, beat: ShakerLoadBeat): number {
+  const w = resolveShakerLoadWindow(drink.recipeId);
+  const pourEnd = resolveShakerPourEnd(drink);
+  let start: number = SHAKER_LOAD_START_PROGRESS;
+  let end: number = pourEnd;
+  if (beat === 'ice') {
+    start = pourEnd;
+    end = w.ICE_END;
+  } else if (beat === 'lid') {
+    start = w.ICE_END;
+    end = w.LID_END;
+  } else if (beat === 'start') {
+    start = w.LID_END;
+    end = w.START_END;
+  }
+  return Math.max(0, Math.min(1, (drink.progress - start) / Math.max(0.01, end - start)));
+}
+
 function resolveNoIceStepShort(drink: ActiveDrink, language: Language): string {
   const recipe = RECIPE_MAP[drink.recipeId];
   if (isHotDrinkOrder(drink)) {
@@ -2526,6 +2601,13 @@ export function formatBrewStepBadge(
   let stepShort = language === 'EN' ? stepInfo.shortEn : stepInfo.shortVi;
   if (stepInfo.action === 'add_ice' && drink.iceLevel === 'NONE') {
     stepShort = resolveNoIceStepShort(drink, language);
+  }
+  if (stepInfo.action === 'tool_prep' && drinkUsesShaker(drink)) {
+    if (resolveShakerLoadBeat(drink)) {
+      stepShort = language === 'EN' ? 'Fill Shaker' : 'Vào bình lắc';
+    } else if (!RECIPE_MAP[drink.recipeId].usesShaker) {
+      stepShort = language === 'EN' ? 'Shaking' : 'Lắc lạnh';
+    }
   }
 
   let pillText = `[P${stepInfo.step}] ${stepShort} ${pct}%`;

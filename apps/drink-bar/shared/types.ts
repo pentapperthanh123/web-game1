@@ -421,6 +421,62 @@ export interface PendingDanceItem {
   createdAt: number;
 }
 
+/**
+ * One gift combo ("Rose x30"): every tick of the same gift from the same viewer within the combo window is
+ * merged into this entry, so a combo gets one dance and one thank-you instead of one per tick.
+ */
+export interface GiftBurst {
+  userId: string;
+  nickname: string;
+  giftName: string;
+  /** Gifts in the combo so far (TikTok streak count when known). */
+  count: number;
+  /** Coins of the whole combo so far. */
+  coins: number;
+  startedAt: number;
+  lastTickAt: number;
+  /** TikTok reported the combo's last tick, or it timed out. */
+  isFinal: boolean;
+  /** Highest big-gift show (1-based rank in GIFT_SPECTACLE_LADDER) this combo already started; 0 = none. */
+  spectacleRank?: number;
+}
+
+/** Big-gift shows, by rising price: golden hour, then a party for the whole shop, then an honorary owner. */
+export type GiftSpectacleKind = 'GOLDEN_HOUR' | 'SHOP_PARTY' | 'HONORARY_OWNER';
+
+/** The big-gift show running on stage (active while now < until). */
+export interface GiftSpectacle {
+  kind: GiftSpectacleKind;
+  nickname: string;
+  startedAt: number;
+  until: number;
+}
+
+export type SocialActionKind = 'FOLLOW' | 'SHARE';
+
+/** Follows / shares arriving close together, thanked as one ("Cảm ơn Lan +3 bạn đã follow!"). */
+export interface SocialThanksBatch {
+  kind: SocialActionKind;
+  /** First few names, shown and spoken. */
+  names: string[];
+  total: number;
+  openedAt: number;
+  lastAt: number;
+}
+
+/** Who was already thanked (follow once per live, share once per SOCIAL_THANKS_RULES.SHARE_REPEAT_MS). */
+export interface SocialThanksLogEntry {
+  userId: string;
+  kind: SocialActionKind;
+  at: number;
+}
+
+/** Donor whose name is on the shop sign ("QUÁN CỦA Lan") until `until`. */
+export interface HonoraryOwner {
+  nickname: string;
+  until: number;
+}
+
 export interface VipLeaderEntry {
   userId: string;
   nickname: string;
@@ -463,6 +519,12 @@ export interface DrinkBarLiveState {
    * snapshot skips the same gift when its own copy of the event arrives later.
    */
   recentGiftEventIds?: string[];
+  /** Recent gift combos (newest last); see GiftBurst. */
+  giftBursts?: GiftBurst[];
+  giftSpectacle?: GiftSpectacle | null;
+  honoraryOwner?: HonoraryOwner | null;
+  socialThanks?: SocialThanksBatch | null;
+  socialThanksLog?: SocialThanksLogEntry[];
   /** Last gift (time + tier): the sunflower frog mascot cheers for a few seconds after it (synced to every stage). */
   giftCheerAt?: number;
   giftCheerTier?: GiftTier;
@@ -490,6 +552,7 @@ export type DrinkBarAdminActionName =
   | 'FORCE_IDLE_SLEEP'
   | 'TRIGGER_RUSH_FATIGUE'
   | 'TRIGGER_TURBO_BOOST'
+  | 'CLEAR_HONORARY_OWNER'
   | 'TRIGGER_TIKTOK_DANCE'
   | 'SET_BREW_PROGRESS'
   | 'RESTOCK_RECIPE'

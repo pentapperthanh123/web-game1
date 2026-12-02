@@ -71,22 +71,50 @@ Hệ thống tính toán số lượng đơn đang chờ của những người 
 
 ## 3. Cơ Chế Quà Tặng (TikTok Gift), VIP & Nhảy TikTok (`shared/queue.ts`)
 
-### 3.1. Phân Hạng Quà (Gift Tiers)
-| Tier | Khoảng TikTok Coins | Loại Quà Mẫu | Quyền Lợi Pha Chế | Phong Cách Nhảy Bartender |
-|---|---|---|---|---|
-| **SMALL** | 1 – 4 coins | Hoa Hồng, TikTok Mini | Nâng cấp VIP, thêm 1 topping | `heart_sway` (3.8s) |
-| **MEDIUM** | 5 – 9 coins | Nước Hoa, Doughnut | VIP + Ly phát sáng (`isGlowUpgraded`) + Thêm topping cao cấp | `groove_wave` (4.8s) |
-| **LARGE** | 10+ coins | Mũ Vương Miện, Whale, Sư Tử | VIP + Ly Signature Hoàng Gia (`isSignature`) + Đủ 4 topping | `party_hype` (6.2s) |
+### 3.1. Phân Hạng Quà (Gift Tiers) — `GIFT_TIER_THRESHOLDS`
+| Tier | TikTok Coins | Quyền lợi ly của người tặng |
+|---|---|---|
+| **SMALL** | 1 – 4 | Nâng VIP + thêm topping |
+| **MEDIUM** | 5 – 9 | VIP + ly phát sáng (`isGlowUpgraded`) + topping cao cấp |
+| **LARGE** | 10 – 19 | VIP + ly Signature (`isSignature`) + đủ topping |
+| **SUPER** | 20+ | Như LARGE |
 
-### 3.2. Nguyên Tắc Nâng Cấp Đơn Hàng Thật (No Phantom Orders)
-- **Tuyệt đối không tạo đơn ảo**: Khi có quà tặng, hệ thống tìm trong `vipQueue`, `normalQueue` hoặc ly đang pha trên quầy (`activeDrink`) của chính viewer đó để nâng cấp.
-- Nếu viewer chưa từng đặt món trong chat, quà tặng vẫn kích hoạt nhảy TikTok + bù kho + hiệu ứng cảm ơn, nhưng **không tự ý chèn một ly ma vào hàng chờ**.
-- Thứ tự ưu tiên trong hàng chờ VIP: Đơn được sắp xếp giảm dần theo cấp quà: `LARGE` > `MEDIUM` > `SMALL`.
+Mỗi quà trên bảng DANCE có điệu nhảy riêng (`shared/danceCatalog.ts`); quà khác chọn một điệu cùng nhóm giá.
+Hạng được tính theo **tổng xu của cả combo** (xem 3.2), không theo từng nhịp.
 
-### 3.3. Tạm Dừng Pha Chế Khi Nhảy TikTok (Dance Pausing)
-- Khi có quà tặng, tâm trạng Bartender chuyển sang `TIKTOK_DANCE`.
-- **Đóng băng tiến trình pha chế**: Toàn bộ tiến trình pha ly hiện tại tạm dừng (không tính thời gian) trong suốt thời gian nhảy.
-- **Cơ chế cộng dồn (Burst Extension)**: Nếu viewer liên tục donate dồn dập khi đang nhảy, mỗi quà cộng thêm `1.2s` (`DANCE_BURST_EXTEND_MS`), nhưng tổng thời gian nhảy liên tục không vượt quá **7.5s** (`DANCE_MAX_DURATION_MS`) để tránh làm hàng chờ bị nghẽn (starvation).
+### 3.2. Combo Quà (`GIFT_COMBO_RULES`)
+- Server gửi `game:gift` cho **từng nhịp** combo (`coins` = số xu tăng thêm, kèm `streakCount`, `isComboFinal`).
+- Các nhịp cùng người, cùng quà, cách nhau ≤ `BURST_WINDOW_MS` (3s) gộp thành một **đợt quà** (`GiftBurst` trong `giftBursts`):
+  nhịp đầu kích nhảy / cảm ơn / bù kho như một quà; các nhịp sau chỉ cộng số lượng, tổng xu, bảng VIP và nâng hạng ly nếu tổng xu lên hạng.
+- Đợt kết thúc khi nhận `isComboFinal` hoặc 3s không có nhịp mới; combo từ `SUMMARY_MIN_COUNT` (5) quà được đọc tổng kết ("Cảm ơn Lan đã tặng 30 Rose!").
+- Huy hiệu combo "Lan x12" hiện dưới bong bóng lời thoại (`client/src/engine/drawGiftCombo.ts`).
+- **Trần hàng nhảy chờ**: tối đa `MAX_PENDING_DANCES` (3) điệu chờ; quà vượt trần chỉ được ếch cổ vũ + lời cảm ơn (`gift_thanks`), không dừng thêm việc pha.
+
+### 3.3. Trình Diễn Quà Lớn (`GIFT_SPECTACLE_LADDER`)
+Kích một lần cho mỗi mốc mà tổng xu của một đợt quà đạt tới:
+
+| Mốc | Trình diễn | Hiệu ứng | Thời gian |
+|---|---|---|---|
+| ≥ 100 xu | **Giờ vàng** | Đèn vàng + tia sáng, dải "GIỜ VÀNG · tên · đếm ngược", mọi ly pha Turbo | 60s |
+| ≥ 500 xu | **Tiệc cả quán** | Giờ vàng + mọi ly đang chờ phát sáng, nhân vật đội vương miện + tạp dề vàng, kim tuyến rơi | 120s |
+| ≥ 1000 xu | **Chủ quán danh dự** | Tiệc cả quán + tiêu đề quán thành "QUÁN CỦA [tên]" | 120s, bảng hiệu 30 phút |
+
+- Mốc cao thay mốc thấp đang chạy; cùng mốc thì cộng dồn thời gian (tối đa 5 phút từ lúc bắt đầu).
+- Admin có nút thử 100 / 500 / 1000 xu và nút "Tắt chủ quán danh dự" (`CLEAR_HONORARY_OWNER`).
+
+### 3.4. Nguyên Tắc Nâng Cấp Đơn Hàng Thật (No Phantom Orders)
+- Khi có quà, hệ thống nâng cấp ly đang pha và các đơn đang chờ của chính người tặng.
+- Người tặng chưa có đơn nào được tạo một ly Signature VIP.
+- Thứ tự hàng chờ VIP: hạng cao trước (`LARGE`/`SUPER` > `MEDIUM` > `SMALL`).
+
+### 3.5. Tạm Dừng Pha Chế Khi Nhảy (Dance Pausing)
+- Trong lúc nhảy, tiến trình pha dừng lại. Mỗi điệu dài đúng một bài (`getDanceRoutineMs`, trần `DANCE_MAX_DURATION_MS` = 12s).
+- Quà đến khi đang nhảy được xếp vào `pendingDances` (tối đa 3, xem 3.2) và nhảy sau khi lời cảm ơn trước đọc xong.
+
+### 3.6. Cảm Ơn Follow & Share (`SOCIAL_THANKS_RULES`)
+- Follow/Share mở topping miễn phí cho người đó, đồng thời hiện ngay câu cảm ơn trên bong bóng lời thoại (trừ khi đang nhảy) + ếch cổ vũ + chùm tim.
+- Nhiều follow/share trong vài giây được gộp ("Cảm ơn Lan, Minh +3 bạn đã follow!"); lời đọc phát sau khi im `BATCH_QUIET_MS` (2.5s), tối đa `BATCH_MAX_MS` (4s); không đọc khi đang nhảy hoặc bão đơn.
+- Mỗi người được cảm ơn follow một lần mỗi buổi live; share tối đa một lần mỗi 5 phút.
 
 ---
 
@@ -181,6 +209,6 @@ Khi lượng comment dồn dập trong 1 giây, TTS không đọc từng câu r�
 | `AUTO_RESTOCK_DELAY_MS` | 45000 ms | Thời gian tự động nấu mới bình nước khi cạn |
 | `MAX_QUEUE_TOTAL` | 80 đơn | Sức chứa tối đa của toàn bộ hàng chờ |
 | `MAX_GUEST_SLOTS` | 24 khách | Số lượng nhân vật Chibi tối đa đứng trên sàn |
-| `DANCE_MAX_DURATION_MS` | 7500 ms | Giới hạn trần thời gian nhảy Bartender liên tục |
+| `DANCE_MAX_DURATION_MS` | 12000 ms | Trần an toàn cho một điệu nhảy (bình thường dài đúng một bài) |
 | `SPEECH_TTL_MS` | 3200 ms | Thời gian hiển thị bong bóng thoại của Bartender |
 | `GUEST_BUBBLE_TTL_MS` | 3800 ms | Thời gian hiển thị bong bóng chat của khách |

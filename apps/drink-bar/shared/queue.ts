@@ -9,6 +9,10 @@ import { canRecipeTakeFlavorShot, formatFlavorMixName } from './flavors';
 import {
   DEFAULT_DRINK_BAR_CONFIG,
   GAMEPLAY_LIMITS,
+  GIFT_COMBO_RULES,
+  GIFT_SPECTACLE_LADDER,
+  GIFT_SPECTACLE_RULES,
+  SOCIAL_THANKS_RULES,
   DEFAULT_MISHAP_RATE,
   FLAN_FETCH,
   IDLE_AUTO_ORDER_RULES,
@@ -32,6 +36,7 @@ import {
   formatOverLimitSpeechBubble,
   formatRecruitmentSpeechBubble,
   formatShortThanks,
+  formatSocialThanksSpeech,
   formatTurboActivatedSpeechBubble,
   getMessages,
 } from './i18n';
@@ -73,6 +78,11 @@ import type {
   DrinkBarConfig,
   DrinkBarLiveState,
   DrinkOrder,
+  GiftBurst,
+  GiftSpectacle,
+  GiftSpectacleKind,
+  SocialActionKind,
+  SocialThanksBatch,
   FinishedDrink,
   GiftTier,
   DrinkMishap,
@@ -130,8 +140,18 @@ export interface QueueTtsHint {
     | 'leaderboard_top1_changed'
     | 'follow_hint'
     | 'brewing_active'
-    | 'mishap';
+    | 'mishap'
+    | 'gift_thanks'
+    | 'gift_combo'
+    | 'social_thanks';
   orderId?: string;
+  /** social_thanks: which action, the first few names and how many viewers in total. */
+  socialKind?: SocialActionKind;
+  socialNames?: string[];
+  socialTotal?: number;
+  /** gift_combo: the gift and how many were sent in the combo. */
+  giftName?: string;
+  giftCount?: number;
   mishapKind?: MishapKind;
   nickname: string;
   recipeId?: RecipeId;
@@ -172,6 +192,8 @@ export interface QueueStepSideEffects {
   sfxToPlay?: SfxKind;
   burstKind?: 'topping' | 'complete' | 'signature' | 'like';
   pendingDance?: PendingDancePlan;
+  /** A big-gift show just started (announced on top of the gift's own thank-you). */
+  spectacle?: { kind: GiftSpectacleKind; nickname: string };
   prewarmDonate?: {
     nickname: string;
     danceStyle: DanceStyle;
@@ -549,6 +571,7 @@ export function createEmptyResetDrinkBarState(
     danceStyle: 'heart_sway',
     pendingDances: [],
     vipLeaderboard: [],
+    giftBursts: [],
     guestBubbles: [],
     unlockedToppingUserIds: [],
     lastEventAt: now,
@@ -1908,13 +1931,245 @@ function insertVipOrdersByTier(
   return next;
 }
 
+/** TikTok combo data of one gift tick ("Rose x12"). */
+export interface GiftComboInfo {
+  /** Streak count of this tick. */
+  repeatCount?: number;
+  /** TikTok marked this tick as the last one of the combo. */
+  isStreakEnd?: boolean;
+}
+
+/** The open combo a gift tick belongs to: same viewer, same gift, previous tick within the combo window. */
+function findOpenGiftBurst(
+  bursts: readonly GiftBurst[] | undefined,
+  userId: string,
+  giftName: string,
+  now: number
+): GiftBurst | undefined {
+  return bursts?.find(
+    (b) =>
+      !b.isFinal &&
+      b.userId === userId &&
+      b.giftName === giftName &&
+      now - b.lastTickAt <= GIFT_COMBO_RULES.BURST_WINDOW_MS
+  );
+}
+
+/** Adds a combo, keeping at most MAX_TRACKED_BURSTS entries (finished ones are dropped first). */
+function addGiftBurst(bursts: readonly GiftBurst[] | undefined, burst: GiftBurst): GiftBurst[] {
+  const next = [...(bursts ?? []), burst];
+  while (next.length > GIFT_COMBO_RULES.MAX_TRACKED_BURSTS) {
+    const finishedIndex = next.findIndex((b) => b.isFinal);
+    next.splice(finishedIndex >= 0 ? finishedIndex : 0, 1);
+  }
+  return next;
+}
+
+/** Upgrades the cup being made and every waiting order of the donor to `tier` (upgrades never downgrade). */
+function upgradeDonorOrders(
+  state: DrinkBarLiveState,
+  userId: string,
+  user: ViewerProfile,
+  tier: GiftTier,
+  now: number
+): Pick<DrinkBarLiveState, 'activeDrink' | 'vipQueue' | 'normalQueue'> {
+  const activeDrink = upgradeActiveDrinkOnGift(state.activeDrink, userId, tier, now);
+  const isDonor = (o: DrinkOrder): boolean => normalizeUserId(o.user) === userId;
+  const donorOrders = [...state.vipQueue.filter(isDonor), ...state.normalQueue.filter(isDonor)];
+  if (donorOrders.length === 0) {
+    return { activeDrink, vipQueue: state.vipQueue, normalQueue: state.normalQueue };
+  }
+  const upgradedOrders: DrinkOrder[] = donorOrders.map((baseOrder) => ({
+    ...baseOrder,
+    user,
+    isVip: true,
+    isGlowUpgraded: baseOrder.isGlowUpgraded || tier === 'MEDIUM' || tier === 'LARGE' || tier === 'SUPER',
+    isSignature: baseOrder.isSignature || tier === 'LARGE' || tier === 'SUPER',
+    toppings: resolveOrderToppingsForTier(baseOrder.toppings, tier, baseOrder.recipeId),
+  }));
+  return {
+    activeDrink,
+    vipQueue: insertVipOrdersByTier(state.vipQueue.filter((o) => !isDonor(o)), upgradedOrders, tier),
+    normalQueue: state.normalQueue.filter((o) => !isDonor(o)),
+  };
+}
+
+/** Leaderboard after a gift, and whether the donor just took the #1 spot from someone else. */
+function applyGiftToLeaderboard(
+  state: DrinkBarLiveState,
+  userId: string,
+  user: ViewerProfile,
+  coins: number
+): { vipLeaderboard: VipLeaderEntry[]; isTop1ThroneChanged: boolean } {
+  const prevTop1UserId = state.vipLeaderboard?.[0]?.userId;
+  const vipLeaderboard = updateVipLeaderboard(state.vipLeaderboard, userId, user.nickname, user.avatarUrl, coins);
+  const newTop1UserId = vipLeaderboard[0]?.userId;
+  const isTop1ThroneChanged = Boolean(
+    newTop1UserId && newTop1UserId === userId && prevTop1UserId && prevTop1UserId !== userId
+  );
+  return { vipLeaderboard, isTop1ThroneChanged };
+}
+
+/**
+ * A later tick of an open combo: counts it, upgrades the donor's cups if the combo total reached a higher tier
+ * and updates the leaderboard. No new dance (the combo's first tick already started or queued one); the last
+ * tick of a big combo gets a spoken "thanks for N gifts".
+ */
+function applyGiftComboTick(
+  state: DrinkBarLiveState,
+  burst: GiftBurst,
+  user: ViewerProfile,
+  coins: number,
+  now: number,
+  combo: GiftComboInfo | undefined
+): QueueTransitionResult {
+  const count = Math.max(burst.count + 1, combo?.repeatCount ?? 0);
+  const updatedBurst: GiftBurst = {
+    ...burst,
+    nickname: user.nickname,
+    count,
+    coins: burst.coins + coins,
+    lastTickAt: now,
+    isFinal: Boolean(combo?.isStreakEnd),
+  };
+  const prevTier = resolveGiftTier(burst.coins);
+  const tier = resolveGiftTier(updatedBurst.coins);
+  let nextState: DrinkBarLiveState = {
+    ...state,
+    giftBursts: (state.giftBursts ?? []).map((b) => (b === burst ? updatedBurst : b)),
+    giftCheerTier: tier,
+    lastEventAt: now,
+  };
+  if (TIER_RANK[tier] > TIER_RANK[prevTier]) {
+    nextState = { ...nextState, ...upgradeDonorOrders(nextState, burst.userId, user, tier, now) };
+  }
+  const { vipLeaderboard, isTop1ThroneChanged } = applyGiftToLeaderboard(nextState, burst.userId, user, coins);
+  nextState = { ...nextState, vipLeaderboard };
+
+  const effects: QueueStepSideEffects = { burstKind: tier === 'LARGE' || tier === 'SUPER' ? 'signature' : 'topping' };
+  if (isTop1ThroneChanged) {
+    effects.ttsHint = { kind: 'leaderboard_top1_changed', nickname: user.nickname };
+  } else if (updatedBurst.isFinal) {
+    const summary = resolveGiftComboSummaryHint(updatedBurst);
+    if (summary) effects.ttsHint = summary;
+  }
+  return { state: nextState, effects };
+}
+
+/** Spoken summary for a finished combo, or null when the combo is too small to mention. */
+function resolveGiftComboSummaryHint(burst: GiftBurst): QueueTtsHint | null {
+  if (burst.count < GIFT_COMBO_RULES.SUMMARY_MIN_COUNT) return null;
+  return { kind: 'gift_combo', nickname: burst.nickname, giftName: burst.giftName, giftCount: burst.count };
+}
+
+/** Big-gift show rank (1-based) reached by `coins`; 0 when below the first rung. */
+function resolveSpectacleRank(coins: number): number {
+  let rank = 0;
+  for (let i = 0; i < GIFT_SPECTACLE_LADDER.length; i += 1) {
+    if (coins >= GIFT_SPECTACLE_LADDER[i].minCoins) rank = i + 1;
+  }
+  return rank;
+}
+
+function resolveSpectacleKindRank(kind: GiftSpectacleKind): number {
+  return GIFT_SPECTACLE_LADDER.findIndex((spec) => spec.kind === kind) + 1;
+}
+
+/** Newest combo of this viewer and gift. */
+function findLatestGiftBurst(
+  bursts: readonly GiftBurst[] | undefined,
+  userId: string,
+  giftName: string
+): GiftBurst | undefined {
+  if (!bursts) return undefined;
+  for (let i = bursts.length - 1; i >= 0; i -= 1) {
+    if (bursts[i].userId === userId && bursts[i].giftName === giftName) return bursts[i];
+  }
+  return undefined;
+}
+
+/**
+ * Starts the big-gift show a combo's total just reached (once per combo and rank). A higher show replaces a
+ * lower running one, the same rank extends it (capped), a lower one leaves the running show alone.
+ */
+function applyGiftSpectacle(
+  state: DrinkBarLiveState,
+  burst: GiftBurst,
+  now: number
+): { state: DrinkBarLiveState; announce?: { kind: GiftSpectacleKind; nickname: string } } {
+  const rank = resolveSpectacleRank(burst.coins);
+  if (rank <= (burst.spectacleRank ?? 0)) return { state };
+
+  const markedBurst: GiftBurst = { ...burst, spectacleRank: rank };
+  let nextState: DrinkBarLiveState = {
+    ...state,
+    giftBursts: (state.giftBursts ?? []).map((b) => (b === burst ? markedBurst : b)),
+  };
+  const spec = GIFT_SPECTACLE_LADDER[rank - 1];
+  const running = state.giftSpectacle && state.giftSpectacle.until > now ? state.giftSpectacle : null;
+  const runningRank = running ? resolveSpectacleKindRank(running.kind) : 0;
+  if (running && runningRank > rank) return { state: nextState };
+
+  const spectacle: GiftSpectacle =
+    running && runningRank === rank
+      ? {
+          ...running,
+          nickname: burst.nickname,
+          until: Math.min(running.startedAt + GIFT_SPECTACLE_RULES.MAX_DURATION_MS, running.until + spec.durationMs),
+        }
+      : { kind: spec.kind, nickname: burst.nickname, startedAt: now, until: now + spec.durationMs };
+
+  nextState = {
+    ...nextState,
+    giftSpectacle: spectacle,
+    turboUntil: Math.max(nextState.turboUntil ?? 0, spectacle.until),
+  };
+  if (rank >= GIFT_SPECTACLE_RULES.PARTY_MIN_RANK) {
+    const glow = (o: DrinkOrder): DrinkOrder => (o.isGlowUpgraded ? o : { ...o, isGlowUpgraded: true });
+    nextState = { ...nextState, vipQueue: nextState.vipQueue.map(glow), normalQueue: nextState.normalQueue.map(glow) };
+  }
+  if (spec.kind === 'HONORARY_OWNER') {
+    nextState = {
+      ...nextState,
+      honoraryOwner: { nickname: burst.nickname, until: now + GIFT_SPECTACLE_RULES.HONORARY_OWNER_MS },
+    };
+  }
+  return { state: nextState, announce: { kind: spec.kind, nickname: burst.nickname } };
+}
+
+export function clearHonoraryOwnerOnState(state: DrinkBarLiveState, now: number): DrinkBarLiveState {
+  return { ...state, honoraryOwner: null, lastEventAt: now };
+}
+
 export function applyGiftToState(
   state: DrinkBarLiveState,
   user: ViewerProfile,
   coins: number,
   now: number,
   eventId?: string,
-  giftName?: string
+  giftName?: string,
+  combo?: GiftComboInfo
+): QueueTransitionResult {
+  const result = applyGiftToStateCore(state, user, coins, now, eventId, giftName, combo);
+  if (result.state === state) return result;
+  const burst = findLatestGiftBurst(result.state.giftBursts, normalizeUserId(user), giftName ?? '');
+  if (!burst) return result;
+  const show = applyGiftSpectacle(result.state, burst, now);
+  if (show.state === result.state) return result;
+  return {
+    state: show.state,
+    effects: show.announce ? { ...result.effects, spectacle: show.announce } : result.effects,
+  };
+}
+
+function applyGiftToStateCore(
+  state: DrinkBarLiveState,
+  user: ViewerProfile,
+  coins: number,
+  now: number,
+  eventId: string | undefined,
+  giftName: string | undefined,
+  combo: GiftComboInfo | undefined
 ): QueueTransitionResult {
   // Every stage instance (OBS + admin preview) receives the same gift and they sync snapshots;
   // skip a gift whose id is already in this state so a peer's snapshot plus our own copy count it once
@@ -1938,36 +2193,36 @@ export function applyGiftToState(
     };
   }
 
-  // Step 1: Upgrade active drink without resetting progress
-  const nextActive = upgradeActiveDrinkOnGift(state.activeDrink, userId, tier, now);
+  // A later tick of an ongoing combo ("Rose x2, x3...") joins that combo instead of being a new gift
+  const burstGiftName = giftName ?? '';
+  const openBurst = findOpenGiftBurst(state.giftBursts, userId, burstGiftName, now);
+  if (openBurst) {
+    return applyGiftComboTick(state, openBurst, normalizedUser, coins, now, combo);
+  }
+  const newBurst: GiftBurst = {
+    userId,
+    nickname: normalizedUser.nickname,
+    giftName: burstGiftName,
+    count: Math.max(1, combo?.repeatCount ?? 1),
+    coins,
+    startedAt: now,
+    lastTickAt: now,
+    isFinal: Boolean(combo?.isStreakEnd),
+  };
+  state = { ...state, giftBursts: addGiftBurst(state.giftBursts, newBurst) };
 
-  // Step 2: Resupply +500ml to lowest/sold-out recipe on gift!
-  let nextInventory = resupplyLowestOnGift(
-    state.inventory,
-    GAMEPLAY_LIMITS.GIFT_RESUPPLY_ML
-  );
+  // Steps 1–3: upgrade the cup being made (progress kept) and the donor's waiting orders into the VIP queue;
+  // refill the lowest ingredient; a donor without any order gets a Signature VIP cup
+  const upgraded = upgradeDonorOrders(state, userId, normalizedUser, tier, now);
+  const nextActive = upgraded.activeDrink;
+  const nextNormalQueue = upgraded.normalQueue;
+  let nextVipQueue = upgraded.vipQueue;
+  const nextInventory = resupplyLowestOnGift(state.inventory, GAMEPLAY_LIMITS.GIFT_RESUPPLY_ML);
 
-  // Step 3: VIP Queue placement — donate upgrades existing waiting orders (or creates a Signature VIP order if donor has none)
-  const donorVipOrders = state.vipQueue.filter((o) => normalizeUserId(o.user) === userId);
-  const donorNormalOrders = state.normalQueue.filter((o) => normalizeUserId(o.user) === userId);
-  let nextVipQueue = state.vipQueue.filter((o) => normalizeUserId(o.user) !== userId);
-  const nextNormalQueue = state.normalQueue.filter((o) => normalizeUserId(o.user) !== userId);
-
-  const donorExistingOrders = [...donorVipOrders, ...donorNormalOrders];
+  const hasDonorOrder = [...state.vipQueue, ...state.normalQueue].some((o) => normalizeUserId(o.user) === userId);
   const isDonorActiveAtCounter = state.activeDrink && normalizeUserId(state.activeDrink.user) === userId;
 
-  if (donorExistingOrders.length > 0) {
-    const upgradedOrders: DrinkOrder[] = donorExistingOrders.map((baseOrder) => ({
-      ...baseOrder,
-      user: normalizedUser,
-      isVip: true,
-      isGlowUpgraded: baseOrder.isGlowUpgraded || tier === 'MEDIUM' || tier === 'LARGE' || tier === 'SUPER',
-      isSignature: baseOrder.isSignature || tier === 'LARGE' || tier === 'SUPER',
-      toppings: resolveOrderToppingsForTier(baseOrder.toppings, tier, baseOrder.recipeId),
-    }));
-
-    nextVipQueue = insertVipOrdersByTier(nextVipQueue, upgradedOrders, tier);
-  } else if (!isDonorActiveAtCounter) {
+  if (!hasDonorOrder && !isDonorActiveAtCounter) {
     // Auto-create a Signature VIP order if donor hasn't ordered yet
     const autoRecipeId = pickAvailableRecipeId(nextInventory) ?? pickRandomRecipeId();
     const autoOrder: DrinkOrder = {
@@ -1987,20 +2242,11 @@ export function applyGiftToState(
   }
 
   // Step 3.5: Update VIP Leaderboard and detect #1 Throne Capture ("Soán Ngôi")
-  const prevTop1UserId = state.vipLeaderboard?.[0]?.userId;
-  const nextLeaderboard = updateVipLeaderboard(
-    state.vipLeaderboard,
+  const { vipLeaderboard: nextLeaderboard, isTop1ThroneChanged } = applyGiftToLeaderboard(
+    state,
     userId,
-    normalizedUser.nickname,
-    normalizedUser.avatarUrl,
+    normalizedUser,
     coins
-  );
-  const newTop1UserId = nextLeaderboard[0]?.userId;
-  const isTop1ThroneChanged = Boolean(
-    newTop1UserId &&
-    newTop1UserId === userId &&
-    prevTop1UserId &&
-    prevTop1UserId !== userId
   );
 
   // Step 4: Queue or trigger TikTok Dance — if already dancing, queue as pending so current song & thank-you finish completely first
@@ -2014,6 +2260,34 @@ export function applyGiftToState(
   );
   const burstKind = tier === 'LARGE' || tier === 'SUPER' ? 'signature' : 'topping';
   const wasAlreadyDancing = isGiftDanceRunning(state, now);
+
+  // Gift storm: the waiting dances are capped; later gifts get a frog cheer and a spoken thank-you instead
+  if (wasAlreadyDancing && (state.pendingDances?.length ?? 0) >= GIFT_COMBO_RULES.MAX_PENDING_DANCES) {
+    const nextState = promoteNextFromQueue(
+      {
+        ...state,
+        activeDrink: nextActive,
+        secondaryDrink: null,
+        activeSlots: [nextActive, null],
+        vipQueue: nextVipQueue,
+        normalQueue: nextNormalQueue,
+        inventory: nextInventory,
+        sessionVipCount: (state.sessionVipCount ?? 0) + 1,
+        vipLeaderboard: nextLeaderboard,
+        lastEventAt: now,
+      },
+      now
+    );
+    return {
+      state: nextState,
+      effects: {
+        burstKind,
+        ttsHint: isTop1ThroneChanged
+          ? { kind: 'leaderboard_top1_changed', nickname: normalizedUser.nickname }
+          : { kind: 'gift_thanks', nickname: normalizedUser.nickname },
+      },
+    };
+  }
 
   if (wasAlreadyDancing) {
     const pendingItem: PendingDanceItem = {
@@ -2641,11 +2915,123 @@ function tickSingleStation(
   };
 }
 
+/** Was this viewer's follow / share already thanked (follow once per live, share once per SHARE_REPEAT_MS)? */
+function wasSocialActionThanked(state: DrinkBarLiveState, userId: string, kind: SocialActionKind, now: number): boolean {
+  return (state.socialThanksLog ?? []).some(
+    (e) =>
+      e.userId === userId &&
+      e.kind === kind &&
+      (kind === 'FOLLOW' || now - e.at < SOCIAL_THANKS_RULES.SHARE_REPEAT_MS)
+  );
+}
+
+/** Spoken thanks for a finished follow / share batch. */
+function resolveSocialThanksHint(batch: SocialThanksBatch): QueueTtsHint {
+  return {
+    kind: 'social_thanks',
+    nickname: batch.names[0] ?? '',
+    socialKind: batch.kind,
+    socialNames: batch.names,
+    socialTotal: batch.total,
+  };
+}
+
+/**
+ * A follow or share: thanked right away on the speech banner (unless a dance owns it) with a frog cheer; close
+ * follows / shares join one batch that is spoken once it goes quiet (see advanceDrinkBarTick).
+ */
+export function applySocialToState(
+  state: DrinkBarLiveState,
+  user: ViewerProfile,
+  kind: SocialActionKind,
+  now: number
+): QueueTransitionResult {
+  const userId = normalizeUserId(user);
+  if (wasSocialActionThanked(state, userId, kind, now)) return { state, effects: {} };
+
+  const log = [...(state.socialThanksLog ?? []), { userId, kind, at: now }].slice(-SOCIAL_THANKS_RULES.LOG_MAX);
+  const open = state.socialThanks;
+  const isSameBatch = Boolean(open && open.kind === kind && now - open.openedAt < SOCIAL_THANKS_RULES.BATCH_MAX_MS);
+  const nickname = user.nickname.trim() || 'Guest';
+  const batch: SocialThanksBatch =
+    open && isSameBatch
+      ? {
+          ...open,
+          names: open.names.length < SOCIAL_THANKS_RULES.MAX_NAMES ? [...open.names, nickname] : open.names,
+          total: open.total + 1,
+          lastAt: now,
+        }
+      : { kind, names: [nickname], total: 1, openedAt: now, lastAt: now };
+
+  const isDancing = now < state.danceUntil;
+  const nextState: DrinkBarLiveState = {
+    ...state,
+    socialThanks: batch,
+    socialThanksLog: log,
+    giftCheerAt: now,
+    giftCheerTier: 'SMALL',
+    bartenderSpeech: isDancing
+      ? state.bartenderSpeech
+      : {
+          text: formatSocialThanksSpeech(kind, batch.names, batch.total, state.config.language),
+          expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+        },
+    lastEventAt: now,
+  };
+  // Hearts only when a batch opens (a burst of follows would bury the barista's face);
+  // a batch of the other kind still waiting is spoken now instead of being lost
+  const effects: QueueStepSideEffects = isSameBatch ? {} : { burstKind: 'like' };
+  if (open && !isSameBatch) effects.ttsHint = resolveSocialThanksHint(open);
+  return { state: nextState, effects };
+}
+
+/** Speaks a follow / share batch once it went quiet (or got too old); waits a step when this one already speaks. */
+function flushSocialThanks(result: QueueTransitionResult, now: number): QueueTransitionResult {
+  const batch = result.state.socialThanks;
+  if (!batch || result.effects.ttsHint) return result;
+  const isDue =
+    now - batch.lastAt >= SOCIAL_THANKS_RULES.BATCH_QUIET_MS || now - batch.openedAt >= SOCIAL_THANKS_RULES.BATCH_MAX_MS;
+  if (!isDue) return result;
+  return {
+    state: { ...result.state, socialThanks: null },
+    effects: { ...result.effects, ttsHint: resolveSocialThanksHint(batch) },
+  };
+}
+
+/** First open combo whose last tick is older than the combo window (TikTok never sent its final tick). */
+function findStaleGiftBurst(bursts: readonly GiftBurst[] | undefined, now: number): GiftBurst | undefined {
+  return bursts?.find((b) => !b.isFinal && now - b.lastTickAt > GIFT_COMBO_RULES.BURST_WINDOW_MS);
+}
+
+/**
+ * One simulation step. Also closes a combo that stopped ticking and thanks for it; when this step already
+ * speaks, the close waits for the next step so the summary is never dropped.
+ */
 export function advanceDrinkBarTick(
   state: DrinkBarLiveState,
   dtSec: number,
   now: number,
   isDonateTtsSpeaking = false
+): QueueTransitionResult {
+  const result = flushSocialThanks(advanceDrinkBarTickCore(state, dtSec, now, isDonateTtsSpeaking), now);
+  const staleBurst = findStaleGiftBurst(result.state.giftBursts, now);
+  if (!staleBurst || result.effects.ttsHint) return result;
+  const closedBurst: GiftBurst = { ...staleBurst, isFinal: true };
+  const summary = resolveGiftComboSummaryHint(closedBurst);
+  return {
+    state: {
+      ...result.state,
+      giftBursts: (result.state.giftBursts ?? []).map((b) => (b === staleBurst ? closedBurst : b)),
+    },
+    effects: summary ? { ...result.effects, ttsHint: summary } : result.effects,
+  };
+}
+
+function advanceDrinkBarTickCore(
+  state: DrinkBarLiveState,
+  dtSec: number,
+  now: number,
+  isDonateTtsSpeaking: boolean
 ): QueueTransitionResult {
   let nextSpeech = state.bartenderSpeech;
   if (nextSpeech && now >= nextSpeech.expiresAt) {

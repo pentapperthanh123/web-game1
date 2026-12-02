@@ -207,6 +207,8 @@ export function computeLiquidFillSnapshot(
     effectiveEnd = 78;
     maxFillFrac = 0.88;
   } else if (pipeline === 'coffee' || pipeline === 'cacao') {
+    // Shaken-when-cold drinks pour once the shaker is lifted over the cup
+    if (recipe.shakesWhenCold) effectiveStart = Math.max(pourStart, SHAKER_LIFT_END_PROGRESS);
     effectiveEnd = 82;
     maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.90;
   } else if (pipeline === 'juice_smoothie') {
@@ -1407,6 +1409,8 @@ export interface RealisticBobaShakerOptions {
   isPouringTilted: boolean;
   isShaking: boolean;
   elapsedSec: number;
+  /** Strainer lid and cap taken off (shaker being filled): only the open body is drawn. */
+  isLidOff?: boolean;
 }
 
 /**
@@ -1417,7 +1421,7 @@ export function drawRealisticBobaShaker(
   ctx: CanvasRenderingContext2D,
   opts: RealisticBobaShakerOptions
 ): void {
-  const { liquidColor, fillRatio, isCapClosed, isPouringTilted, isShaking, elapsedSec } = opts;
+  const { liquidColor, fillRatio, isCapClosed, isPouringTilted, isShaking, elapsedSec, isLidOff = false } = opts;
   const clampedFill = clamp01(fillRatio);
 
   ctx.save();
@@ -1523,6 +1527,11 @@ export function drawRealisticBobaShaker(
     ctx.moveTo(9.4 - i * 0.55, ty);
     ctx.lineTo(9.4 - i * 0.55 - tickW, ty);
     ctx.stroke();
+  }
+
+  if (isLidOff) {
+    ctx.restore();
+    return;
   }
 
   // 4. Stepped domed strainer shoulder lid (classic Cobbler / boba shaker collar)

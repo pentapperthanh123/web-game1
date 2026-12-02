@@ -12,11 +12,16 @@ import {
 import { isMishapHolding } from '@shared/mishaps';
 import { PEARL_TOPPINGS, resolveCupPearls, TOP_LAYER_TOPPINGS, TOPPING_SWATCH } from '@shared/toppings';
 import {
+  COCONUT_SHAKER_FILL_START_PROGRESS,
+  drinkUsesShaker,
   getBrewStep,
   isHotDrinkOrder,
   RECIPE_BREW_PHASES,
   RECIPE_MAP,
   recipeUsesSugarButton,
+  resolveShakerLoadBeat,
+  resolveShakerLoadBeatT,
+  resolveShakerMachineStartProgress,
   type BrewPhaseAction,
 } from '@shared/recipes';
 import type {
@@ -140,6 +145,51 @@ export const BARISTA_DOZE_NOSE_Y = BARISTA_HEAD_Y + 126 + 16;
 export const WAKE_UP_DURATION_MS = 380;
 const BARISTA_TORSO_Y = 516;
 const STAGE_WORK_CENTER_X = 360;
+
+/** Big-gift party look: gold apron and a small crown on the cap (set by the canvas loop every frame). */
+const PARTY_OUTFIT = {
+  APRON: '#F7C95B',
+  APRON_TRIM: '#E0A93A',
+  CROWN_FILL: '#FFD24A',
+  CROWN_GEM: '#FF7EB6',
+  /** Crown base and height in head-local coordinates (sits on the cap's top button). */
+  CROWN_BASE_Y: -50,
+  CROWN_HEIGHT: 15,
+  CROWN_HALF_WIDTH: 15,
+} as const;
+
+const baristaOutfit = { isParty: false };
+
+export function setBaristaPartyOutfit(isParty: boolean): void {
+  baristaOutfit.isParty = isParty;
+}
+
+/** Three-point gold crown in head-local coordinates. */
+function drawPartyCrown(ctx: CanvasRenderingContext2D): void {
+  const P = PARTY_OUTFIT;
+  const base = P.CROWN_BASE_Y;
+  const top = base - P.CROWN_HEIGHT;
+  const w = P.CROWN_HALF_WIDTH;
+  ctx.beginPath();
+  ctx.moveTo(-w, base);
+  ctx.lineTo(-w - 1, top + 3);
+  ctx.lineTo(-w * 0.5, base - P.CROWN_HEIGHT * 0.45);
+  ctx.lineTo(0, top);
+  ctx.lineTo(w * 0.5, base - P.CROWN_HEIGHT * 0.45);
+  ctx.lineTo(w + 1, top + 3);
+  ctx.lineTo(w, base);
+  ctx.closePath();
+  ctx.fillStyle = P.CROWN_FILL;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = P.CROWN_GEM;
+  ctx.beginPath();
+  ctx.arc(0, base - 4, 2.4, 0, Math.PI * 2);
+  ctx.arc(-w * 0.62, base - 3.5, 1.8, 0, Math.PI * 2);
+  ctx.arc(w * 0.62, base - 3.5, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+}
 const OUTLINE_W = 2.6;
 const BARISTA_SKIN = DRINK_BAR_PALETTE.SKIN;
 
@@ -292,7 +342,7 @@ export function isShakerLiftSubstep(drink: ActiveDrink | null): boolean {
   return Boolean(
     drink &&
       drink.phase === 'BREWING' &&
-      RECIPE_MAP[drink.recipeId].usesShaker &&
+      drinkUsesShaker(drink) &&
       drink.progress >= 56 &&
       drink.progress < SHAKER_LIFT_END_PROGRESS
   );
@@ -300,33 +350,86 @@ export function isShakerLiftSubstep(drink: ActiveDrink | null): boolean {
 
 export function isShakerDetachedSubstep(drink: ActiveDrink | null): boolean {
   if (!drink || drink.phase !== 'BREWING') return false;
-  const recipe = RECIPE_MAP[drink.recipeId];
-  if (!recipe.usesShaker) return false;
-  if (recipe.id === 'coconut_coffee') {
+  if (!drinkUsesShaker(drink)) return false;
+  if (drink.recipeId === 'coconut_coffee') {
     return drink.progress >= 56 && drink.progress < 70;
   }
-  if (recipe.recipeType === 'milktea_boba') {
-    return drink.progress >= 56 && drink.progress < resolveMainPourEndProgress(drink.recipeId);
-  }
-  return drink.progress >= 56 && drink.progress < 78;
+  // Back in its clamp once the main pour is done (milk teas 74%, cream drinks 67%, fruit teas 78%)
+  return drink.progress >= 56 && drink.progress < resolveMainPourEndProgress(drink.recipeId);
 }
 
+const SHAKER_FULL_RATIO = 0.94;
+/** Level after the prep jug is poured in; the ice brings it up to full. */
+const SHAKER_POURED_RATIO = 0.72;
+/** Coconut coffee step 1: ice first (to this level), then the coconut cream. */
+const COCONUT_SHAKER_ICE_RATIO = 0.3;
+const COCONUT_SHAKER_ICE_END_PROGRESS = 15.5;
+/** Share of the lid beat after which the lid sits on the shaker. */
+const SHAKER_LID_ON_AT = 0.5;
+/** Open mouth of the shaker in the machine's right clamp. */
+const SHAKER_MOUTH_Y = BAR_STATION_COORDS.SHAKER_CLAMPED_CENTER_Y - 16;
+
 /**
- * Returns the physical liquid fill level (0..1) inside the shaker resting on the shaker machine.
- * Fills for shaker drinks during P2/P3 (0.94), detaches during P4, and stays EMPTY (0) once poured!
+ * Liquid level (0..1) in the shaker clamped in the machine: rises while the barista fills it (start of step 2,
+ * coconut coffee in step 1), stays full while it shakes, and is 0 once it is lifted out to pour.
  */
 export function resolveShakerMachineFillRatio(drink: ActiveDrink | null): number {
+  if (!drink || drink.phase !== 'BREWING' || !drinkUsesShaker(drink)) return 0;
+  const p = drink.progress;
+  if (p >= 56) return 0;
+  if (drink.recipeId === 'coconut_coffee') {
+    if (p < COCONUT_SHAKER_FILL_START_PROGRESS) return 0;
+    if (p < COCONUT_SHAKER_ICE_END_PROGRESS) {
+      return (
+        (COCONUT_SHAKER_ICE_RATIO * (p - COCONUT_SHAKER_FILL_START_PROGRESS)) /
+        (COCONUT_SHAKER_ICE_END_PROGRESS - COCONUT_SHAKER_FILL_START_PROGRESS)
+      );
+    }
+    if (p < DISPENSE_END_PROGRESS) {
+      return (
+        COCONUT_SHAKER_ICE_RATIO +
+        ((SHAKER_FULL_RATIO - COCONUT_SHAKER_ICE_RATIO) * (p - COCONUT_SHAKER_ICE_END_PROGRESS)) /
+          (DISPENSE_END_PROGRESS - COCONUT_SHAKER_ICE_END_PROGRESS)
+      );
+    }
+    return SHAKER_FULL_RATIO;
+  }
+  if (p < DISPENSE_END_PROGRESS) return 0;
+  const beat = resolveShakerLoadBeat(drink);
+  if (beat === 'pour') {
+    const pouredTo = drink.iceLevel === 'NONE' ? SHAKER_FULL_RATIO : SHAKER_POURED_RATIO;
+    return pouredTo * resolveShakerLoadBeatT(drink, 'pour');
+  }
+  if (beat === 'ice') {
+    return SHAKER_POURED_RATIO + (SHAKER_FULL_RATIO - SHAKER_POURED_RATIO) * resolveShakerLoadBeatT(drink, 'ice');
+  }
+  return SHAKER_FULL_RATIO;
+}
+
+/** The machine shakes once the shaker is loaded and started, until the end of step 2. */
+export function isShakerMachineRunning(drink: ActiveDrink | null): boolean {
+  return Boolean(
+    drink &&
+      drink.phase === 'BREWING' &&
+      drinkUsesShaker(drink) &&
+      getBrewStep(drink.progress, drink.recipeId).action === 'tool_prep' &&
+      drink.progress >= resolveShakerMachineStartProgress(drink.recipeId)
+  );
+}
+
+/** Lid off while the shaker is being filled (coconut coffee from its step-1 ice), back on halfway through the lid beat. */
+export function isShakerLidOffSubstep(drink: ActiveDrink | null): boolean {
+  if (!drink || drink.phase !== 'BREWING' || !drinkUsesShaker(drink)) return false;
   if (
-    !drink ||
-    !RECIPE_MAP[drink.recipeId].usesShaker ||
-    drink.phase !== 'BREWING'
+    drink.recipeId === 'coconut_coffee' &&
+    drink.progress >= COCONUT_SHAKER_FILL_START_PROGRESS &&
+    drink.progress < DISPENSE_END_PROGRESS
   ) {
-    return 0;
+    return true;
   }
-  if (drink.progress >= DISPENSE_END_PROGRESS && drink.progress < 56) {
-    return 0.94;
-  }
-  return 0;
+  const beat = resolveShakerLoadBeat(drink);
+  if (beat === 'pour' || beat === 'ice') return true;
+  return beat === 'lid' && resolveShakerLoadBeatT(drink, 'lid') < SHAKER_LID_ON_AT;
 }
 
 export function isLidPickupSubstep(drink: ActiveDrink | null): boolean {
@@ -603,7 +706,8 @@ export function resolveTargetBaristaX(
     if (recipe.id === 'brown_sugar_milk') return 408;
     if (recipe.id === 'coconut_coffee') {
       if (drink.progress < TEA_URN_DISPENSE_END_PROGRESS) return 556;
-      if (drink.progress < 15.5) return 304;
+      // Ice from the bin, then coconut cream, both go into the shaker in the machine
+      if (drink.progress < COCONUT_SHAKER_ICE_END_PROGRESS) return 160;
       return 148;
     }
     if (pipeline === 'fruit_tea') {
@@ -624,7 +728,7 @@ export function resolveTargetBaristaX(
 
   if (action === 'tool_prep') {
     if (recipe.milkFirstWhisk) return BARISTA_CENTER_X;
-    if (recipe.usesShaker) return 148;
+    if (drinkUsesShaker(drink)) return 148;
     if (pipeline === 'juice_smoothie') return 296;
     return 408;
   }
@@ -1706,6 +1810,9 @@ function resolveActivePourVessel(drink: ActiveDrink): PourVesselKind {
   if (recipe.milkFirstWhisk) {
     return 'measuring_jug';
   }
+  if (drinkUsesShaker(drink)) {
+    return 'shaker';
+  }
   if (pipeline === 'coffee' || pipeline === 'cacao') {
     return 'steel_pitcher';
   }
@@ -2517,14 +2624,14 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fill();
   ctx.stroke();
 
-  // 4. Compact pastel strawberry-pink barista apron overlapping skirt waist
+  // 4. Compact pastel strawberry-pink barista apron overlapping skirt waist (gold during a big-gift party)
   roundedRectPath(ctx, cx - 29, torsoY + 25, 58, 74, 13);
-  ctx.fillStyle = '#F29BB5';
+  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON : '#F29BB5';
   ctx.fill();
   ctx.stroke();
 
   // Apron straps
-  ctx.fillStyle = '#E5809E';
+  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON_TRIM : '#E5809E';
   roundedRectPath(ctx, cx - 22, torsoY + 2, 9.5, 27, 4);
   ctx.fill();
   ctx.stroke();
@@ -2543,7 +2650,7 @@ function drawCentralBaristaTorsoAndHead(
   // Stitched apron front pocket
   ctx.lineWidth = OUTLINE_W;
   roundedRectPath(ctx, cx - 16, torsoY + 52, 32, 22, 7);
-  ctx.fillStyle = '#E5809E';
+  ctx.fillStyle = baristaOutfit.isParty ? PARTY_OUTFIT.APRON_TRIM : '#E5809E';
   ctx.fill();
   ctx.stroke();
   ctx.strokeStyle = 'rgba(255, 253, 249, 0.72)';
@@ -2624,6 +2731,8 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fillStyle = '#F7C95B';
   ctx.fill();
   ctx.stroke();
+
+  if (baristaOutfit.isParty) drawPartyCrown(ctx);
 
   // Pastel visor brim
   ctx.beginPath();
@@ -5905,9 +6014,9 @@ function drawStep1DispenseAction(
 
       const scoopCycle = (Math.sin(elapsedSec * 5.6) + 1) * 0.5;
       const startX = BAR_STATION_COORDS.ICE_BIN_X + 8;
-      const endX = 188;
+      const endX = BAR_STATION_COORDS.SHAKER_RIGHT_CLAMP_X + 10;
       const startY = STAGE_METRICS.COUNTER_TOP_Y - 22;
-      const endY = STAGE_METRICS.COUNTER_TOP_Y - 36;
+      const endY = SHAKER_MOUTH_Y - 14;
       const scoopX = startX + (endX - startX) * scoopCycle;
       const scoopY = startY + (endY - startY) * scoopCycle - Math.sin(scoopCycle * Math.PI) * 18;
       const iceHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, scoopX, scoopY, 1);
@@ -5915,8 +6024,8 @@ function drawStep1DispenseAction(
       return;
     }
 
-    const shakerX = 186;
-    const shakerTopY = STAGE_METRICS.COUNTER_TOP_Y - 40;
+    const shakerX = BAR_STATION_COORDS.SHAKER_RIGHT_CLAMP_X;
+    const shakerTopY = SHAKER_MOUTH_Y;
     const armEndSteady = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, shakerX - 10, shakerTopY + 16, -1);
     drawHandCircle(ctx, armEndSteady.x, armEndSteady.y);
 
@@ -6452,6 +6561,144 @@ function drawPowderScoopAction(
   drawHandCircle(ctx, spoonHand.x, spoonHand.y);
 }
 
+/** Shaker-machine step 2: hand poses (stage px) around the machine's right clamp. */
+const SHAKER_STEP_POSE = {
+  /** Steadying hand on the shaker body, left of it. */
+  STEADY_DX: -14,
+  /** Jug pour: hand right of and above the open mouth (mirrors the cup pour pose). */
+  JUG_DX: 32,
+  JUG_DY: -40,
+  /** Lid drop: the hand lowers the lid from this height above the mouth onto it. */
+  LID_LIFT_PX: 22,
+  /** Start button press depth. */
+  BUTTON_PRESS_PX: 4,
+  /** While the machine runs: one hand rests on its right edge, the other taps the counter to the beat. */
+  REST_DY: -46,
+  TAP_X: 122,
+  TAP_LIFT_PX: 7,
+} as const;
+
+/** Strainer lid + cap carried in the hand before it is pressed onto the shaker. */
+function drawShakerLidInHand(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineWidth = 2.3;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.fillStyle = '#E4E9EE';
+  ctx.beginPath();
+  ctx.moveTo(-12, 0);
+  ctx.quadraticCurveTo(-11, -6, -5.5, -7);
+  ctx.lineTo(5.5, -7);
+  ctx.quadraticCurveTo(11, -6, 12, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  roundedRectPath(ctx, -6, -13, 12, 6.5, 2.8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Step 2 of a shaker drink: pour the prep jug into the open shaker, scoop ice in, press the lid on, push the
+ * machine's start button, then keep a hand on the running machine and tap the counter to its rhythm.
+ */
+function drawShakerMachineStep(
+  ctx: CanvasRenderingContext2D,
+  drink: ActiveDrink,
+  leftShoulderX: number,
+  leftShoulderY: number,
+  rightShoulderX: number,
+  rightShoulderY: number,
+  isFastBoost: boolean,
+  freq: number,
+  elapsedSec: number
+): void {
+  const P = SHAKER_STEP_POSE;
+  const recipe = RECIPE_MAP[drink.recipeId];
+  const colX = BAR_STATION_COORDS.SHAKER_RIGHT_CLAMP_X;
+  const shakerCy = BAR_STATION_COORDS.SHAKER_CLAMPED_CENTER_Y;
+  const beat = resolveShakerLoadBeat(drink);
+
+  if (beat === null) {
+    // Machine running: left hand rests on the machine's right edge, right hand taps the counter
+    const rest = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, BAR_STATION_COORDS.SHAKER_MACHINE_RIGHT_X, shakerCy + P.REST_DY, -1);
+    drawHandCircle(ctx, rest.x, rest.y);
+    const tapY = STAGE_METRICS.COUNTER_TOP_Y - 4 - Math.abs(Math.sin(elapsedSec * freq * 0.5)) * P.TAP_LIFT_PX;
+    const tap = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, P.TAP_X, tapY, 1);
+    drawHandCircle(ctx, tap.x, tap.y);
+    return;
+  }
+
+  if (beat === 'start') {
+    // Left hand pushes the start button; right hand still on the shaker
+    const t = resolveShakerLoadBeatT(drink, 'start');
+    const press = Math.sin(clamp01(t * 1.6) * Math.PI) * P.BUTTON_PRESS_PX;
+    const btn = drawCartoonArm(
+      ctx,
+      leftShoulderX,
+      leftShoulderY,
+      BAR_STATION_COORDS.SHAKER_START_BTN_X,
+      BAR_STATION_COORDS.SHAKER_START_BTN_Y - 4 + press,
+      -1
+    );
+    drawHandCircle(ctx, btn.x, btn.y);
+    const hold = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, colX + 12, shakerCy - 4, 1);
+    drawHandCircle(ctx, hold.x, hold.y);
+    return;
+  }
+
+  // Pour / ice / lid: the left hand steadies the open shaker in its clamp
+  const steady = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, colX + P.STEADY_DX, shakerCy, -1);
+  drawHandCircle(ctx, steady.x, steady.y);
+
+  if (beat === 'pour') {
+    const t = resolveShakerLoadBeatT(drink, 'pour');
+    const fill = resolveShakerMachineFillRatio(drink);
+    const surfaceY = shakerCy + 21 - Math.max(4, 35 * fill);
+    const bob = Math.sin(elapsedSec * freq) * 2;
+    const pourHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, colX + P.JUG_DX + bob * 0.3, SHAKER_MOUTH_Y + P.JUG_DY + bob, 1);
+    drawPourLiquidEffect(ctx, {
+      toolType: 'measuring_jug',
+      handX: pourHand.x,
+      handY: pourHand.y,
+      cupCx: colX,
+      side: 1,
+      liquidColor: recipe.layers.prepLiquidColor ?? recipe.baseColor,
+      accentColor: recipe.accentColor,
+      targetSurfaceY: surfaceY,
+      isFastBoost,
+      isSodaFizz: false,
+      elapsedSec,
+      vesselFillRatio: SHAKER_FULL_RATIO * (1 - t),
+    });
+    drawHandCircle(ctx, pourHand.x, pourHand.y);
+    return;
+  }
+
+  if (beat === 'ice') {
+    const scoopCycle = (Math.sin(elapsedSec * 5.6) + 1) * 0.5;
+    const startX = BAR_STATION_COORDS.ICE_BIN_X + 8;
+    const endX = colX + 10;
+    const startY = STAGE_METRICS.COUNTER_TOP_Y - 22;
+    const endY = SHAKER_MOUTH_Y - 14;
+    const scoopX = startX + (endX - startX) * scoopCycle;
+    const scoopY = startY + (endY - startY) * scoopCycle - Math.sin(scoopCycle * Math.PI) * 18;
+    const iceHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, scoopX, scoopY, 1);
+    drawIceScoopAndCubes(ctx, iceHand.x, iceHand.y, 1, true, scoopCycle > 0.72, elapsedSec);
+    return;
+  }
+
+  // Lid: lower it onto the shaker, then press it down
+  const t = resolveShakerLoadBeatT(drink, 'lid');
+  const drop = clamp01(t / SHAKER_LID_ON_AT);
+  const lidY = SHAKER_MOUTH_Y - 4 - (1 - drop) * P.LID_LIFT_PX;
+  if (t < SHAKER_LID_ON_AT) drawShakerLidInHand(ctx, colX, lidY);
+  const pressY = t < SHAKER_LID_ON_AT ? lidY - 10 : SHAKER_MOUTH_Y - 16 + Math.sin(elapsedSec * 14) * 1.5;
+  const lidHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, colX + 2, pressY, 1);
+  drawHandCircle(ctx, lidHand.x, lidHand.y);
+}
+
 function drawStep2PrepAction(
   ctx: CanvasRenderingContext2D,
   drink: ActiveDrink,
@@ -6469,16 +6716,8 @@ function drawStep2PrepAction(
     drawStirInCupAction(ctx, drink, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, elapsedSec, isFastBoost);
     return;
   }
-  if (recipe.usesShaker) {
-    const leftHandX = 112;
-    const leftHandY = STAGE_METRICS.COUNTER_TOP_Y - 46;
-    const armEnd48 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, leftHandX, leftHandY, -1);
-    drawHandCircle(ctx, armEnd48.x, armEnd48.y);
-
-    const btnX = BAR_STATION_COORDS.SUGAR_BTN_X;
-    const btnY = STAGE_METRICS.COUNTER_TOP_Y - 26 + Math.sin(elapsedSec * 6) * 2;
-    const armEnd49 = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, btnX, btnY, 1);
-    drawHandCircle(ctx, armEnd49.x, armEnd49.y);
+  if (drinkUsesShaker(drink)) {
+    drawShakerMachineStep(ctx, drink, leftShoulderX, leftShoulderY, rightShoulderX, rightShoulderY, isFastBoost, freq, elapsedSec);
     return;
   }
 

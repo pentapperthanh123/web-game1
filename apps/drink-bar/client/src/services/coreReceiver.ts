@@ -456,6 +456,9 @@ export class DrinkBarCoreReceiver {
       case 'TRIGGER_TURBO_BOOST':
         store.triggerTurboBoost();
         break;
+      case 'CLEAR_HONORARY_OWNER':
+        store.clearHonoraryOwner();
+        break;
       case 'TRIGGER_TIKTOK_DANCE':
         store.triggerTikTokDance(payload.danceTier, payload.danceStyle);
         break;
@@ -833,6 +836,7 @@ export class DrinkBarCoreReceiver {
           const uid = normalizeUserId(event.user);
           store.markUsersOnline([uid]);
           store.unlockUserToppings(uid, true);
+          store.processSocial(event.user, event.type);
         }
         break;
       }
@@ -848,7 +852,10 @@ export class DrinkBarCoreReceiver {
       case 'GIFT': {
         const user = event.user ?? { id: `gift_${Date.now()}`, nickname: 'VIP' };
         const coins = Math.max(1, event.coinValue ?? 1);
-        store.processGift(user, coins, event.eventId, event.giftName);
+        store.processGift(user, coins, event.eventId, event.giftName, {
+          repeatCount: event.repeatCount,
+          isStreakEnd: event.isStreakEnd,
+        });
         break;
       }
       default:

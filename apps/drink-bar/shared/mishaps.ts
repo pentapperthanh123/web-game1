@@ -3,7 +3,7 @@ import {
   MISHAP_RULES,
   MISHAP_TRIGGER_PROGRESS,
 } from './config';
-import { RECIPE_MAP, recipeUsesSugarButton } from './recipes';
+import { drinkUsesShaker, RECIPE_MAP, recipeUsesSugarButton } from './recipes';
 import { TOPPING_LIST } from './toppings';
 import type { ActiveDrink, DrinkMishap, DrinkOrder, MishapKind, ToppingId } from './types';
 
@@ -20,7 +20,7 @@ export function isMishapEligible(kind: MishapKind, order: DrinkOrder): boolean {
     case 'too_much_sugar':
       return order.sugarLevel === 'LESS' && recipeUsesSugarButton(recipe);
     case 'shaker_overflow':
-      return Boolean(recipe.usesShaker);
+      return drinkUsesShaker(order);
     case 'dropped_ice':
       return order.iceLevel !== 'NONE' && hasNormalIceStep && !order.isHot;
     case 'bonus_topping':

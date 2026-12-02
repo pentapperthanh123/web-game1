@@ -148,6 +148,26 @@
   animation: guest-bubble-life 3.8s ease-out forwards;
 }
 
+/* Big-gift show ribbon: drops in under the header (transform / opacity only) */
+@keyframes spectacle-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.88);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-spectacle-pop {
+  animation: spectacle-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @keyframes order-slide-in {
   0% {
     opacity: 0;
@@ -161,21 +181,6 @@
 
 .animate-order-slide {
   animation: order-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* MENU pill of the drink just ordered: gentle pop (transform only) */
-@keyframes menu-spotlight-pop {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.07);
-  }
-}
-
-.animate-menu-spotlight {
-  animation: menu-spotlight-pop 0.62s ease-in-out infinite;
 }
 
 /* Empty-lobby card: gentle float + bobbing charms (transform / opacity only) */

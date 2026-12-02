@@ -3,7 +3,14 @@ import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/back
 import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { getUserBatchCupsCount, normalizeUserId } from '@shared/queue';
-import { getBrewStep, isHotDrinkOrder, RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
+import {
+  drinkUsesShaker,
+  getBrewStep,
+  isHotDrinkOrder,
+  RECIPE_MAP,
+  resolveShakerLoadBeat,
+  type BrewPhaseAction,
+} from '@shared/recipes';
 import type {
   ActiveDrink,
   DanceStyle,
@@ -72,11 +79,14 @@ import {
   isMatchaScoopSubstep,
   isMatchaShelfSubstep,
   isShakerDetachedSubstep,
+  isShakerLidOffSubstep,
   isShakerLiftSubstep,
+  isShakerMachineRunning,
   isSugarButtonSubstep,
   resetDanceJointTransition,
   resolveShakerMachineFillRatio,
   resolveTargetBaristaX,
+  setBaristaPartyOutfit,
   setDanceShoutTexts,
   stepDanceKinematics,
   WAKE_UP_DURATION_MS,
@@ -88,6 +98,8 @@ import { IdleDirector } from './idleDirector';
 import { getActiveFrogMascotTest, resolveFrogCheer, type FrogDanceInput } from './frogMascotState';
 import { DANCE_CATALOG_MAP, DANCE_CUES } from '@shared/danceCatalog';
 import { drinkParticles, type CupStationId } from './particlePool';
+import { drawGiftComboBadge } from './drawGiftCombo';
+import { drawGiftSpectacleBackdrop, drawGiftSpectacleConfetti, isPartySpectacleActive } from './drawGiftSpectacle';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
 const LIKE_PARTY_DANCE_STYLE = LIKE_MILESTONES.find((m) => m.kind === 'LIKE_DANCE_2')?.danceStyle ?? null;
@@ -145,11 +157,17 @@ function resolvePhaseSfx(drink: ActiveDrink, action: BrewPhaseAction): SfxKind |
       if (pipeline === 'juice_smoothie') return 'juicer';
       if (pipeline === 'soda') return 'soda_fizz';
       return 'pour';
-    case 'tool_prep':
+    case 'tool_prep': {
+      // Loading the shaker: jug pour, ice, then a click for the lid and the start button; then the machine
+      const shakerBeat = resolveShakerLoadBeat(drink);
+      if (shakerBeat === 'pour') return 'pour';
+      if (shakerBeat === 'ice') return drink.iceLevel === 'NONE' ? null : 'ice_clink';
+      if (shakerBeat) return 'cup_place';
       // Any drink made in the shaker machine (incl. coconut coffee) sounds like the shaker, not the frother
-      if (recipe.usesShaker) return 'shaker';
+      if (drinkUsesShaker(drink)) return 'shaker';
       if (pipeline === 'fruit_tea') return 'whip_froth';
       return PIPELINE_STEP2_PREP_SFX_MAP[pipeline];
+    }
     case 'add_ice':
       return drink.iceLevel === 'NONE' ? null : 'ice_clink';
     case 'pour_mix':
@@ -191,6 +209,8 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
   if (isBobaScoopSubstep(drink)) return `${drink.orderId}:boba_scoop`;
   if (isBrownSugarCoatSubstep(drink)) return `${drink.orderId}:brown_sugar_coat`;
   if (isShakerLiftSubstep(drink)) return `${drink.orderId}:shaker_lift`;
+  const shakerBeat = resolveShakerLoadBeat(drink);
+  if (shakerBeat) return `${drink.orderId}:shaker_${shakerBeat}`;
   const creamBeat = resolveCreamBeat(drink.recipeId, drink.progress);
   if (creamBeat) return `${drink.orderId}:cream_${creamBeat}`;
   const recipe = RECIPE_MAP[drink.recipeId];
@@ -302,6 +322,8 @@ export class DrinkBarCanvasLoop {
     isHoldingBrownSugarBottle: false,
     isShakerDetached: false,
     shakerFillRatio: 0,
+    isShakerLidOff: false,
+    isShakerRunning: false,
     isBlenderDetached: false,
     blenderFillRatio: 0,
     isPressingSugarButton: false,
@@ -687,6 +709,8 @@ export class DrinkBarCanvasLoop {
         preservedShakerFill = Math.max(0.2, 0.94 * (1 - pourProgress));
       }
       this.equipmentState.shakerFillRatio = preservedShakerFill;
+      this.equipmentState.isShakerLidOff = isShakerLidOffSubstep(primary);
+      this.equipmentState.isShakerRunning = !isPausedForDance && isShakerMachineRunning(primary);
 
       const primaryRecipe = RECIPE_MAP[primary.recipeId];
       const primaryPipeline = primaryRecipe.recipeType;
@@ -717,7 +741,8 @@ export class DrinkBarCanvasLoop {
       const coffeeCacaoPourEnd = getRecipeCreamSpec(primary.recipeId) ? CREAM_POUR_END_PROGRESS : 84;
       const isFrotherToolPrep =
         step.action === 'tool_prep' &&
-        (isCoffeeOrCacao || primaryPipeline === 'soda' || (primaryPipeline === 'fruit_tea' && !primaryRecipe.usesShaker));
+        !drinkUsesShaker(primary) &&
+        (isCoffeeOrCacao || primaryPipeline === 'soda' || primaryPipeline === 'fruit_tea');
       this.equipmentState.isPressingSugarButton = !isPausedForDance && isSugarButtonSubstep(primary);
       this.equipmentState.isUsingFrother =
         !isPausedForDance &&
@@ -725,6 +750,7 @@ export class DrinkBarCanvasLoop {
           (step.action === 'pour_mix' &&
             isCoffeeOrCacao &&
             !primaryRecipe.milkFirstWhisk &&
+            !drinkUsesShaker(primary) &&
             primary.progress < coffeeCacaoPourEnd));
       this.equipmentState.isScoopingBoba = !isPausedForDance && isBobaScoopSubstep(primary);
       const isCoconutIceSubstep =
@@ -736,6 +762,7 @@ export class DrinkBarCanvasLoop {
         !isPausedForDance &&
         primary.iceLevel !== 'NONE' &&
         (isCoconutIceSubstep ||
+          resolveShakerLoadBeat(primary) === 'ice' ||
           (step.action === 'add_ice' &&
             primary.recipeId !== 'coconut_coffee' &&
             !isBobaScoopSubstep(primary) &&
@@ -786,6 +813,8 @@ export class DrinkBarCanvasLoop {
       this.equipmentState.isHoldingSodaBottle = false;
       this.equipmentState.isShakerDetached = false;
       this.equipmentState.shakerFillRatio = 0;
+      this.equipmentState.isShakerLidOff = false;
+      this.equipmentState.isShakerRunning = false;
       this.equipmentState.isBlenderDetached = false;
       this.equipmentState.blenderFillRatio = 0;
       this.equipmentState.isPressingSugarButton = false;
@@ -827,6 +856,9 @@ export class DrinkBarCanvasLoop {
   ): void {
     // Layer 1: Airy café wall, 2-tier pastel shelves (tea urns, syrup pumps, matcha tin, oatside), pendant lamps
     drawBarBackdrop(ctx, this.elapsedSec, this.equipmentState);
+    // Layer 1b: big-gift show light (golden hour / party) behind the barista
+    drawGiftSpectacleBackdrop(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
+    setBaristaPartyOutfit(isPartySpectacleActive(state.giftSpectacle, nowEpoch));
 
     const wakeUpProgress =
       this.wakeUpUntil > nowEpoch ? (this.wakeUpUntil - nowEpoch) / WAKE_UP_DURATION_MS : 0;
@@ -890,8 +922,14 @@ export class DrinkBarCanvasLoop {
       this.baristaFx
     );
 
+    // Layer 5b: gift combo counter ("Lan x12") under the speech banner
+    drawGiftComboBadge(ctx, state.giftBursts, nowEpoch);
+
     // Layer 6: Fixed-pool particles (<= 60)
     drinkParticles.draw(ctx);
+
+    // Layer 7: big-gift party confetti in front of everything
+    drawGiftSpectacleConfetti(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
   }
 
   private emitStationAmbientParticles(
@@ -1200,9 +1238,12 @@ export class DrinkBarCanvasLoop {
     let sfxIntervalSec = 0.62;
     if (stepSfx === 'whip_froth') {
       sfxIntervalSec = 0.28;
-    } else if (stepRecipe.usesShaker) {
+    } else if (drinkUsesShaker(drink)) {
       sfxIntervalSec = 0.46;
     }
+    // Lid and start-button clicks play once, when their beat begins
+    const shakerLoadBeat = resolveShakerLoadBeat(drink);
+    const isShakerClickBeat = shakerLoadBeat === 'lid' || shakerLoadBeat === 'start';
     if (
       !isCupPickupSubstep(drink) &&
       !isLidPickupSubstep(drink) &&
@@ -1212,6 +1253,7 @@ export class DrinkBarCanvasLoop {
       !isCacaoGrabSubstep(drink) &&
       !isCacaoReturnSubstep(drink) &&
       !isFridgeGrabSubstep(drink) &&
+      !isShakerClickBeat &&
       (step.action === 'dispense' || step.action === 'tool_prep') &&
       this.elapsedSec - this.lastAmbientSfxSec >= sfxIntervalSec
     ) {
