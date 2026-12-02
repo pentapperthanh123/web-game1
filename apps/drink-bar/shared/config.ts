@@ -496,6 +496,74 @@ export const SFX_LEVELS = {
   SAMPLE_STOP_FADE_SEC: 0.12,
 } as const;
 
+/** Cup look while brewing (see client/src/engine/cupGlassFx.ts). */
+export const CUP_FX = {
+  /** Darkening at the cup floor, 0..1 alpha of the outline brown. */
+  DEPTH_BOTTOM_ALPHA: 0.2,
+  /** Vertical radius of the liquid surface ellipse (px). */
+  SURFACE_RY: 2.2,
+  /** Condensation droplets on a cold cup. */
+  DROP_COUNT_ICED: 8,
+  DROP_COUNT_PLAIN: 4,
+  DROP_MIN_R: 1.0,
+  DROP_MAX_R: 2.0,
+  /** Slide speed scale (cup px per second at speed 1). */
+  DROP_SLIDE_PX_PER_SEC: 3.2,
+  /** Progress points over which the droplets fade in after the ice. */
+  DROP_FADE_IN_PROGRESS: 10,
+  /** Ice cubes rock this far (px) while a pour hits the drink. */
+  ICE_SWAY_PX: 1.2,
+} as const;
+
+/** Pour stream, splash crown, milk swirl clouds, and soda fizz (see client/src/engine/pourFx.ts). */
+export const POUR_FX = {
+  STREAM_SAMPLES: 10,
+  SPOUT_HALF_W: 3.2,
+  SPOUT_HALF_W_FAST: 3.9,
+  IMPACT_HALF_W: 1.5,
+  IMPACT_HALF_W_FAST: 1.9,
+  WAVE_AMP_PX: 0.9,
+  CROWN_PETALS: 5,
+  MILK_SWIRL_COUNT: 6,
+  MILK_SWIRL_PROGRESS_SPAN: 9,
+  FIZZ_COUNT_IDLE: 14,
+  FIZZ_COUNT_POURING: 28,
+  BOBA_POUR_BOUNCE_PX: 2.8,
+} as const;
+
+/** Customer name sticker on cup body & readable pill below cup (see client/src/engine/cupNameSticker.ts). */
+export const NAME_STICKER = {
+  MAX_STICKER_CHARS: 8,
+  MAX_PILL_CHARS: 16,
+  SLAP_DURATION_PROGRESS: 3.5,
+  STICKER_W: 31,
+  STICKER_H: 13.5,
+  STICKER_TILT_RAD: -0.075,
+  PILL_FONT_PX: 11,
+  PILL_H: 22,
+} as const;
+
+/** Finale animations: lid pop, straw spring bounce, shine sweep, and showcase rock (see cupFinaleFx.ts). */
+export const FINALE_FX = {
+  LID_DROP_HEIGHT_PX: 16,
+  LID_POP_OVERSHOOT_PX: 2.6,
+  STRAW_SLIDE_PX: 28,
+  STRAW_BOUNCE_FREQ: 3.0,
+  /** +-4 degrees in radians (~0.07 rad) while held up in SHOWCASE. */
+  SHOWCASE_ROCK_RAD: (4 * Math.PI) / 180,
+  SHOWCASE_ROCK_SPEED: 5.2,
+  SHOWCASE_SPARKLE_COUNT: 4,
+} as const;
+
+/** Tool-station effects: matcha whisk foam, juicer splashes, and shaker frost (see toolFx.ts). */
+export const TOOL_FX = {
+  MATCHA_DROPLET_COUNT: 5,
+  MATCHA_BUBBLE_COUNT: 4,
+  JUICER_SPLASH_COUNT: 5,
+  SHAKER_DROP_COUNT: 5,
+  SHAKER_MIST_WISPS: 3,
+} as const;
+
 /**
  * Gift combos: ticks of the same gift from the same viewer arriving within BURST_WINDOW_MS of each other are one
  * combo (one dance, one thank-you, tier from the combo's total coins). Waiting gift dances are capped so a gift

@@ -142,14 +142,14 @@ Tiến trình mỗi ly chạy từ `0%` đến `100%` trong khoảng thời gian
 
 | Giai đoạn | Khoảng % | Hành Động Kỹ Thuật | Động Tác Bartender & Hiệu Ứng | Âm Thanh (SFX) |
 |---|---|---|---|---|
-| **1. Dispense** | 0% – 20% | Lấy ly, hứng cốt trà/sữa, bấm syrup đường | Bartender đi sang kệ lấy ly, ấn vòi syrup, rót lớp nền | `cup_place`, `sugar_click`, `pour` / `cafe_drip` |
-| **2. Tool Prep** | 20% – 42% | Chế biến nguyên liệu đặc thù theo từng món | Đánh chasen bọt mịn (Matcha/Cacao), máy lắc shaker đôi (Trà sữa/Trà đào), máy ép cam | `chasen`, `shaker`, `juicer`, `whip_froth` |
-| **3. Add Ice** | 42% – 56% | Thêm đá viên & trân châu/thạch | Kẹp gắp đá viên thả vào ly; múc trân châu đen đáy ly | `ice_clink` (bỏ qua nếu không đá), `topping` |
-| **4. Pour & Mix** | 56% – 84% | Rót hòa trộn phân tầng (Layering) | Rót sữa yến mạch Oatside phân tầng 2 màu sinh động | `pour`, `soda_fizz` |
-| **5. Seal & Serve**| 84% – 100%| Đậy nắp ly, cắm ống hút & hoàn thiện | Bartender gài nắp nhựa `89%`, cắm ống hút `96%` | `lid_snap`, `straw_insert` |
+| **1. Dispense** | 0% – 20% | Lấy ly, hứng cốt trà/sữa, bấm syrup đường | Bartender đi sang kệ lấy ly (`0%–7%`), đặt lên lót ly và dán tem tên khách (`7%`, VIP phát sáng, Signature tem vàng + nhãn tên 11px dưới ly), ấn vòi syrup, rót lớp nền | `cup_place`, `sugar_click`, `pour` / `cafe_drip` |
+| **2. Tool Prep** | 20% – 42% | Chế biến nguyên liệu đặc thù theo từng món | Đánh chasen bọt mịn + bọt matcha bắn (`Matcha`/`Cacao`), máy lắc shaker đôi phủ sương lạnh & hơi lạnh khi mở nắp (`Trà sữa`/`Trà đào`), máy ép cam bắn giọt nước ép | `chasen`, `shaker`, `juicer`, `whip_froth` |
+| **3. Add Ice** | 42% – 56% | Thêm đá viên & trân châu/thạch | Kẹp gắp đá viên trong suốt thả vào ly; ly lạnh bắt đầu đọng giọt nước trượt chậm; múc trân châu bóng đáy ly | `ice_clink` (bỏ qua nếu không đá), `topping` |
+| **4. Pour & Mix** | 56% – 84% | Rót hòa trộn phân tầng (Layering) | Dòng rót thon có sóng + vương miện nước & giọt văng trong ly; mây sữa loang tan dần; bọt ga soda tăng gấp đôi; đá lắc lư & trân châu dập dềnh | `pour`, `soda_fizz` |
+| **5. Seal & Serve**| 84% – 100%| Đậy nắp ly, cắm ống hút & hoàn thiện | Bartender gài nắp nhựa "pop" nảy (`89%`) + vòng sáng, cắm ống hút nảy lò xo (`96%`), vệt sáng quét chéo qua thân ly và nắp (`94%–100%`) | `lid_snap`, `straw_insert` |
 
 ### Showcase & Trả Ly Hoàn Tất:
-- **Showcase (2.2s)**: Khi đạt `100%`, ly phát sáng hào quang hạt kim tuyến, Bartender giơ ly ra chào khán giả, đưa vào kệ thành phẩm `finishedShelf` (lưu tối đa 4 ly gần nhất).
+- **Showcase (2.2s)**: Khi đạt `100%`, ly phát sáng hào quang hạt kim tuyến, lắc nhẹ `±4°` khi Bartender giơ ly (tem tên đi cùng ly) ra chào khán giả, đưa vào kệ thành phẩm `finishedShelf` (lưu tối đa 4 ly gần nhất). Nhãn dưới ly chuyển sang `"Xong rồi"`.
 - **Handoff Chibi**: Khách hàng ở hàng chờ tiến lên quầy `x = 360` cầm ly, hiển thị bong bóng chat *"Cảm ơn! ♡"*, sau đó rẽ sang cánh gà đi về.
 
 ---

@@ -97,6 +97,9 @@ function applyUrlDemoPreset(): void {
 }
 
 const DrinkBarStage: React.FC = () => {
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    (window as unknown as Record<string, unknown>).__drinkBarStore = useDrinkBarStore;
+  }
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isAudioUnlocked, setIsAudioUnlocked] = useState<boolean>(() =>
     drinkBarAudio.isUnlocked()

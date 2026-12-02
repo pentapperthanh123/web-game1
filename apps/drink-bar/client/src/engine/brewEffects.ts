@@ -5,6 +5,8 @@ import { TOP_LAYER_TOPPINGS } from '@shared/toppings';
 import { RECIPE_BREW_PHASES, RECIPE_MAP } from '@shared/recipes';
 import type { BrewToolType, FruitGarnishType, RecipeId } from '@shared/types';
 import { roundedRectPath } from './drawBarScene';
+import { drawCrownAndSplash, drawTaperedWavyPourStream } from './pourFx';
+import { drawMatchaWhiskFoamFx, drawShakerFrostAndMist } from './toolFx';
 
 export const CUP1_CX = 360;
 export const CUP2_CX = 360;
@@ -485,39 +487,21 @@ export function drawPourLiquidEffect(
   const ctrlX = spout.x + (impactX - spout.x) * 0.55;
   const ctrlY = spout.y + (clampedTargetY - spout.y) * 0.32;
 
-  // 1. Liquid stream with #3B2820 (2.5px) outline, organic flow wobble, and animated downward sheen
-  ctx.save();
-  ctx.lineCap = 'round';
-  const flowWobble = Math.sin(elapsedSec * (isFastBoost ? 28 : 19)) * 0.45;
-  const streamW = (isFastBoost ? 5.6 : 4.6) + flowWobble;
+  // 1. Tapered, wavy liquid stream with #3B2820 outline and downward sheen
+  drawTaperedWavyPourStream(
+    ctx,
+    spout.x,
+    spout.y,
+    ctrlX,
+    ctrlY,
+    impactX,
+    clampedTargetY,
+    liquidColor,
+    isFastBoost,
+    elapsedSec
+  );
 
-  ctx.beginPath();
-  ctx.moveTo(spout.x, spout.y);
-  ctx.quadraticCurveTo(ctrlX, ctrlY, impactX, clampedTargetY);
-
-  ctx.lineWidth = streamW + 2.5;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
-
-  ctx.lineWidth = streamW;
-  ctx.strokeStyle = liquidColor;
-  ctx.stroke();
-
-  // Crisp inner liquid highlight
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-  ctx.stroke();
-
-  // Animated downward-moving glossy bead dashes along the stream
-  ctx.save();
-  ctx.setLineDash([5, 9]);
-  ctx.lineDashOffset = -(elapsedSec * (isFastBoost ? 110 : 72));
-  ctx.lineWidth = 1.9;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-  ctx.stroke();
-  ctx.restore();
-
-  // 2. Dual concentric splash ripples, foam crown & droplets at exact impactY matching active liquidColor
+  // 2. Crown, concentric splash ripples & cup-bounded droplets at exact impactY
   drawSurfaceSplashAndFizz(
     ctx,
     impactX,
@@ -527,7 +511,6 @@ export function drawPourLiquidEffect(
     isSodaFizz,
     elapsedSec
   );
-  ctx.restore();
 
   // 3. Draw tilted P1-matched vessel in canonical local space (+X always faces toward cup)
   ctx.save();
@@ -840,42 +823,7 @@ export function drawSurfaceSplashAndFizz(
   isSodaFizz: boolean,
   elapsedSec: number
 ): void {
-  const minX = cupCx - CUP_BOTTOM_HALF_W + 3.5;
-  const maxX = cupCx + CUP_BOTTOM_HALF_W - 3.5;
-  const clampX = (x: number) => Math.max(minX, Math.min(maxX, x));
-
-  // Dual phase-offset concentric expanding ripple rings on liquid meniscus
-  for (let r = 0; r < 2; r += 1) {
-    const cycle = (elapsedSec * 2.1 + r * 0.5) % 1;
-    const rippleR = 3.2 + cycle * 9.5;
-    const alpha = (1 - cycle) * 0.78;
-    ctx.beginPath();
-    ctx.ellipse(impactX, surfaceY, rippleR, 1.8 + cycle * 1.1, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  // Glossy foam impact crown right where stream meets surface
-  const crownPulse = 3.2 + Math.sin(elapsedSec * 16) * 0.7;
-  ctx.beginPath();
-  ctx.ellipse(impactX, surfaceY, crownPulse + 1.8, 2.0, 0, 0, Math.PI * 2);
-  ctx.fillStyle = isSodaFizz ? 'rgba(232, 247, 250, 0.9)' : 'rgba(255, 253, 249, 0.72)';
-  ctx.fill();
-
-  // Micro splash droplets arcing & landing cleanly inside cup width
-  const count = isSodaFizz ? 6 : 4;
-  for (let i = 0; i < count; i += 1) {
-    const phase = (elapsedSec * 4.8 + i * 0.24) % 1;
-    const dir = i % 2 === 0 ? -1 : 1;
-    const spread = dir * (2.6 + i * 1.8) * phase;
-    const arcY = surfaceY - Math.sin(phase * Math.PI) * (isSodaFizz ? 11.5 : 7.8);
-    const radius = (isSodaFizz ? 2.1 : 1.75) * (1 - phase * 0.35);
-    ctx.beginPath();
-    ctx.arc(clampX(impactX + spread), arcY, radius, 0, Math.PI * 2);
-    ctx.fillStyle = isSodaFizz ? '#E8F7FA' : accentColor;
-    ctx.fill();
-  }
+  drawCrownAndSplash(ctx, impactX, surfaceY, cupCx, accentColor, isSodaFizz, elapsedSec);
 }
 
 export function drawMotionArcs(
@@ -1250,6 +1198,8 @@ export function drawMatchaChawanWithFrother(
   ctx.arc(cx + Math.sin(strokeSpeed * 0.9) * 5.0, topY, 3.1, 0, Math.PI * 2);
   ctx.fill();
 
+  drawMatchaWhiskFoamFx(ctx, cx, topY, elapsedSec, isFastBoost);
+
   // Authentic W/M wrist stroke motion for bamboo Chasen whisk
   const whiskX = Math.sin(strokeSpeed) * 7.5;
   const whiskY = Math.sin(strokeSpeed * 2) * 1.8;
@@ -1528,6 +1478,8 @@ export function drawRealisticBobaShaker(
     ctx.lineTo(9.4 - i * 0.55 - tickW, ty);
     ctx.stroke();
   }
+
+  drawShakerFrostAndMist(ctx, isShaking, isLidOff, elapsedSec);
 
   if (isLidOff) {
     ctx.restore();

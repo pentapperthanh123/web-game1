@@ -1,6 +1,6 @@
 import { HOUSE_PICK_BADGE } from '@shared/quickOrder';
 import { getFruitArt } from '@shared/fruitArt';
-import { DRINK_BAR_PALETTE, GAMEPLAY_LIMITS } from '@shared/config';
+import { CUP_FX, DRINK_BAR_PALETTE, GAMEPLAY_LIMITS, POUR_FX } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { FLAVOR_SHOT_MAP } from '@shared/flavors';
 import { getRecipeCreamSpec } from '@shared/ingredients';
@@ -35,6 +35,7 @@ import {
   drawRisingSteamWisps,
   resolveCreamApplyEndProgress,
   resolveCreamGrowRatio,
+  resolveMainPourEndProgress,
   resolveStirBlend,
   LID_PICKUP_END_PROGRESS,
   LID_SNAP_END_PROGRESS,
@@ -45,6 +46,26 @@ import {
   drawFruitArtShape,
 } from './brewEffects';
 import { roundedRectPath } from './drawBarScene';
+import {
+  drawCupCondensation,
+  drawGlassSheen,
+  drawLiquidDepthAndSurface,
+  drawRimLight,
+  fillRadialUnitGradientCircle,
+  fillRadialUnitGradientEllipse,
+  fillVerticalColorFade,
+  fillVerticalUnitGradient,
+  getCupSeed,
+} from './cupGlassFx';
+import { drawEnhancedFizzBubbles, drawMilkSwirlClouds } from './pourFx';
+import { drawCupBodyNameSticker, drawUnderCupNamePill } from './cupNameSticker';
+import {
+  drawCupAndLidShineSweep,
+  drawShowcaseSparkles,
+  resolveLidPopOffsetY,
+  resolveShowcaseRockRad,
+  resolveStrawSpringOffsetY,
+} from './cupFinaleFx';
 
 export { CUP1_CX, CUP2_CX, CUP_TOP_Y, CUP_BOTTOM_Y };
 
@@ -158,21 +179,15 @@ function drawDrinkCupAtStation(
   if (drink && drink.phase === 'BREWING') {
     const pulse = 0.88 + Math.sin(elapsedSec * 4.5) * 0.12;
     const glowR = 29 * pulse;
-    const glowGrad = ctx.createRadialGradient(
+    fillRadialUnitGradientEllipse(
+      ctx,
+      drink.isSignature ? 'COASTER_GLOW_GOLD' : 'COASTER_GLOW',
       cupCx,
       CUP_BOTTOM_Y + 1,
-      12,
-      cupCx,
-      CUP_BOTTOM_Y + 1,
-      glowR + 8
+      glowR + 8,
+      glowR + 6,
+      (glowR + 6) * 0.22
     );
-    const glowColor = drink.isSignature ? 'rgba(247, 201, 91, 0.45)' : 'rgba(255, 235, 170, 0.52)';
-    glowGrad.addColorStop(0, glowColor);
-    glowGrad.addColorStop(1, 'rgba(255, 235, 170, 0)');
-    ctx.fillStyle = glowGrad;
-    ctx.beginPath();
-    ctx.ellipse(cupCx, CUP_BOTTOM_Y + 1, glowR + 6, (glowR + 6) * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
 
     // Soft glowing outer ring
     ctx.beginPath();
@@ -223,12 +238,17 @@ function drawDrinkCupAtStation(
     scaleY -= dampedWave * 0.078;
   }
 
+  const rockRad = resolveShowcaseRockRad(drink.phase === 'SHOWCASE', hideProgressPill, elapsedSec);
+
   ctx.save();
   if (!hideProgressPill && transferT > 0) {
     ctx.globalAlpha = 1 - transferT;
   }
-  if (slideFactor > 0 || scaleX !== 1 || scaleY !== 1) {
+  if (slideFactor > 0 || scaleX !== 1 || scaleY !== 1 || rockRad !== 0) {
     ctx.translate(cupCx + slideDx, CUP_BOTTOM_Y + slideDy);
+    if (rockRad !== 0) {
+      ctx.rotate(rockRad);
+    }
     ctx.scale(scaleX, scaleY);
     ctx.translate(-cupCx, -CUP_BOTTOM_Y);
   }
@@ -260,18 +280,49 @@ function drawDrinkCupAtStation(
   buildCupInteriorPath(ctx, cupCx);
   ctx.clip();
 
+  const pourPhase = RECIPE_BREW_PHASES[drink.recipeId].find((p) => p.action === 'pour_mix');
+  const isPourHittingDrink =
+    drink.phase === 'BREWING' &&
+    Boolean(pourPhase) &&
+    progress >= (pourPhase?.minProgress ?? 0) &&
+    progress < resolveMainPourEndProgress(drink.recipeId);
+  const iceSwayPx = isPourHittingDrink ? CUP_FX.ICE_SWAY_PX : 0;
+
   const liquidSurfaceY = drawLiquidLayersByRecipe(
     ctx,
     cupCx,
     drink.recipeId,
     progress,
-    elapsedSec
+    elapsedSec,
+    isPourHittingDrink
   );
+
+  // Milk-swirl clouds when pouring second liquid into two-color drinks (tea+milk, coffee+milk, matcha latte)
+  const swirlCloudColor = recipe.layers.topColor ?? recipe.secondaryColor ?? null;
+  if (
+    swirlCloudColor &&
+    pourPhase &&
+    (recipe.recipeType === 'milktea_boba' || recipe.recipeType === 'coffee' || recipe.recipeType === 'matcha')
+  ) {
+    drawMilkSwirlClouds(
+      ctx,
+      cupCx,
+      drink.orderId,
+      liquidSurfaceY,
+      swirlCloudColor,
+      pourPhase.minProgress,
+      progress,
+      elapsedSec
+    );
+  }
 
   // Flavour mix ("matcha dâu"): fruit purée settled at the bottom of the drink
   if (drink.flavorShot) {
     drawFlavorPureeLayer(ctx, cupCx, liquidSurfaceY, FLAVOR_SHOT_MAP[drink.flavorShot].pureeColor, elapsedSec);
   }
+
+  // Depth shading and a lit surface over the liquid (ice, pearls and foam sit on top of it)
+  drawLiquidDepthAndSurface(ctx, cupCx, liquidSurfaceY);
 
   // Pearls sink to the cup floor (43%+). Jelly & flan go on top of the drink later (see TOP_TOPPING_ADD_PROGRESS).
   const pearlScoopStart = resolvePearlScoopWindow(drink.recipeId)[0];
@@ -290,14 +341,15 @@ function drawDrinkCupAtStation(
     progress,
     liquidSurfaceY,
     reserveBottomForToppings,
-    elapsedSec
+    elapsedSec,
+    iceSwayPx
   );
 
   // One mixed pearl pile: with several pearl kinds the colors interleave like a real mixed cup
   const hasLiquidYet = progress >= 60;
   const toppingAlpha = clamp01((progress - (pearlScoopStart + 1)) / 4);
   if (toppingAlpha > 0.05 && pearls.length > 0) {
-    drawBobaPearls(ctx, cupCx, liquidSurfaceY, elapsedSec, toppingAlpha, hasLiquidYet, pearls);
+    drawBobaPearls(ctx, cupCx, liquidSurfaceY, elapsedSec, toppingAlpha, hasLiquidYet, pearls, isPourHittingDrink);
   }
 
   // Brown-sugar coat sits on the cup wall, so it reads in front of the milk and pearls
@@ -400,10 +452,15 @@ function drawDrinkCupAtStation(
     drawFruitGarnish(ctx, cupCx, recipe.fruitType, recipe.accentColor);
   }
 
-  // 8. Glass vertical specular reflections + completion shine sweep (94% -> 100%)
-  drawGlassReflections(ctx, cupCx);
-  if (progress >= 94) {
-    drawCompletionShineSweep(ctx, cupCx, clamp01((progress - 94) / 6));
+  // 7b. Customer name sticker slapped onto the cup body (under glass reflections)
+  drawCupBodyNameSticker(ctx, cupCx, drink, language, elapsedSec);
+
+  // 8. Glass vertical specular reflections + condensation
+  drawGlassSheen(ctx, cupCx);
+  const isColdCup = !isHotDrinkOrder(drink);
+  if (isColdCup) {
+    const iceEndProgress = RECIPE_BREW_PHASES[drink.recipeId].find((p) => p.action === 'add_ice')?.maxProgress ?? 56;
+    drawCupCondensation(ctx, cupCx, drink.orderId, progress, iceEndProgress, drink.iceLevel !== 'NONE', elapsedSec);
   }
 
   // 9. Crisp rounded cup outline: OPEN mouth until lid is carried over (>= LID_PICKUP_END_PROGRESS), then dome lid seals!
@@ -461,6 +518,15 @@ function drawDrinkCupAtStation(
     }
   } else {
     drawOpenCupRim(ctx, cupCx);
+    drawRimLight(ctx, cupCx);
+  }
+
+  // 10. Diagonal completion shine sweep across cup + lid (94..100%) and showcase sparkles
+  if (progress >= 94) {
+    drawCupAndLidShineSweep(ctx, cupCx, clamp01((progress - 94) / 6));
+  }
+  if (drink.phase === 'SHOWCASE' && !hideProgressPill) {
+    drawShowcaseSparkles(ctx, cupCx, elapsedSec);
   }
 
   // Restore cup handover transform so progress pill remains cleanly anchored above waiting guests
@@ -491,7 +557,7 @@ function drawDomeSealingLid(
   cupCx: number,
   dropFactor: number
 ): void {
-  const dropOffsetY = -(1 - dropFactor) * 15;
+  const dropOffsetY = resolveLidPopOffsetY(dropFactor);
   ctx.save();
   ctx.translate(0, dropOffsetY);
   ctx.beginPath();
@@ -541,8 +607,8 @@ function drawLidSnapGleam(
   ctx.lineCap = 'round';
 
   // 1. Expanding golden-cream snap ring around sealed lid rim
-  const ringRx = CUP_TOP_HALF_W + 4 + snapT * 14;
-  const ringRy = 4.5 + snapT * 4.5;
+  const ringRx = CUP_TOP_HALF_W + 6 + snapT * 18;
+  const ringRy = 5.0 + snapT * 5.2;
   ctx.beginPath();
   ctx.ellipse(cupCx, rimY, ringRx, ringRy, 0, 0, Math.PI * 2);
   ctx.strokeStyle = '#FFF5C2';
@@ -596,8 +662,7 @@ function drawTakeawayStraw(
   insertProgress: number,
   accentColor: string
 ): void {
-  const easeInsert = insertProgress * insertProgress * (3 - 2 * insertProgress);
-  const slideOffsetY = -(1 - easeInsert) * 26;
+  const slideOffsetY = resolveStrawSpringOffsetY(insertProgress);
   const strawTiltRad = -0.16;
   const strawW = 5.2;
 
@@ -673,11 +738,14 @@ function drawFlavorPureeLayer(
   if (bleedTopY >= pureeTopY) return;
   ctx.save();
   ctx.globalAlpha = 0.5;
-  const bleed = ctx.createLinearGradient(0, bleedTopY, 0, pureeTopY + 2);
-  bleed.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  bleed.addColorStop(1, pureeColor);
-  ctx.fillStyle = bleed;
-  ctx.fillRect(cupCx - CUP_TOP_HALF_W, bleedTopY, CUP_TOP_HALF_W * 2, pureeTopY + 2 - bleedTopY);
+  fillVerticalColorFade(
+    ctx,
+    pureeColor,
+    cupCx - CUP_TOP_HALF_W,
+    bleedTopY,
+    CUP_TOP_HALF_W * 2,
+    pureeTopY + 2 - bleedTopY
+  );
   ctx.restore();
 }
 
@@ -741,7 +809,8 @@ function drawLiquidLayersByRecipe(
   cupCx: number,
   recipeId: RecipeId,
   progress: number,
-  elapsedSec: number
+  elapsedSec: number,
+  isPourHittingDrink = false
 ): number {
   const recipe = RECIPE_MAP[recipeId];
   const fill = computeLiquidFillSnapshot(recipeId, progress);
@@ -826,7 +895,7 @@ function drawLiquidLayersByRecipe(
         2.0,
         1.4
       );
-      drawFizzBubbles(ctx, cupCx, fill.layer2TopY + 5, CUP_BOTTOM_Y - 6, elapsedSec);
+      drawEnhancedFizzBubbles(ctx, cupCx, fill.layer2TopY + 5, CUP_BOTTOM_Y - 6, isPourHittingDrink, elapsedSec);
     }
     return fill.surfaceY;
   }
@@ -863,10 +932,6 @@ function drawLiquidLayersByRecipe(
         );
       } else {
         const baseHex = recipe.layers.bottomColor;
-        const topTint =
-          recipe.recipeType === 'cacao' ? 'rgba(168, 108, 72, 0.24)' : 'rgba(138, 86, 48, 0.22)';
-        const bottomTint =
-          recipe.recipeType === 'cacao' ? 'rgba(66, 30, 14, 0.38)' : 'rgba(42, 20, 10, 0.36)';
         drawWavyLiquidBand(
           ctx,
           cupCx,
@@ -877,11 +942,9 @@ function drawLiquidLayersByRecipe(
           1.5,
           1.2
         );
-        const roastGrad = ctx.createLinearGradient(0, fill.layer1TopY, 0, CUP_BOTTOM_Y);
-        roastGrad.addColorStop(0, topTint);
-        roastGrad.addColorStop(1, bottomTint);
-        ctx.fillStyle = roastGrad;
-        ctx.fillRect(
+        fillVerticalUnitGradient(
+          ctx,
+          recipe.recipeType === 'cacao' ? 'ROAST_CACAO' : 'ROAST_COFFEE',
           cupCx - CUP_TOP_HALF_W,
           fill.layer1TopY,
           CUP_TOP_HALF_W * 2,
@@ -905,11 +968,7 @@ function drawLiquidLayersByRecipe(
       0.6
     );
     if (recipeId === 'thai_tea') {
-      const sugarGrad = ctx.createLinearGradient(0, CUP_BOTTOM_Y - 24, 0, CUP_BOTTOM_Y + 2);
-      sugarGrad.addColorStop(0, 'rgba(116, 66, 36, 0)');
-      sugarGrad.addColorStop(1, 'rgba(116, 66, 36, 0.34)');
-      ctx.fillStyle = sugarGrad;
-      ctx.fillRect(cupCx - CUP_TOP_HALF_W, CUP_BOTTOM_Y - 24, CUP_TOP_HALF_W * 2, 26);
+      fillVerticalUnitGradient(ctx, 'SUGAR_BOTTOM', cupCx - CUP_TOP_HALF_W, CUP_BOTTOM_Y - 24, CUP_TOP_HALF_W * 2, 26);
     } else if (
       recipeId === 'blue_citrus' ||
       recipeId === 'peach_tea' ||
@@ -984,11 +1043,14 @@ function drawMilkFirstWhiskLayers(
   if (stirBlend >= 1) {
     drawWavyLiquidBand(ctx, cupCx, fill.surfaceY, fill.layer1BottomY, colors.mixed, elapsedSec, 1.5, 1.2);
     // Lighter just under the froth, deeper caramel toward the bottom (like a real iced glass)
-    const depthGrad = ctx.createLinearGradient(0, fill.surfaceY, 0, CUP_BOTTOM_Y);
-    depthGrad.addColorStop(0, 'rgba(255, 236, 210, 0.14)');
-    depthGrad.addColorStop(1, 'rgba(88, 48, 20, 0.26)');
-    ctx.fillStyle = depthGrad;
-    ctx.fillRect(cupCx - CUP_TOP_HALF_W, fill.surfaceY, CUP_TOP_HALF_W * 2, CUP_BOTTOM_Y - fill.surfaceY + 2);
+    fillVerticalUnitGradient(
+      ctx,
+      'ICED_CARAMEL_DEPTH',
+      cupCx - CUP_TOP_HALF_W,
+      fill.surfaceY,
+      CUP_TOP_HALF_W * 2,
+      CUP_BOTTOM_Y - fill.surfaceY + 2
+    );
     drawInnerFoamLayer(ctx, cupCx, fill.surfaceY, recipe.layers.foamColor ?? recipe.secondaryColor, 1);
     return;
   }
@@ -1056,15 +1118,6 @@ function drawFreshCitrusPulp(
   ctx.restore();
 }
 
-function hashCupOrderSeed(orderId: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < orderId.length; i += 1) {
-    h ^= orderId.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
 function seededIceUnit(cupSeed: number, index: number, channel: number): number {
   let x = cupSeed ^ Math.imul(index + 1, 0x9e3779b1) ^ Math.imul(channel + 1, 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 15), 0xc2b2ae35);
@@ -1089,7 +1142,8 @@ function drawIceDropAndFloatingCubes(
   progress: number,
   liquidSurfaceY: number,
   reserveBottomForBoba: boolean,
-  elapsedSec: number
+  elapsedSec: number,
+  swayPx = 0
 ): void {
   const cubeCount = resolveIceCubeCount(iceLevel);
   if (cubeCount <= 0) return;
@@ -1107,7 +1161,7 @@ function drawIceDropAndFloatingCubes(
     return;
   }
 
-  const cupSeed = hashCupOrderSeed(cupOrderId);
+  const cupSeed = getCupSeed(cupOrderId);
   const seedBaseFrac = seededIceUnit(cupSeed, 0, 0);
   const isDroppingPhase = progress < iceEnd;
   const phaseProgress = clamp01((progress - iceStart) / Math.max(1, iceEnd - iceStart));
@@ -1166,12 +1220,13 @@ function drawIceDropAndFloatingCubes(
     const maxSafeX = computeTaperedMaxIceX(cubeY, size);
     const clampedOx = normX * maxSafeX;
 
+    const sway = swayPx > 0 ? Math.sin(elapsedSec * 9 + i * 1.9) * swayPx : 0;
     ctx.save();
-    ctx.translate(cupCx + clampedOx, cubeY);
-    ctx.rotate(rot);
+    ctx.translate(cupCx + clampedOx + sway, cubeY);
+    ctx.rotate(rot + sway * 0.12);
     roundedRectPath(ctx, -half, -half, size, size, 2.2);
-    // Slightly more crystal-translucent once submerged/floating in liquid so drink colors shine clearly
-    ctx.fillStyle = isDroppingPhase ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.44)';
+    // Crystal look: clearer once submerged so the drink colour shines through, with a brighter hit on top
+    ctx.fillStyle = isDroppingPhase ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.34)';
     ctx.fill();
     ctx.lineWidth = 1.15;
     ctx.strokeStyle = isDroppingPhase ? 'rgba(59, 40, 32, 0.42)' : 'rgba(59, 40, 32, 0.26)';
@@ -1184,36 +1239,14 @@ function drawIceDropAndFloatingCubes(
     ctx.lineWidth = 1.2;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
     ctx.stroke();
+    // Tiny glint on the opposite corner
+    ctx.beginPath();
+    ctx.arc(half - 1.8, half - 1.8, 0.7, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.fill();
 
     ctx.restore();
   }
-}
-
-function drawFizzBubbles(
-  ctx: CanvasRenderingContext2D,
-  cupCx: number,
-  topY: number,
-  bottomY: number,
-  elapsedSec: number
-): void {
-  const span = Math.max(14, bottomY - topY);
-  ctx.save();
-  for (let i = 0; i < 14; i += 1) {
-    const cycle = (elapsedSec * 0.92 + i * 0.11) % 1;
-    const bx = cupCx - 17 + ((i * 11) % 34) + Math.sin(elapsedSec * 4.5 + i) * 1.8;
-    const by = bottomY - cycle * span;
-    const r = 1.35 + (i % 3) * 0.7;
-    ctx.beginPath();
-    ctx.arc(bx, by, r, 0, Math.PI * 2);
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.85)' : 'rgba(232, 247, 250, 0.72)';
-    ctx.fill();
-    if (i % 3 === 0) {
-      ctx.lineWidth = 0.8;
-      ctx.strokeStyle = 'rgba(78, 162, 184, 0.45)';
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
 }
 
 function drawWavyLiquidBand(
@@ -1277,7 +1310,8 @@ function drawBobaPearls(
   elapsedSec: number,
   alpha: number,
   hasLiquidYet: boolean,
-  pearlKinds: readonly ToppingId[]
+  pearlKinds: readonly ToppingId[],
+  isPourHittingDrink = false
 ): void {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -1288,7 +1322,9 @@ function drawBobaPearls(
     if (hasLiquidYet && py < liquidSurfaceY + 6) {
       continue;
     }
-    const bounce = hasLiquidYet ? Math.sin(elapsedSec * 2.8 + i * 1.15) * 0.65 : 0;
+    const baseBounce = hasLiquidYet ? Math.sin(elapsedSec * 2.8 + i * 1.15) * 0.65 : 0;
+    const impactFactor = isPourHittingDrink && Math.abs(ox) < 9 ? Math.max(0, Math.sin(elapsedSec * 12 + i * 1.7)) : 0;
+    const bounce = baseBounce - impactFactor * POUR_FX.BOBA_POUR_BOUNCE_PX;
     const px = cupCx + ox;
     ctx.beginPath();
     ctx.arc(px, py + bounce, r, 0, Math.PI * 2);
@@ -1503,26 +1539,6 @@ function drawMatchaDustingOnFoam(
     ctx.arc(cupCx + ox, surfaceY + oy, r, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
-}
-
-function drawCompletionShineSweep(
-  ctx: CanvasRenderingContext2D,
-  cupCx: number,
-  sweepRatio: number
-): void {
-  ctx.save();
-  buildCupInteriorPath(ctx, cupCx);
-  ctx.clip();
-  const shineX = cupCx - CUP_TOP_HALF_W + sweepRatio * (CUP_TOP_HALF_W * 2 + 18);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
-  ctx.beginPath();
-  ctx.moveTo(shineX - 10, CUP_TOP_Y);
-  ctx.lineTo(shineX + 3, CUP_TOP_Y);
-  ctx.lineTo(shineX - 13, CUP_BOTTOM_Y);
-  ctx.lineTo(shineX - 26, CUP_BOTTOM_Y);
-  ctx.closePath();
-  ctx.fill();
   ctx.restore();
 }
 
@@ -1765,24 +1781,6 @@ function drawFruitGarnish(
   ctx.restore();
 }
 
-function drawGlassReflections(ctx: CanvasRenderingContext2D, cupCx: number): void {
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
-  ctx.lineWidth = 3.8;
-
-  ctx.beginPath();
-  ctx.moveTo(cupCx - CUP_TOP_HALF_W + 6, CUP_TOP_Y + 8);
-  ctx.lineTo(cupCx - CUP_BOTTOM_HALF_W + 4.5, CUP_BOTTOM_Y - 10);
-  ctx.stroke();
-
-  ctx.lineWidth = 2.0;
-  ctx.beginPath();
-  ctx.moveTo(cupCx + CUP_TOP_HALF_W - 6, CUP_TOP_Y + 10);
-  ctx.lineTo(cupCx + CUP_BOTTOM_HALF_W - 5, CUP_BOTTOM_Y - 13);
-  ctx.stroke();
-  ctx.restore();
-}
-
 function drawSparkleAura(
   ctx: CanvasRenderingContext2D,
   cupCx: number,
@@ -1792,18 +1790,7 @@ function drawSparkleAura(
   const pulse = 0.94 + Math.sin(elapsedSec * 4.5) * 0.06;
   const radius = (isSignature ? 54 : 44) * pulse;
   const cy = (CUP_TOP_Y + CUP_BOTTOM_Y) * 0.5;
-  const grad = ctx.createRadialGradient(cupCx, cy, 10, cupCx, cy, radius);
-  if (isSignature) {
-    grad.addColorStop(0, 'rgba(247, 201, 91, 0.42)');
-    grad.addColorStop(1, 'rgba(247, 201, 91, 0)');
-  } else {
-    grad.addColorStop(0, 'rgba(255, 249, 214, 0.34)');
-    grad.addColorStop(1, 'rgba(255, 249, 214, 0)');
-  }
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(cupCx, cy, radius, 0, Math.PI * 2);
-  ctx.fill();
+  fillRadialUnitGradientCircle(ctx, isSignature ? 'AURA_GOLD' : 'AURA_SOFT', cupCx, cy, radius);
 }
 
 const VIP_BADGE_W = 46;
@@ -1863,9 +1850,14 @@ function drawUnderCupLabels(
       );
     }
     nextTopY += READY_PILL_H + UNDER_CUP_STACK_GAP_Y;
-  } else if (drink.isSignature) {
-    drawVipCupBadge(ctx, cupCx, nextTopY);
-    nextTopY += VIP_BADGE_H + UNDER_CUP_STACK_GAP_Y;
+  } else {
+    const namePillH = drawUnderCupNamePill(ctx, cupCx, nextTopY, drink, language);
+    if (namePillH > 0) {
+      nextTopY += namePillH + UNDER_CUP_STACK_GAP_Y;
+    } else if (drink.isSignature) {
+      drawVipCupBadge(ctx, cupCx, nextTopY);
+      nextTopY += VIP_BADGE_H + UNDER_CUP_STACK_GAP_Y;
+    }
   }
   // Funny mishap tag on the served cup (e.g. "✨ Quên topping -> Bù x2")
   const servedMishap = drink.mishap;

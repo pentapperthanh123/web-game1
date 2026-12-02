@@ -38,6 +38,7 @@ import {
 } from './brewEffects';
 import { drawFrogMascot } from './drawFrogMascot';
 import { isFrogMascotEnabled, resolveFrogMascotMode, type FrogCheerFrame } from './frogMascotState';
+import { drawJuicerSplashFx } from './toolFx';
 
 const { WIDTH, HEIGHT, COUNTER_TOP_Y, COUNTER_END_Y } = STAGE_METRICS;
 const COUNTER_SURFACE_HEIGHT = 48;
@@ -3933,6 +3934,7 @@ function drawCounterJuicerMachine(
     const dropT = (elapsedSec * 4.2) % 1;
     const dropY = spoutTipY + dropT * (cupCatchY - spoutTipY);
     ctx.fillStyle = accentColor;
+    drawJuicerSplashFx(ctx, cupCatchX, cupCatchY, accentColor, elapsedSec);
     ctx.beginPath();
     ctx.arc(cupCatchX, dropY, 2.2, 0, Math.PI * 2);
     ctx.fill();
