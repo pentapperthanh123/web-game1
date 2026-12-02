@@ -8,10 +8,12 @@ import { ToppingProductThumb } from '@shared/ToppingProductThumb';
 import { TOPPING_LIST } from '@shared/toppings';
 import type { DanceStyle, RecipeId } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
-// Real TikTok gift icons (1 / 10 coins), bundled so the stage never depends on TikTok's CDN
+// Real TikTok gift icons (1 / 5 / 10 coins), bundled so the stage never depends on TikTok's CDN
 import GIFT_IMAGE_ROSE from '@shared/assets/gifts/rose.webp';
 import GIFT_IMAGE_TIKTOK from '@shared/assets/gifts/tiktok.webp';
 import GIFT_IMAGE_GG from '@shared/assets/gifts/gg.webp';
+import GIFT_IMAGE_ICE_CREAM_CONE from '@shared/assets/gifts/ice-cream-cone.webp';
+import GIFT_IMAGE_FINGER_HEART from '@shared/assets/gifts/finger-heart.webp';
 import GIFT_IMAGE_DRIP_BREWING from '@shared/assets/gifts/drip-brewing.webp';
 
 interface DanceGuideRow {
@@ -26,6 +28,8 @@ const DANCE_GUIDE_ROWS: readonly DanceGuideRow[] = [
   { style: 'heart_sway', giftImage: GIFT_IMAGE_ROSE, rowClass: 'bg-[#FFF2F6] text-[#9E3A5A]' },
   { style: 'hay_hay', giftImage: GIFT_IMAGE_TIKTOK, rowClass: 'bg-[#EAF7FB] text-[#1E6A7E]' },
   { style: 'lang_la', giftImage: GIFT_IMAGE_GG, rowClass: 'bg-[#EDF8E6] text-[#3F6B22]' },
+  { style: 'apt', giftImage: GIFT_IMAGE_ICE_CREAM_CONE, rowClass: 'bg-[#FFEAF2] text-[#B02A62]' },
+  { style: 'cuoi_ngua', giftImage: GIFT_IMAGE_FINGER_HEART, rowClass: 'bg-[#FFF3DF] text-[#8A4B0F]' },
   { style: 'super_spin', giftImage: GIFT_IMAGE_DRIP_BREWING, rowClass: 'bg-[#F9ECFF] text-[#802078]' },
 ];
 

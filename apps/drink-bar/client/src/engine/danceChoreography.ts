@@ -1,0 +1,379 @@
+import { DANCE_BEATS_PER_COUNT } from '@shared/danceCatalog';
+import type { DanceStyle } from '@shared/types';
+
+/**
+ * Hand drawn at the end of a dance arm. Signature hand shapes are what make a TikTok trend readable
+ * (Pikki Pikki thumbs, Idol V-sign, Cupid finger heart, APT. stacked fists).
+ */
+export type DanceHandShape =
+  | 'round'
+  | 'fist'
+  | 'thumb'
+  | 'point'
+  | 'v_sign'
+  | 'palm'
+  | 'finger_heart'
+  | 'lightstick'
+  | 'bow'
+  | 'clone_seal';
+
+/** Dance face drawn over the normal excited face. */
+export type DanceFace = 'happy' | 'idol' | 'wink' | 'deadpan' | 'shades' | 'pout' | 'blush';
+
+/** Micro-move layered on a held pose, on the music beat. */
+export type PoseMove =
+  | 'none'
+  | 'pump'
+  | 'punch'
+  | 'wiper'
+  | 'run'
+  | 'seal'
+  | 'clap'
+  | 'rub'
+  | 'scrub'
+  | 'chop'
+  | 'wag'
+  | 'shake'
+  | 'roll'
+  | 'shimmy'
+  /** Pikki Pikki: raised thumb and low thumb swap sides on every beat. */
+  | 'pikki'
+  /** APT.: the lower fist jumps on top of the other one on the second beat. */
+  | 'stack'
+  | 'head_shake'
+  /** Gangnam: the raised hand circles a lasso once per beat. */
+  | 'lasso'
+  /** Gangnam: double-time trot, the reins bounce on every half beat. */
+  | 'gallop'
+  /** Wotagei: both light sticks sweep side to side overhead. */
+  | 'wota'
+  /** Wotagei "romance": light sticks circle in opposite directions. */
+  | 'wota_circle'
+  /** Cupid: bow drawn, arm trembling with tension. */
+  | 'draw'
+  /** Cupid: the drawing hand lets go halfway through the count (the arrow flies). */
+  | 'release'
+  /** Finger hearts popping alternately on the beat. */
+  | 'flick'
+  | 'point'
+  | 'cheeks'
+  /** One full 360 spin over the count. */
+  | 'spin'
+  | 'hug';
+
+/**
+ * One count of a key-pose dance (held for 2 beats). Hand x is relative to the body center, hand y to the torso
+ * top (head center is about y -30, eyes y -25, cheeks y -18, shoulders y +22, hips y +58).
+ * "left" / "right" are screen sides.
+ */
+export interface DanceKeyPose {
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  /** Knee-bounce depth on each beat (px). */
+  bounce: number;
+  /** Hip / skirt sway on the half-beat (0..1); turned around it becomes a fast booty shake. */
+  hipSway: number;
+  /** Weight shifted to one side (-1 left .. 1 right). */
+  hipLean: number;
+  tilt: number;
+  /** Alternating leg kick / step (0..1). */
+  kick: number;
+  /** Turned around (back to the camera) for a booty shake. */
+  back: boolean;
+  move: PoseMove;
+  /** Knees bent: the whole body sits this many px lower. */
+  crouch: number;
+  leftHand: DanceHandShape;
+  rightHand: DanceHandShape;
+  face: DanceFace;
+  /** Arms drawn as the big overhead heart arch (hands should meet above the head). */
+  arch: boolean;
+}
+
+/** Positional builder (hands round, happy face) used by the compact pose tables. */
+export function pose(
+  lx: number, ly: number, rx: number, ry: number,
+  bounce: number, hipSway: number, hipLean: number, tilt: number, kick: number,
+  move: PoseMove = 'none', back = false, crouch = 0
+): DanceKeyPose {
+  return {
+    lx, ly, rx, ry, bounce, hipSway, hipLean, tilt, kick, back, move, crouch,
+    leftHand: 'round', rightHand: 'round', face: 'happy', arch: false,
+  };
+}
+
+/** Same pose with signature hands / face / arch set. */
+function styled(base: DanceKeyPose, extra: Partial<DanceKeyPose>): DanceKeyPose {
+  return { ...base, ...extra };
+}
+
+const HANDS_ON_HIPS_BACK = pose(-42, 56, 42, 56, 4, 1, 0, 0, 0.3, 'none', true);
+const FISTS = { leftHand: 'fist', rightHand: 'fist' } as const;
+
+// --- Bắn Tim ("Cupid" challenge): big heart, break it, self hug, bow & arrow, finger hearts -----------------
+const CUPID_OVERHEAD_HEART = styled(pose(-5, -74, 5, -74, 5, 0.6, 0, 0.06, 0.3), { arch: true });
+const CUPID_BOW_DRAW = styled(pose(-100, 8, 30, 10, 3, 0.2, -0.3, -0.08, 0.2, 'draw'), {
+  leftHand: 'bow', rightHand: 'fist', face: 'wink',
+});
+
+// --- Vũ Đạo Idol (YOASOBI "Idol"): star wink V-sign, point, cheeks, wotagei, spin, heart crown ---------------
+// V-sign hand sits just outside the head so the two fingers frame the winking eye
+const IDOL_V_WINK = styled(pose(-40, 56, 46, -16, 6, 0.6, 0.5, 0.14, 0.4), {
+  rightHand: 'v_sign', face: 'idol',
+});
+const IDOL_WOTA_SWEEP = styled(pose(-40, -62, 40, -62, 9, 0.4, 0, 0, 0.8, 'wota'), {
+  leftHand: 'lightstick', rightHand: 'lightstick', face: 'wink',
+});
+const IDOL_WOTA_CIRCLE = styled(IDOL_WOTA_SWEEP, { move: 'wota_circle', face: 'happy' });
+
+// --- Cưỡi Ngựa ("Gangnam Style" horse dance) ---------------------------------------------------------------
+const HORSE_REINS = styled(pose(12, 40, -12, 46, 7, 0.3, 0, 0, 1, 'gallop'), FISTS);
+const HORSE_LASSO = styled(pose(-8, 42, 26, -80, 7, 0.3, 0.3, -0.06, 1, 'lasso'), { ...FISTS, face: 'wink' });
+
+// --- Chồng Tay APT ("APT." hand-stack game) -------------------------------------------------------------------
+const APT_STACK_LOW = styled(pose(-3, 52, 3, 36, 5, 0.4, 0, 0, 0.5, 'stack'), FISTS);
+const APT_STACK_HIGH = styled(pose(-3, 20, 3, 4, 6, 0.4, 0, 0, 0.5, 'stack'), FISTS);
+const APT_SHOUT = styled(pose(-52, -66, 52, -66, 14, 0, 0, 0, 1, 'punch'), { ...FISTS, face: 'wink' });
+const APT_HEAD_SHAKE = styled(pose(-42, 56, 42, 56, 4, 1, 0, 0, 0.4, 'head_shake'), { face: 'happy' });
+const APT_CROSS = styled(pose(26, 32, -26, 28, 6, 0.3, 0, 0.08, 0.5), FISTS);
+const APT_POINT = styled(pose(-42, 56, 56, -12, 6, 0.5, 0.5, 0.1, 0.5, 'point'), {
+  rightHand: 'point', face: 'wink',
+});
+
+/**
+ * Key-pose dances: one entry per count (2 beats each), played in order and looped. Signature counts must match
+ * DANCE_CUES (shared/danceCatalog.ts), which the stage effects and the music sync to.
+ */
+export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]>> = {
+  // Cupid: overhead heart (2 counts), break it (pout), self hug, draw the bow, release the arrow,
+  // double finger hearts, finger heart to the camera
+  heart_sway: [
+    CUPID_OVERHEAD_HEART,
+    styled(CUPID_OVERHEAD_HEART, { hipLean: 0.6, tilt: 0.14 }),
+    styled(pose(-72, 0, 72, 0, 3, 0.2, 0, -0.12, 0.2), { leftHand: 'palm', rightHand: 'palm', face: 'pout' }),
+    styled(pose(28, 40, -28, 46, 4, 1, 0, 0.16, 0.3, 'hug'), { face: 'blush' }),
+    CUPID_BOW_DRAW,
+    styled(CUPID_BOW_DRAW, { move: 'release' }),
+    styled(pose(-30, 32, 30, 32, 6, 0.6, 0, 0, 0.4, 'flick'), {
+      leftHand: 'finger_heart', rightHand: 'finger_heart',
+    }),
+    styled(pose(-42, 56, 26, 10, 7, 0.6, 0.5, 0.12, 0.4, 'flick'), { rightHand: 'finger_heart', face: 'wink' }),
+  ],
+  // Hây Hây = Pikki Pikki cheer: punch right "hây", punch left, alternating thumbs-up with a deadpan face
+  // (2 counts), windshield wipers overhead, back turn clapping + booty shake, V jump, finishing point
+  hay_hay: [
+    styled(pose(-28, 30, 32, -80, 8, 0.5, 0.5, 0.1, 0.8, 'punch'), FISTS),
+    styled(pose(-32, -80, 28, 30, 8, 0.5, -0.5, -0.1, 0.8, 'punch'), FISTS),
+    styled(pose(-42, 54, 34, -40, 3, 0, 0, 0, 0.6, 'pikki'), {
+      leftHand: 'thumb', rightHand: 'thumb', face: 'deadpan',
+    }),
+    styled(pose(-42, 54, 34, -40, 3, 0, 0, 0, 0.6, 'pikki'), {
+      leftHand: 'thumb', rightHand: 'thumb', face: 'deadpan',
+    }),
+    pose(-38, -64, 38, -64, 6, 1, 0, 0, 0.5, 'wiper'),
+    pose(-24, -70, 24, -70, 5, 1, 0, 0, 0.3, 'clap', true),
+    styled(pose(-62, -72, 62, -72, 16, 0, 0, 0, 1, 'punch'), FISTS),
+    styled(pose(-46, 58, 60, -56, 7, 0.4, 0.5, 0.12, 0.5, 'point'), { rightHand: 'point', face: 'wink' }),
+  ],
+  // Idol: star-eye V wink (2 counts), point at the camera, hands to cheeks, wotagei light sticks (sweeps then
+  // circles), spin, light stick held high, heart crown finale
+  super_spin: [
+    IDOL_V_WINK,
+    styled(IDOL_V_WINK, { hipLean: -0.4, tilt: 0.2 }),
+    styled(pose(-40, 56, 52, -8, 7, 0.5, 0.5, 0.08, 0.5, 'point'), { rightHand: 'point', face: 'wink' }),
+    styled(pose(-40, -16, 40, -16, 5, 0.8, 0, 0.12, 0.3, 'cheeks'), {
+      leftHand: 'palm', rightHand: 'palm', face: 'blush',
+    }),
+    IDOL_WOTA_SWEEP,
+    IDOL_WOTA_SWEEP,
+    IDOL_WOTA_CIRCLE,
+    IDOL_WOTA_CIRCLE,
+    styled(pose(-62, -12, 62, -12, 4, 0, 0, 0, 0.6, 'spin'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'idol',
+    }),
+    styled(pose(-40, 56, 50, -72, 12, 0.5, 0.5, 0.1, 1, 'pump'), { rightHand: 'lightstick', face: 'wink' }),
+    styled(CUPID_OVERHEAD_HEART, { face: 'idol', bounce: 10 }),
+    styled(CUPID_OVERHEAD_HEART, { face: 'idol', bounce: 12, hipLean: 0.5, tilt: 0.12 }),
+  ],
+  // Cưỡi Ngựa: crossed-wrist reins trot (2 counts), lasso (2 counts), sunglasses on, reins with shades,
+  // lasso with shades, both fists up "HEY!"
+  cuoi_ngua: [
+    HORSE_REINS,
+    HORSE_REINS,
+    HORSE_LASSO,
+    HORSE_LASSO,
+    styled(pose(-42, 56, 30, -26, 4, 0.6, 0.5, 0.08, 0.3), { rightHand: 'fist', face: 'shades' }),
+    styled(HORSE_REINS, { face: 'shades' }),
+    styled(HORSE_LASSO, { face: 'shades' }),
+    styled(pose(-58, -68, 58, -68, 14, 0, 0, 0, 1, 'punch'), { ...FISTS, face: 'shades' }),
+  ],
+  // Chồng Tay APT: fists stack up (2 counts), "APT!" fists up, head shake, arms crossed, point at the camera;
+  // second round ends with both hands pointing up
+  apt: [
+    APT_STACK_LOW,
+    APT_STACK_HIGH,
+    APT_SHOUT,
+    APT_HEAD_SHAKE,
+    APT_CROSS,
+    APT_POINT,
+    APT_STACK_LOW,
+    APT_STACK_HIGH,
+    APT_SHOUT,
+    APT_HEAD_SHAKE,
+    APT_CROSS,
+    styled(pose(-40, -76, 40, -76, 12, 0.3, 0, 0, 1, 'pump'), {
+      leftHand: 'point', rightHand: 'point', face: 'wink',
+    }),
+  ],
+  // Mèo Meo (parked): cat paws by the cheeks, paw swipes, cat ears wiggle, booty wiggle, paws under the chin
+  meo_meo: [
+    pose(-52, -22, 52, -22, 5, 0.5, -0.4, -0.18, 0.3),
+    pose(-52, -22, 52, -22, 5, 0.5, 0.4, 0.18, 0.3),
+    pose(-28, 10, 52, -22, 5, 0.4, -0.3, -0.12, 0.3),
+    pose(-52, -22, 28, 10, 5, 0.4, 0.3, 0.12, 0.3),
+    pose(-26, -84, 26, -84, 6, 1, 0, 0, 0.5, 'shake'),
+    pose(-26, -84, 26, -84, 6, 1, 0, 0.15, 0.5, 'shake'),
+    HANDS_ON_HIPS_BACK,
+    pose(-22, 18, 22, 18, 4, 0.4, 0, 0.2, 0.2),
+  ],
+  // Rửa Tay (parked): rub palms, scrub the backs of the hands, interlace, spread, shake water off, hands up
+  rua_tay: [
+    pose(-10, 42, 10, 42, 4, 0.4, 0, 0, 0.3, 'rub'),
+    pose(-10, 42, 10, 42, 4, 0.4, 0.4, 0.06, 0.3, 'rub'),
+    pose(-4, 48, 4, 34, 4, 0.3, -0.3, 0, 0.3, 'scrub'),
+    pose(-4, 34, 4, 48, 4, 0.3, 0.3, 0, 0.3, 'scrub'),
+    pose(-14, 22, 14, 22, 5, 0.3, 0, 0.1, 0.3, 'rub'),
+    pose(-40, 50, 40, 50, 5, 0.6, 0, 0, 0.4),
+    pose(-54, 64, 54, 64, 4, 1, 0, 0, 0.5, 'shake'),
+    pose(-52, -52, 52, -52, 11, 0, 0, 0, 1, 'pump'),
+  ],
+  // Chặt Thịt (parked): chop on the palm (both sides), crossed shimmy, open arms, booty shake, hands up
+  chat_thit: [
+    pose(-14, 52, 18, 16, 5, 0.4, 0, 0, 0.4, 'chop'),
+    pose(-14, 52, 18, 16, 5, 0.4, 0.4, 0.06, 0.4, 'chop'),
+    pose(-18, 16, 14, 52, 5, 0.4, -0.4, -0.06, 0.4, 'chop'),
+    pose(-18, 16, 14, 52, 5, 0.4, 0, 0, 0.4, 'chop'),
+    pose(-6, 30, 6, 30, 5, 0.6, 0, 0, 0.3, 'shimmy'),
+    pose(-50, 30, 50, 30, 6, 0.5, 0, 0.1, 0.4),
+    HANDS_ON_HIPS_BACK,
+    pose(-44, -54, 44, -54, 10, 0, 0, 0, 1, 'pump'),
+  ],
+  // Tình Tang (parked): frame the face swaying, finger wags, hand rolls, open arms, booty shake, cute pose
+  tinh_tang: [
+    pose(-52, -24, 52, -24, 4, 0.6, -0.8, -0.16, 0.3),
+    pose(-52, -24, 52, -24, 4, 0.6, 0.8, 0.16, 0.3),
+    pose(-46, 58, 44, -58, 5, 0.5, 0.4, -0.08, 0.3, 'wag'),
+    pose(-44, -58, 46, 58, 5, 0.5, -0.4, 0.08, 0.3, 'wag'),
+    pose(-14, 30, 14, 30, 4, 0.8, 0, 0, 0.3, 'roll'),
+    pose(-66, 8, 66, 8, 6, 0.5, 0, 0.1, 0.4),
+    HANDS_ON_HIPS_BACK,
+    pose(-46, 58, 48, -34, 5, 0.5, 0.5, 0.14, 0.3),
+  ],
+};
+
+export const DANCE_KEY_POSE_TIMING = {
+  BEATS_PER_COUNT: DANCE_BEATS_PER_COUNT,
+  /** Share of a count spent gliding into the next pose (the rest holds it). */
+  GLIDE_SHARE: 0.4,
+  /** Hand shape / face switch to the new pose this far into the glide. */
+  SHAPE_SWITCH_GLIDE: 0.5,
+  HIP_SWAY_PX: 10,
+  BOOTY_SHAKE_PX: 14,
+  HIP_LEAN_PX: 8,
+  BODY_LEAN_PX: 6,
+  LEG_KICK_PX: 8,
+} as const;
+
+/** Per-move tuning of the signature moves. */
+export const DANCE_MOVE_TUNING = {
+  /** Pikki Pikki: how high the raised thumb pumps on the beat, and the hip lean toward it. */
+  PIKKI_PUMP_PX: 7,
+  PIKKI_HIP_LEAN: 0.7,
+  /** APT.: one fist height (the lower fist lands this far above the other). */
+  STACK_STEP_PX: 16,
+  HEAD_SHAKE_RAD: 0.2,
+  LASSO_RX: 16,
+  LASSO_RY: 8,
+  GALLOP_REIN_PX: 6,
+  WOTA_SWEEP_PX: 34,
+  WOTA_CIRCLE_RX: 24,
+  WOTA_CIRCLE_RY: 18,
+  DRAW_TREMBLE_PX: 1.4,
+  /** Cupid release: how far the drawing hand snaps back when the arrow flies (DANCE_CUES.CUPID.RELEASE_AT). */
+  RELEASE_SNAP_PX: 16,
+  FLICK_PX: 7,
+  POINT_JAB_PX: 6,
+  /** Smallest body width while spinning (the body never collapses into a thin line). */
+  SPIN_MIN_SCALE_X: 0.5,
+  SPIN_HOP_PX: 12,
+} as const;
+
+export interface HeartArchCubic {
+  enabled: boolean;
+  cp1Lx: number;
+  cp1Ly: number;
+  cp2Lx: number;
+  cp2Ly: number;
+  endLx: number;
+  endLy: number;
+  cp1Rx: number;
+  cp1Ry: number;
+  cp2Rx: number;
+  cp2Ry: number;
+  endRx: number;
+  endRy: number;
+}
+
+export interface DanceMotion {
+  isDancing: boolean;
+  style: DanceStyle;
+  blend: number;
+  swayX: number;
+  bounceY: number;
+  headTiltRad: number;
+  beatPhase: number;
+  beatPulse: number;
+  beatIndex: number;
+  leftHandX: number;
+  leftHandY: number;
+  rightHandX: number;
+  rightHandY: number;
+  leftElbowBiasX: number;
+  leftElbowBiasY: number;
+  rightElbowBiasX: number;
+  rightElbowBiasY: number;
+  showCenterHeart: boolean;
+  heartPulseScale: number;
+  heartArchCubic: HeartArchCubic;
+  leftHandShape: DanceHandShape;
+  rightHandShape: DanceHandShape;
+  face: DanceFace;
+  /** 0..1 per hand — beat-locked flick (finger heart pop, thumb pump). */
+  leftHandPop: number;
+  rightHandPop: number;
+  /** Key-pose dances: current count (0-based, looped over the pose table) and progress through it (0..1). */
+  poseCount: number;
+  countFrac: number;
+  /** Progress through the current beat (0..1). */
+  beatFrac: number;
+  /** Spin progress (0..1) while a 'spin' count plays, else -1. */
+  spinProgress: number;
+  turnScaleX: number;
+  isBackFacing: boolean;
+  hipShakeX: number;
+  hipTiltRad: number;
+  legBeatOffset: number;
+  peekDir: number;
+  /** Whole-body forward lean (rad) around the hips (Làng Lá ninja run). */
+  bodyLeanRad: number;
+  /** Làng Lá phase: 0 = not this dance, 1 = hand seals, 2 = ninja run, 3 = poof + clones. */
+  ninjaPhase: number;
+  /** 0..1 while the shadow-clone "+" seal is held right before the poof (end of phase 2), else 0. */
+  ninjaCloneSeal: number;
+  /** Phase-3 smoke poof progress (0..1); >= 1 once the headband and clones are out. */
+  ninjaPoof: number;
+  /** Seconds since phase 3 started (smoke linger / clone fade-in). */
+  ninjaPhase3Sec: number;
+}

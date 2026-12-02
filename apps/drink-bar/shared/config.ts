@@ -99,6 +99,8 @@ export const STAGE_METRICS = {
 
 export const DRINK_BAR_PALETTE = {
   OUTLINE: '#3B2820',
+  /** Barista skin (face, arms, hands). */
+  SKIN: '#FDE0C2',
   WALL_TOP: '#FFF5F7',
   WALL_BOTTOM: '#FCE7EE',
   ARCH_TINT: '#F8D7E3',
@@ -742,10 +744,13 @@ export const SHAKER_MACHINE_MOTION = {
  */
 /**
  * "Vũ Điệu Làng Lá" (ninja dance) — 3 phases by share of the routine: hand seals with leaves, ninja run with
- * speed lines, then a smoke poof into a leaf headband + 2 shadow clones bouncing to the bass.
+ * speed lines ending in the "+" shadow-clone seal, then a smoke poof into a leaf headband + 2 shadow clones
+ * bouncing to the bass.
  */
 export const LANG_LA_DANCE = {
   SEAL_END: 0.3,
+  /** End of phase 2: the run stops here and the "+" shadow-clone seal is held until RUN_END (the poof). */
+  CLONE_SEAL_START: 0.5,
   RUN_END: 0.6,
   /** Smoke poof length at the start of phase 3. */
   POOF_SEC: 0.25,
@@ -777,15 +782,17 @@ export const LANG_LA_DANCE = {
   BASS_ARM_SWING_PX: 28,
   BASS_HIP_PX: 8,
   BASS_LEG_PX: 6,
+  // Shadow-clone seal: both hands together in front of the chest, chakra rings pulsing out
+  CLONE_SEAL_HAND_DX: 6,
+  CLONE_SEAL_HAND_Y: 34,
+  CHAKRA_RING_COUNT: 3,
+  CHAKRA_COLOR: '#6FB7FF',
   // Shadow clones
   CLONE_COUNT: 2,
   CLONE_OFFSET_X: 104,
   CLONE_ALPHA: 0.5,
   CLONE_TINT: 'rgba(118, 104, 196, 0.55)',
   // Effects
-  LEAF_COUNT: 10,
-  LEAF_ORBIT_RX: 96,
-  LEAF_ORBIT_RY: 58,
   SPEED_LINE_COUNT: 6,
   SMOKE_PUFF_COUNT: 9,
   SMOKE_RADIUS_PX: 66,

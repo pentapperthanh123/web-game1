@@ -186,6 +186,12 @@ export interface DrinkBarMessages {
   danceNameRuaTay: string;
   danceNameChatThit: string;
   danceNameTinhTang: string;
+  danceNameCuoiNgua: string;
+  danceNameApt: string;
+  /** How the voice reads the APT dance name: the letters one by one, not the word "apt". */
+  danceNameAptSpoken: string;
+  /** Shout bubble of the APT. hand-stack dance. */
+  danceAptShout: string;
   /** Chant word popping out of the fist in the Hây Hây dance. */
   danceHayShout: string;
   ttsIdlePhrases: readonly string[];
@@ -443,6 +449,10 @@ const EN_MESSAGES: DrinkBarMessages = {
   danceNameRuaTay: 'Hand Wash',
   danceNameChatThit: 'Chopping',
   danceNameTinhTang: 'Tinh Tang',
+  danceNameCuoiNgua: 'Horse Ride',
+  danceNameApt: 'APT Hand Stack',
+  danceNameAptSpoken: 'A P T Hand Stack',
+  danceAptShout: 'APT!',
   danceHayShout: 'HEY!',
   ttsIdlePhrases: getBaristaPhrases('EN', 'idle'),
   ttsSleepyIdlePhrase: getBaristaPhrases('EN', 'sleepy')[0],
@@ -698,6 +708,10 @@ const VI_MESSAGES: DrinkBarMessages = {
   danceNameRuaTay: 'Rửa Tay',
   danceNameChatThit: 'Chặt Thịt',
   danceNameTinhTang: 'Tình Tang',
+  danceNameCuoiNgua: 'Cưỡi Ngựa',
+  danceNameApt: 'Chồng Tay APT',
+  danceNameAptSpoken: 'Chồng Tay A Pê Tê',
+  danceAptShout: 'APT!',
   danceHayShout: 'HÂY!',
   ttsIdlePhrases: getBaristaPhrases('VI', 'idle'),
   ttsSleepyIdlePhrase: getBaristaPhrases('VI', 'sleepy')[0],
@@ -829,8 +843,16 @@ export function getDanceDisplayName(style: DanceStyle, language: Language): stri
     rua_tay: msg.danceNameRuaTay,
     chat_thit: msg.danceNameChatThit,
     tinh_tang: msg.danceNameTinhTang,
+    cuoi_ngua: msg.danceNameCuoiNgua,
+    apt: msg.danceNameApt,
   };
   return nameMap[style];
+}
+
+/** Dance name as the voice reads it: same as the display name unless the name needs spelling out. */
+export function getDanceSpokenName(style: DanceStyle, language: Language): string {
+  if (style === 'apt') return getMessages(language).danceNameAptSpoken;
+  return getDanceDisplayName(style, language);
 }
 
 const lastVariantIndexBySlot = new Map<string, number>();
@@ -1193,7 +1215,7 @@ export function getTtsDonateVariants(
   language: Language,
   isManual = false
 ): string[] {
-  const danceName = getDanceDisplayName(danceStyle, language);
+  const danceName = getDanceSpokenName(danceStyle, language);
   const cleanName = sanitizeTtsNickname(nickname, language);
   if (language === 'EN') {
     if (isManual) {

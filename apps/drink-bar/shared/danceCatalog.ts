@@ -4,6 +4,10 @@ import type { DanceStyle, GiftTier } from './types';
 /**
  * The barista's dance repertoire. Every dance is tied to one cheap real TikTok gift (1, 5 or 10 coins) so
  * viewers know exactly which gift starts which dance; an unknown gift picks a dance from its price group.
+ * Active dances follow a real TikTok trend so viewers recognize the moves (music is always original):
+ * Bắn Tim = "Cupid" challenge, Hây Hây = "Pikki Pikki" cheer, Làng Lá = Naruto "Silhouette" hand-sign
+ * challenge, Chồng Tay APT = "APT." hand-stack game, Cưỡi Ngựa = "Gangnam Style" horse dance,
+ * Vũ Đạo Idol = YOASOBI "Idol" star wink + wotagei light sticks.
  */
 export interface DanceCatalogEntry {
   style: DanceStyle;
@@ -32,17 +36,58 @@ export interface DanceCatalogEntry {
 }
 
 export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
-  { style: 'heart_sway', isActive: true, giftNames: ['rose', 'hoa hong'], giftCoins: 1, manualTier: 'SMALL', bpm: 126, routineBeats: 16, accentColors: ['#F0788C', '#FF5E7E', '#FF8FA3'], musicFile: '/audio/dance-heart_sway.mp3' },
+  { style: 'heart_sway', isActive: true, giftNames: ['rose', 'hoa hong'], giftCoins: 1, manualTier: 'SMALL', bpm: 120, routineBeats: 16, accentColors: ['#F0788C', '#FF5E7E', '#FF8FA3'], musicFile: '/audio/dance-heart_sway.mp3' },
   { style: 'hay_hay', isActive: true, giftNames: ['tiktok'], giftCoins: 1, manualTier: 'SMALL', bpm: 128, routineBeats: 16, accentColors: ['#FF5C8A', '#5CE1E6', '#FFD166'], musicFile: '/audio/dance-hay_hay.mp3' },
   { style: 'lang_la', isActive: true, giftNames: ['gg'], giftCoins: 1, manualTier: 'SMALL', bpm: 120, routineBeats: 20, accentColors: ['#7BD389', '#A8E06C', '#FFE27A'], musicFile: '/audio/dance-lang_la.mp3' },
-  { style: 'meo_meo', isActive: false, giftNames: ['ice cream cone', 'kem oc que'], giftCoins: 1, manualTier: 'SMALL', bpm: 116, routineBeats: 16, accentColors: ['#FFB3C7', '#FFE0EC', '#C9A7F5'], musicFile: '/audio/dance-meo_meo.mp3' },
+  { style: 'apt', isActive: true, giftNames: ['ice cream cone', 'kem oc que'], giftCoins: 1, manualTier: 'SMALL', bpm: 148, routineBeats: 24, accentColors: ['#FF4F8B', '#FFD23F', '#3DDBD9'], musicFile: '/audio/dance-apt.mp3' },
+  { style: 'cuoi_ngua', isActive: true, giftNames: ['finger heart', 'ban tim'], giftCoins: 5, manualTier: 'MEDIUM', bpm: 132, routineBeats: 16, accentColors: ['#FFB547', '#FF6B6B', '#5CC8FF'], musicFile: '/audio/dance-cuoi_ngua.mp3' },
+  { style: 'meo_meo', isActive: false, giftNames: [], giftCoins: 1, manualTier: 'SMALL', bpm: 116, routineBeats: 16, accentColors: ['#FFB3C7', '#FFE0EC', '#C9A7F5'], musicFile: '/audio/dance-meo_meo.mp3' },
   { style: 'rua_tay', isActive: false, giftNames: ['thumbs up', 'like'], giftCoins: 1, manualTier: 'SMALL', bpm: 124, routineBeats: 16, accentColors: ['#8FD3FF', '#C6F1FF', '#FFFFFF'], musicFile: '/audio/dance-rua_tay.mp3' },
-  { style: 'groove_wave', isActive: false, giftNames: ['finger heart', 'ban tim'], giftCoins: 5, manualTier: 'MEDIUM', bpm: 114, routineBeats: 16, accentColors: ['#7FC8D9', '#A8E6CF', '#F4A6BE'], musicFile: '/audio/dance-groove_wave.mp3' },
+  { style: 'groove_wave', isActive: false, giftNames: [], giftCoins: 5, manualTier: 'MEDIUM', bpm: 114, routineBeats: 16, accentColors: ['#7FC8D9', '#A8E6CF', '#F4A6BE'], musicFile: '/audio/dance-groove_wave.mp3' },
   { style: 'chat_thit', isActive: false, giftNames: ['okay', 'ok'], giftCoins: 5, manualTier: 'MEDIUM', bpm: 132, routineBeats: 16, accentColors: ['#FF8A5B', '#FFD166', '#F4A6BE'], musicFile: '/audio/dance-chat_thit.mp3' },
   { style: 'tinh_tang', isActive: false, giftNames: ['peach', 'qua dao'], giftCoins: 5, manualTier: 'MEDIUM', bpm: 110, routineBeats: 16, accentColors: ['#FFA3B5', '#FFCBA4', '#FF6F91'], musicFile: '/audio/dance-tinh_tang.mp3' },
   { style: 'party_hype', isActive: false, giftNames: ['rosa'], giftCoins: 10, manualTier: 'LARGE', bpm: 138, routineBeats: 24, accentColors: ['#F7C95B', '#7FC8D9', '#F0788C'], musicFile: '/audio/dance-party_hype.mp3' },
-  { style: 'super_spin', isActive: true, giftNames: ['drip brewing', 'ca phe phin'], giftCoins: 10, manualTier: 'SUPER', bpm: 150, routineBeats: 24, accentColors: ['#FFD166', '#FF7EB6', '#70D6FF'], musicFile: '/audio/dance-super_spin.mp3' },
+  { style: 'super_spin', isActive: true, giftNames: ['drip brewing', 'ca phe phin'], giftCoins: 10, manualTier: 'SUPER', bpm: 160, routineBeats: 24, accentColors: ['#FFD166', '#FF7EB6', '#70D6FF'], musicFile: '/audio/dance-super_spin.mp3' },
 ];
+
+/** Every key-pose routine counts in pairs of beats ("1-2, 3-4"). */
+export const DANCE_BEATS_PER_COUNT = 2;
+
+/**
+ * Signature moments of each routine as count indexes (2 beats each, 0-based). The choreography, the stage
+ * effects and the synth music all sync to these, so a move, its effect and its sound land on the same beat.
+ */
+export const DANCE_CUES = {
+  CUPID: {
+    HEART_COUNTS: [0, 1],
+    BREAK_COUNT: 2,
+    HUG_COUNT: 3,
+    DRAW_COUNT: 4,
+    RELEASE_COUNT: 5,
+    /** Share of the release count when the arrow flies. */
+    RELEASE_AT: 0.5,
+    FINGER_HEART_COUNTS: [6, 7],
+    CAMERA_HEART_COUNT: 7,
+  },
+  HAY: { SHOUT_COUNTS: [0, 1, 6], PIKKI_COUNTS: [2, 3], WIPER_COUNT: 4, BACK_CLAP_COUNT: 5 },
+  IDOL: {
+    V_WINK_COUNTS: [0, 1],
+    POINT_COUNT: 2,
+    CHEEK_COUNT: 3,
+    WOTA_COUNTS: [4, 5, 6, 7],
+    SPIN_COUNT: 8,
+    FINALE_COUNTS: [10, 11],
+  },
+  HORSE: { GALLOP_COUNTS: [0, 1, 5], LASSO_COUNTS: [2, 3, 6], SHADES_COUNT: 4, HEY_COUNT: 7 },
+  APT: {
+    STACK_COUNTS: [0, 1, 6, 7],
+    SHOUT_COUNTS: [2, 8],
+    HEAD_SHAKE_COUNTS: [3, 9],
+    CROSS_COUNTS: [4, 10],
+    POINT_COUNTS: [5],
+    FINALE_COUNT: 11,
+  },
+} as const;
 
 export const DANCE_CATALOG_MAP: Readonly<Record<DanceStyle, DanceCatalogEntry>> = Object.fromEntries(
   DANCE_CATALOG.map((entry) => [entry.style, entry])
@@ -54,7 +99,7 @@ export function getDanceRoutineMs(style: DanceStyle): number {
   return Math.min(GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS, Math.round((entry.routineBeats * 60000) / entry.bpm));
 }
 
-/** Dances currently on the board (Bắn Tim, Hây Hây, Làng Lá, Vũ Đạo Idol), in board order. */
+/** Dances currently on the board, in board order (cheapest gift first). */
 export const ACTIVE_DANCE_CATALOG: readonly DanceCatalogEntry[] = DANCE_CATALOG.filter((entry) => entry.isActive);
 
 function normalizeGiftName(name: string): string {

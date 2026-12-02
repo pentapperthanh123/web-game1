@@ -1,7 +1,7 @@
 import { BARISTA_LIP_SYNC } from './baristaVoice';
 import { BgmShuffleBag } from './bgmShuffle';
 import { GAMEPLAY_LIMITS, LANG_LA_DANCE, SFX_LEVELS, SFX_SAMPLES } from './config';
-import { DANCE_CATALOG, DANCE_CATALOG_MAP, getDanceRoutineMs } from './danceCatalog';
+import { DANCE_BEATS_PER_COUNT, DANCE_CATALOG, DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from './danceCatalog';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
 const MIC_DUCK_FACTOR = 0.25;
@@ -12,15 +12,17 @@ const SHAKER_THROTTLE_MS = 460;
 
 type UnlockListener = (unlocked: boolean) => void;
 
-// Noel Theme — Style 1: Jingle Bells Pop/Cute (C major, 118 BPM)
-const DANCE_POP_MELODY: readonly number[] = [
-  659.25, 659.25, 659.25, 0, 659.25, 659.25, 659.25, 0,
-  659.25, 783.99, 523.25, 587.33, 659.25, 0, 0, 0,
-  698.46, 698.46, 698.46, 698.46, 698.46, 659.25, 659.25, 659.25,
-  659.25, 587.33, 587.33, 659.25, 587.33, 0, 783.99, 0,
+/**
+ * Bắn Tim (120 BPM, D major disco-pop, original melody): 8th-note pluck hook over D - Bm - G - A, one bar each.
+ */
+const CUPID_MELODY: readonly number[] = [
+  587.33, 0, 659.25, 739.99, 880.0, 0, 739.99, 659.25,
+  587.33, 0, 493.88, 587.33, 739.99, 659.25, 587.33, 0,
+  493.88, 587.33, 659.25, 0, 783.99, 739.99, 659.25, 587.33,
+  659.25, 0, 739.99, 0, 880.0, 987.77, 880.0, 0,
 ];
-const DANCE_POP_BASS: readonly number[] = [130.81, 130.81, 174.61, 196.0];
-const DANCE_POP_SPARKLES: readonly number[] = [2093.0, 2637.02, 2349.32, 2637.02];
+const CUPID_BASS_ROOTS: readonly number[] = [73.42, 61.74, 49.0, 55.0];
+const CUPID_SPARKLE_ARP: readonly number[] = [1567.98, 2093.0, 2637.02];
 
 // Noel Theme — Style 2: We Wish You a Merry Christmas Groove/Chill (105 BPM)
 const DANCE_GROOVE_CHORDS: readonly (readonly number[])[] = [
@@ -44,7 +46,7 @@ const DANCE_PHONK_COWBELL: readonly number[] = [
 ];
 const DANCE_PHONK_BASS: readonly number[] = [82.41, 82.41, 73.42, 65.41, 61.74, 61.74, 65.41, 73.42];
 
-// Style 4: Vũ Đạo Idol — 150 BPM K-Pop / Anime Idol Dance Sparkle Anthem
+// Vũ Đạo Idol — 160 BPM J-pop idol anthem (original melody)
 const DANCE_IDOL_MELODY: readonly number[] = [
   523.25, 659.25, 783.99, 880.0, 1046.5, 987.77, 880.0, 783.99,
   659.25, 783.99, 880.0, 987.77, 1046.5, 880.0, 783.99, 659.25,
@@ -75,6 +77,8 @@ interface PatternTrackSpec {
 }
 
 /** Hây Hây cheer track: bass per beat (C C F G per bar) and the brass stab chords for beats 3 / 4. */
+/** Pikki Pikki squeak: a high "pi" and a lower "kki" on every beat. */
+const PIKKI_SQUEAK = { HIGH_FROM: 1500, HIGH_TO: 1800, LOW_FROM: 1100, LOW_TO: 900 } as const;
 const HAY_HAY_BASS: readonly number[] = [65.41, 65.41, 87.31, 98.0];
 const HAY_HAY_STABS: readonly (readonly number[])[] = [
   [261.63, 329.63, 392.0],
@@ -95,6 +99,24 @@ const LANG_LA_HOOK: readonly number[] = [
 ];
 /** Bass root per bar (Am - F - G - Am). */
 const LANG_LA_BASS_ROOTS: readonly number[] = [110.0, 87.31, 98.0, 110.0];
+
+/** Cưỡi Ngựa (132 BPM electro-house, original riff): Am - F - C - G triads for the stab riff, one bar each. */
+const HORSE_CHORDS: readonly (readonly number[])[] = [
+  [220.0, 261.63, 329.63],
+  [174.61, 220.0, 261.63],
+  [261.63, 329.63, 392.0],
+  [196.0, 246.94, 293.66],
+];
+const HORSE_BASS_ROOTS: readonly number[] = [110.0, 87.31, 130.81, 98.0];
+/** Stab rhythm over the 8 eighths of a bar (1 = hit). */
+const HORSE_STAB_PATTERN: readonly number[] = [1, 0, 1, 1, 0, 1, 0, 1];
+/** Clip-clop woodblock: three gallop hits per beat (share of the beat, pitch). */
+const HORSE_GALLOP_HITS: readonly (readonly [number, number])[] = [[0, 1180], [0.25, 980], [0.5, 1320]];
+
+/** Chồng Tay APT (148 BPM pop-punk, original): C - G - Am - F power chords, one bar each. */
+const APT_ROOTS: readonly number[] = [130.81, 98.0, 110.0, 87.31];
+/** Chime per stacked fist, rising one step per floor (floors 1..4). */
+const APT_FLOOR_CHIMES: readonly number[] = [523.25, 659.25, 783.99, 1046.5];
 
 const PATTERN_TRACKS: Partial<Record<DanceStyle, PatternTrackSpec>> = {
   // "Mèo Meo": bouncy staccato sine melody with a gliding "meow" on every bar end
@@ -1583,7 +1605,17 @@ export class WebAudioSoundEngine {
     }
 
     if (style === 'heart_sway') {
-      this.schedulePopCuteTrack(ctx, now, totalSec, beatSec);
+      this.scheduleCupidTrack(ctx, now, totalSec, beatSec);
+      return true;
+    }
+
+    if (style === 'cuoi_ngua') {
+      this.scheduleHorseRideTrack(ctx, now, totalSec, beatSec);
+      return true;
+    }
+
+    if (style === 'apt') {
+      this.scheduleAptTrack(ctx, now, totalSec, beatSec);
       return true;
     }
 
@@ -1593,7 +1625,7 @@ export class WebAudioSoundEngine {
     }
 
     if (style === 'super_spin') {
-      this.scheduleSuperIdolTrack(ctx, now, totalSec, beatSec);
+      this.scheduleIdolTrack(ctx, now, totalSec, beatSec);
       return true;
     }
 
@@ -1635,7 +1667,12 @@ export class WebAudioSoundEngine {
         this.scheduleMusicPercussion(ctx, t, 2300, 0.2, 0.07);
         this.scheduleMusicPercussion(ctx, t + 0.012, 1200, 0.14, 0.06);
       }
-      if (barBeat <= 1) {
+      const count = Math.floor(b / DANCE_BEATS_PER_COUNT);
+      if ((DANCE_CUES.HAY.PIKKI_COUNTS as readonly number[]).includes(count)) {
+        // "Pi-kki" squeak on every beat while the thumbs swap
+        this.schedulePopChirp(ctx, t, PIKKI_SQUEAK.HIGH_FROM, PIKKI_SQUEAK.HIGH_TO, 0.12, beatSec * 0.22);
+        this.schedulePopChirp(ctx, t + beatSec * 0.5, PIKKI_SQUEAK.LOW_FROM, PIKKI_SQUEAK.LOW_TO, 0.1, beatSec * 0.2);
+      } else if (barBeat <= 1) {
         this.scheduleVocalHey(ctx, t + 0.005, barBeat === 0 ? 220.0 : 246.94);
       } else {
         const chord = HAY_HAY_STABS[Math.floor(b / 4) % HAY_HAY_STABS.length];
@@ -1656,6 +1693,7 @@ export class WebAudioSoundEngine {
     const eighthSec = beatSec * 0.5;
     const sixteenthSec = beatSec * 0.25;
     const sealEndBeat = Math.round(totalBeats * LANG_LA_DANCE.SEAL_END);
+    const cloneSealBeat = Math.round(totalBeats * LANG_LA_DANCE.CLONE_SEAL_START);
     const dropBeat = Math.round(totalBeats * LANG_LA_DANCE.RUN_END);
     const riserBeats = Math.min(4, dropBeat - sealEndBeat);
 
@@ -1678,6 +1716,17 @@ export class WebAudioSoundEngine {
       }
 
       if (b < dropBeat) {
+        const beatsToDrop = dropBeat - b;
+        if (beatsToDrop === riserBeats) this.scheduleRiser(ctx, t, riserBeats * beatSec);
+        if (b >= cloneSealBeat) {
+          // Clone seal: drums stop, a chakra swell rises under the riser and snare roll
+          if (b === cloneSealBeat) this.schedulePopChirp(ctx, t, 220, 880, 0.07, (dropBeat - b) * beatSec);
+          const hits = beatsToDrop === 1 ? 4 : 2;
+          for (let h = 0; h < hits; h += 1) {
+            this.scheduleMusicPercussion(ctx, t + (h * beatSec) / hits, 2600, 0.1 + h * 0.03, 0.05);
+          }
+          continue;
+        }
         // Phase 2: driving run
         this.scheduleKickDrum(ctx, t, 145, 46, 0.26, 0.12);
         for (let e = 0; e < 2; e += 1) {
@@ -1689,15 +1738,6 @@ export class WebAudioSoundEngine {
           this.scheduleMusicPercussion(ctx, t + s16 * sixteenthSec, 7000, s16 === 2 ? 0.08 : 0.05, 0.025);
         }
         if (barBeat === 1 || barBeat === 3) this.scheduleMusicPercussion(ctx, t, 2400, 0.14, 0.06);
-        const beatsToDrop = dropBeat - b;
-        if (beatsToDrop === riserBeats) this.scheduleRiser(ctx, t, riserBeats * beatSec);
-        if (beatsToDrop <= 2) {
-          // Snare roll speeding into the drop
-          const hits = beatsToDrop === 1 ? 4 : 2;
-          for (let h = 0; h < hits; h += 1) {
-            this.scheduleMusicPercussion(ctx, t + (h * beatSec) / hits, 2600, 0.1 + h * 0.03, 0.05);
-          }
-        }
         continue;
       }
 
@@ -1958,45 +1998,58 @@ export class WebAudioSoundEngine {
   }
 
   /**
-   * Style 1 ("Nhảy 1: Bắn Tim") — Bright Pop / Cute (~118 BPM)
-   * Bouncy kawaii melody, bubbly pop-chirp accents, warm sine bass, light pop-clap, and upbeat sparkle chimes.
+   * "Bắn Tim" (Cupid challenge) — 120 BPM disco-pop: four-on-the-floor, claps on 2 & 4, open offbeat hats,
+   * octave-bouncing bass and a pluck hook. Sound cues follow DANCE_CUES.CUPID: a sad "womp" when the heart
+   * breaks, the bow string stretching, a "twang + whoosh" on the arrow release, heart pops on the finger hearts
+   * and a sparkle arpeggio when the last heart flies to the camera.
    */
-  private schedulePopCuteTrack(
-    ctx: AudioContext,
-    now: number,
-    totalSec: number,
-    beatSec: number
-  ): void {
+  private scheduleCupidTrack(ctx: AudioContext, now: number, totalSec: number, beatSec: number): void {
+    const Q = DANCE_CUES.CUPID;
+    const B = DANCE_BEATS_PER_COUNT;
     const eighthSec = beatSec * 0.5;
-    const totalEighths = Math.max(8, Math.floor(totalSec / eighthSec));
+    const totalBeats = Math.max(4, Math.floor(totalSec / beatSec));
+    const releaseBeat = Q.RELEASE_COUNT * B + Math.round(Q.RELEASE_AT * B);
 
-    for (let i = 0; i < totalEighths; i += 1) {
-      const t = now + i * eighthSec;
-      const melFreq = DANCE_POP_MELODY[i % DANCE_POP_MELODY.length];
-      if (melFreq > 0) {
-        this.scheduleMusicTone(ctx, t, melFreq, 'triangle', 0.17, eighthSec * 0.85);
-        // Festive high sleigh-bell shimmer doubling the Jingle Bells melody
-        this.scheduleMusicTone(ctx, t, melFreq * 2, 'sine', 0.08, eighthSec * 0.45);
+    this.schedulePopChirp(ctx, now, 660, 1320, 0.1, 0.16);
+    for (let b = 0; b < totalBeats; b += 1) {
+      const t = now + b * beatSec;
+      const count = Math.floor(b / B);
+      const isCountStart = b % B === 0;
+      const root = CUPID_BASS_ROOTS[Math.floor(b / 4) % CUPID_BASS_ROOTS.length];
+
+      this.scheduleKickDrum(ctx, t, 140, 46, 0.27, 0.13);
+      if (b % 2 === 1) {
+        this.scheduleMusicPercussion(ctx, t, 2400, 0.17, 0.07);
+        this.scheduleMusicPercussion(ctx, t + 0.014, 1300, 0.1, 0.05);
+      }
+      this.scheduleMusicPercussion(ctx, t + eighthSec, 7400, 0.08, 0.09);
+      for (let e = 0; e < 2; e += 1) {
+        this.scheduleWarmSubBass(ctx, t + e * eighthSec + 0.01, root * (e === 1 ? 2 : 1), 0.24, eighthSec * 0.85);
+        const note = CUPID_MELODY[(b * 2 + e) % CUPID_MELODY.length];
+        if (note > 0 && count !== Q.BREAK_COUNT) {
+          this.scheduleKotoPluck(ctx, t + e * eighthSec, note, 0.11, eighthSec * 1.4);
+          this.scheduleMusicTone(ctx, t + e * eighthSec, note * 2, 'sine', 0.035, eighthSec * 0.5);
+        }
       }
 
-      // Bouncy upbeat Noel pop bass & crisp kick on beats
-      if (i % 2 === 0) {
-        const beatIdx = Math.floor(i / 2);
-        const bassFreq = DANCE_POP_BASS[Math.floor(beatIdx / 2) % DANCE_POP_BASS.length];
-        this.scheduleMusicTone(ctx, t, bassFreq, 'sine', 0.23, beatSec * 0.82);
-        this.scheduleKickDrum(ctx, t, 128, 48, 0.2, 0.11);
-        // Crisp sleigh-bell jingle shake on every beat
-        this.scheduleMusicPercussion(ctx, t, 5800, 0.075, 0.045);
-        if (beatIdx % 2 === 1) {
-          // Cute crisp hand-clap + bubbly pop accent on beats 2 & 4
-          this.scheduleMusicPercussion(ctx, t, 2400, 0.16, 0.06);
-          this.schedulePopChirp(ctx, t, 520, 1080, 0.11, 0.065);
+      if (count === Q.BREAK_COUNT && isCountStart) {
+        this.schedulePopChirp(ctx, t, 880, 220, 0.13, beatSec * 1.6);
+      }
+      if (count === Q.DRAW_COUNT && isCountStart) {
+        this.schedulePopChirp(ctx, t, 260, 520, 0.05, beatSec * B * 0.95);
+      }
+      if (b === releaseBeat) {
+        this.scheduleKotoPluck(ctx, t, 196.0, 0.22, 0.5);
+        this.schedulePopChirp(ctx, t + 0.02, 1400, 380, 0.12, 0.35);
+        this.scheduleMusicPercussion(ctx, t + 0.02, 3200, 0.14, 0.22);
+      }
+      if ((Q.FINGER_HEART_COUNTS as readonly number[]).includes(count)) {
+        this.schedulePopChirp(ctx, t, 700, 1500, 0.1, 0.08);
+      }
+      if (count === Q.CAMERA_HEART_COUNT && isCountStart) {
+        for (let i = 0; i < CUPID_SPARKLE_ARP.length; i += 1) {
+          this.scheduleMusicTone(ctx, t + i * 0.06, CUPID_SPARKLE_ARP[i], 'sine', 0.09, 0.3);
         }
-      } else {
-        // Upbeat sleigh-bell chime & offbeat hat
-        const sparkle = DANCE_POP_SPARKLES[Math.floor(i / 2) % DANCE_POP_SPARKLES.length];
-        this.scheduleMusicTone(ctx, t, sparkle, 'sine', 0.09, 0.085);
-        this.scheduleMusicPercussion(ctx, t, 6600, 0.06, 0.035);
       }
     }
   }
@@ -2096,50 +2149,166 @@ export class WebAudioSoundEngine {
   }
 
   /**
-   * Style 4 ("Nhảy 4: Vũ Đạo Idol") — Upbeat 150 BPM K-Pop / Anime Idol Dance Anthem
-   * High-energy synth lead, bouncing idol bass, driving four-on-the-floor kick, double handclaps, and sparkle chimes.
+   * "Vũ Đạo Idol" (YOASOBI "Idol" style) — 160 BPM J-pop idol anthem: saw lead, bouncing bass, four-on-the-floor.
+   * Cues follow DANCE_CUES.IDOL: sparkle chimes on the star wink, a "pew" on the point, fan calls ("hey!") on every
+   * beat of the wotagei light-stick section, a riser into the spin and brass hits on the heart-crown finale.
    */
-  private scheduleSuperIdolTrack(
-    ctx: AudioContext,
-    now: number,
-    totalSec: number,
-    beatSec: number
-  ): void {
+  private scheduleIdolTrack(ctx: AudioContext, now: number, totalSec: number, beatSec: number): void {
+    const Q = DANCE_CUES.IDOL;
+    const B = DANCE_BEATS_PER_COUNT;
     const sixteenthSec = beatSec * 0.25;
-    const totalSixteenths = Math.max(16, Math.floor(totalSec / sixteenthSec));
+    const totalBeats = Math.max(4, Math.floor(totalSec / beatSec));
 
-    // Dazzling opening riser & sparkle crash
     this.schedulePopChirp(ctx, now, 440, 1760, 0.18, 0.22);
     this.scheduleMusicPercussion(ctx, now, 4200, 0.22, 0.18);
-    this.scheduleKickDrum(ctx, now, 170, 45, 0.32, 0.18);
+    for (let b = 0; b < totalBeats; b += 1) {
+      const t = now + b * beatSec;
+      const count = Math.floor(b / B);
+      const isCountStart = b % B === 0;
 
-    for (let i = 0; i < totalSixteenths; i += 1) {
-      const t = now + i * sixteenthSec;
+      // Lead on 8ths, sparkling 16th hats in between
+      for (let s16 = 0; s16 < 4; s16 += 1) {
+        const ts = t + s16 * sixteenthSec;
+        if (s16 % 2 === 0) {
+          const melFreq = DANCE_IDOL_MELODY[(b * 2 + s16 / 2) % DANCE_IDOL_MELODY.length];
+          this.scheduleMusicTone(ctx, ts, melFreq, 'sawtooth', 0.11, sixteenthSec * 1.8);
+          this.scheduleMusicTone(ctx, ts, melFreq * 2, 'sine', 0.05, sixteenthSec * 1.2);
+        } else {
+          this.scheduleMusicPercussion(ctx, ts, 7200, 0.08, 0.035);
+        }
+      }
+      this.scheduleKickDrum(ctx, t, 160, 42, 0.3, 0.12);
+      this.scheduleWarmSubBass(ctx, t + 0.015, DANCE_IDOL_BASS[b % DANCE_IDOL_BASS.length], 0.27, beatSec * 0.78);
+      if (b % 2 === 1) {
+        this.scheduleMusicPercussion(ctx, t, 3100, 0.2, 0.075);
+        this.schedulePopChirp(ctx, t + 0.03, 620, 1380, 0.1, 0.05);
+      }
 
-      // Catchy anime idol synth lead melody
-      if (i % 2 === 0) {
-        const eighthIdx = Math.floor(i / 2);
-        const melFreq = DANCE_IDOL_MELODY[eighthIdx % DANCE_IDOL_MELODY.length];
-        if (melFreq > 0) {
-          this.scheduleMusicTone(ctx, t, melFreq, 'sawtooth', 0.13, sixteenthSec * 1.8);
-          this.scheduleMusicTone(ctx, t, melFreq * 2, 'sine', 0.06, sixteenthSec * 1.2);
+      if ((Q.V_WINK_COUNTS as readonly number[]).includes(count) && isCountStart) {
+        this.scheduleMusicTone(ctx, t, 2093.0, 'sine', 0.1, 0.25);
+        this.scheduleMusicTone(ctx, t + 0.07, 2637.02, 'sine', 0.09, 0.3);
+      }
+      if (count === Q.POINT_COUNT) {
+        this.schedulePopChirp(ctx, t, 1800, 900, 0.09, 0.12);
+      }
+      if ((Q.WOTA_COUNTS as readonly number[]).includes(count)) {
+        this.scheduleVocalHey(ctx, t + 0.005, b % 2 === 0 ? 293.66 : 329.63);
+      }
+      if (count === Q.SPIN_COUNT && isCountStart) {
+        this.scheduleRiser(ctx, t, beatSec * B);
+      }
+      if ((Q.FINALE_COUNTS as readonly number[]).includes(count)) {
+        if (count === Q.FINALE_COUNTS[0] && isCountStart) this.scheduleMusicPercussion(ctx, t, 3800, 0.22, 0.3);
+        this.scheduleBrassStab(ctx, t, HAY_HAY_STABS[b % HAY_HAY_STABS.length], beatSec * 0.45);
+      }
+    }
+  }
+
+  /**
+   * "Cưỡi Ngựa" (Gangnam-style horse dance) — 132 BPM electro-house: four-on-the-floor, pumping offbeat bass and a
+   * saw stab riff. Cues follow DANCE_CUES.HORSE: clip-clop gallop woodblocks while trotting, a swish per lasso turn,
+   * a glint chime when the sunglasses go on and a double "HEY!" on the finale.
+   */
+  private scheduleHorseRideTrack(ctx: AudioContext, now: number, totalSec: number, beatSec: number): void {
+    const Q = DANCE_CUES.HORSE;
+    const B = DANCE_BEATS_PER_COUNT;
+    const eighthSec = beatSec * 0.5;
+    const totalBeats = Math.max(4, Math.floor(totalSec / beatSec));
+
+    this.scheduleMusicPercussion(ctx, now, 3400, 0.16, 0.14);
+    for (let b = 0; b < totalBeats; b += 1) {
+      const t = now + b * beatSec;
+      const count = Math.floor(b / B);
+      const bar = Math.floor(b / 4);
+      const chord = HORSE_CHORDS[bar % HORSE_CHORDS.length];
+      const root = HORSE_BASS_ROOTS[bar % HORSE_BASS_ROOTS.length];
+
+      this.scheduleKickDrum(ctx, t, 155, 42, 0.3, 0.13);
+      if (b % 2 === 1) this.scheduleMusicPercussion(ctx, t, 2700, 0.19, 0.08);
+      this.scheduleWarmSubBass(ctx, t + eighthSec, root, 0.28, eighthSec * 0.9);
+      this.scheduleMusicPercussion(ctx, t + eighthSec, 7000, 0.09, 0.05);
+      for (let e = 0; e < 2; e += 1) {
+        if (HORSE_STAB_PATTERN[((b % 4) * 2 + e) % HORSE_STAB_PATTERN.length] === 1) {
+          this.scheduleBrassStab(ctx, t + e * eighthSec, chord, eighthSec * 0.7);
         }
       }
 
-      // Driving 150 BPM 4-on-the-floor beat & bouncy synth bass
-      if (i % 4 === 0) {
-        const beatIdx = Math.floor(i / 4);
-        this.scheduleKickDrum(ctx, t, 160, 42, 0.3, 0.12);
-        const bassFreq = DANCE_IDOL_BASS[beatIdx % DANCE_IDOL_BASS.length];
-        this.scheduleWarmSubBass(ctx, t + 0.015, bassFreq, 0.28, beatSec * 0.78);
-        if (beatIdx % 2 === 1) {
-          // Snappy double idol handclap on beats 2 & 4
-          this.scheduleMusicPercussion(ctx, t, 3100, 0.22, 0.075);
-          this.schedulePopChirp(ctx, t + 0.03, 620, 1380, 0.12, 0.05);
+      const isTrotting =
+        (Q.GALLOP_COUNTS as readonly number[]).includes(count) || (Q.LASSO_COUNTS as readonly number[]).includes(count);
+      if (isTrotting) {
+        for (const [share, pitch] of HORSE_GALLOP_HITS) {
+          this.schedulePhonkCowbell(ctx, t + share * beatSec, pitch, 0.07, 0.05);
         }
-      } else if (i % 2 === 1) {
-        // Fast sparkling idol hi-hat
-        this.scheduleMusicPercussion(ctx, t, 7200, 0.09, 0.035);
+      }
+      if ((Q.LASSO_COUNTS as readonly number[]).includes(count)) {
+        this.schedulePopChirp(ctx, t, 400, 900, 0.05, beatSec * 0.8);
+      }
+      if (count === Q.SHADES_COUNT && b % B === 0) {
+        this.scheduleMusicTone(ctx, t + beatSec * 0.4, 2637.02, 'sine', 0.1, 0.3);
+        this.scheduleMusicTone(ctx, t + beatSec * 0.4 + 0.06, 3135.96, 'sine', 0.08, 0.35);
+      }
+      if (count === Q.HEY_COUNT) {
+        if (b % B === 0) this.scheduleMusicPercussion(ctx, t, 3800, 0.2, 0.25);
+        this.scheduleVocalHey(ctx, t + 0.005, b % B === 0 ? 220.0 : 246.94);
+      }
+    }
+  }
+
+  /**
+   * "Chồng Tay APT" (APT. hand-stack game) — 148 BPM pop-punk: palm-muted power chords on 8ths, driving 8th bass,
+   * kick on 1 & 3, snare on 2 & 4. Cues follow DANCE_CUES.APT: a rising chime per stacked fist (floors 1-4),
+   * "HEY!" shouts with a crash on the fists-up, a tom fill under the head shake, a big chord on the arm cross,
+   * a "pew" on the point and a ringing final chord.
+   */
+  private scheduleAptTrack(ctx: AudioContext, now: number, totalSec: number, beatSec: number): void {
+    const Q = DANCE_CUES.APT;
+    const B = DANCE_BEATS_PER_COUNT;
+    const eighthSec = beatSec * 0.5;
+    const sixteenthSec = beatSec * 0.25;
+    const totalBeats = Math.max(4, Math.floor(totalSec / beatSec));
+    const stackCounts = Q.STACK_COUNTS as readonly number[];
+
+    this.scheduleMusicPercussion(ctx, now, 3800, 0.18, 0.2);
+    for (let b = 0; b < totalBeats; b += 1) {
+      const t = now + b * beatSec;
+      const count = Math.floor(b / B);
+      const beatInCount = b % B;
+      const root = APT_ROOTS[Math.floor(b / 4) % APT_ROOTS.length];
+      const powerChord = [root * 2, root * 3, root * 4];
+
+      if (b % 2 === 0) this.scheduleKickDrum(ctx, t, 150, 44, 0.3, 0.13);
+      else this.scheduleMusicPercussion(ctx, t, 2300, 0.21, 0.09);
+      for (let e = 0; e < 2; e += 1) {
+        const te = t + e * eighthSec;
+        this.scheduleWarmSubBass(ctx, te + 0.01, root, 0.24, eighthSec * 0.9);
+        this.scheduleBrassStab(ctx, te, powerChord, eighthSec * 0.55);
+        this.scheduleMusicPercussion(ctx, te, 6800, 0.07, 0.03);
+      }
+
+      if (stackCounts.includes(count)) {
+        const isFirstStackCount = !stackCounts.includes(count - 1);
+        const floor = (isFirstStackCount ? 0 : B) + beatInCount;
+        this.scheduleKotoPluck(ctx, t, APT_FLOOR_CHIMES[floor % APT_FLOOR_CHIMES.length], 0.16, beatSec * 0.8);
+        this.scheduleMusicPercussion(ctx, t, 2000, 0.14, 0.06);
+      }
+      if ((Q.SHOUT_COUNTS as readonly number[]).includes(count)) {
+        if (beatInCount === 0) this.scheduleMusicPercussion(ctx, t, 3800, 0.2, 0.28);
+        this.scheduleVocalHey(ctx, t + 0.005, beatInCount === 0 ? 233.08 : 261.63);
+      }
+      if ((Q.HEAD_SHAKE_COUNTS as readonly number[]).includes(count)) {
+        for (let s16 = 0; s16 < 4; s16 += 1) {
+          this.scheduleKickDrum(ctx, t + s16 * sixteenthSec, 260 - s16 * 30, 120, 0.12, 0.09);
+        }
+      }
+      if ((Q.CROSS_COUNTS as readonly number[]).includes(count) && beatInCount === 0) {
+        this.scheduleBrassStab(ctx, t, powerChord, beatSec * 0.9);
+      }
+      if ((Q.POINT_COUNTS as readonly number[]).includes(count) && beatInCount === 0) {
+        this.schedulePopChirp(ctx, t, 1800, 900, 0.09, 0.12);
+      }
+      if (count === Q.FINALE_COUNT && beatInCount === 0) {
+        this.scheduleMusicPercussion(ctx, t, 3800, 0.22, 0.35);
+        this.scheduleBrassStab(ctx, t, powerChord, beatSec * B * 0.9);
       }
     }
   }

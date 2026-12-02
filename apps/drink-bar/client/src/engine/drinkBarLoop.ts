@@ -77,7 +77,7 @@ import {
   resetDanceJointTransition,
   resolveShakerMachineFillRatio,
   resolveTargetBaristaX,
-  setDanceShoutText,
+  setDanceShoutTexts,
   stepDanceKinematics,
   WAKE_UP_DURATION_MS,
   type DanceMotion,
@@ -86,7 +86,7 @@ import { BaristaExpressionDirector, createBaristaFxFrame } from './baristaExpres
 import { drawBarDrinkCups } from './drawDrinkCup';
 import { IdleDirector } from './idleDirector';
 import { getActiveFrogMascotTest, resolveFrogCheer, type FrogDanceInput } from './frogMascotState';
-import { DANCE_CATALOG_MAP } from '@shared/danceCatalog';
+import { DANCE_CATALOG_MAP, DANCE_CUES } from '@shared/danceCatalog';
 import { drinkParticles, type CupStationId } from './particlePool';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
@@ -227,6 +227,7 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
 const frogDanceInput: FrogDanceInput = { startedAt: 0, until: 0, tier: 'SMALL', beatPulse: 0 };
 
 const DANCE_HEART_COLORS: readonly string[] = ['#F0788C', '#FF5E7E', '#FF8FA3'];
+const DANCE_IDOL_CONFETTI_COLORS: readonly string[] = ['#FFD166', '#FF7EB6', '#70D6FF', '#FF99C8', '#A0E7E5'];
 const DANCE_WAVE_TRAIL_COLORS: readonly string[] = ['#7FC8D9', '#A8E6CF', '#F4A6BE'];
 const DANCE_HYPE_STAR_COLORS: readonly string[] = ['#F7C95B', '#7FC8D9', '#F0788C'];
 
@@ -613,7 +614,8 @@ export class DrinkBarCanvasLoop {
     this.equipmentState.language = state.config.language;
     if (state.config.language !== this.danceShoutLanguage) {
       this.danceShoutLanguage = state.config.language;
-      setDanceShoutText(getMessages(state.config.language).danceHayShout);
+      const shoutMsg = getMessages(state.config.language);
+      setDanceShoutTexts(shoutMsg.danceHayShout, shoutMsg.danceAptShout);
     }
     this.equipmentState.danceStyle = isDancing ? state.danceStyle : null;
     this.equipmentState.danceBeatPulse = isDancing ? danceMotion.beatPulse : 0;
@@ -952,7 +954,8 @@ export class DrinkBarCanvasLoop {
 
     const cx = BARISTA_CENTER_X + dance.swayX;
     if (dance.style === 'heart_sway') {
-      if (!isNewBeat) return;
+      // No hearts while the heart breaks: the broken heart effect owns that count
+      if (!isNewBeat || dance.poseCount === DANCE_CUES.CUPID.BREAK_COUNT) return;
       for (let i = 0; i < 3; i += 1) {
         let sideSign = 0;
         let hx = cx;
@@ -1055,7 +1058,7 @@ export class DrinkBarCanvasLoop {
       if (!isNewBeat) return;
 
       // WOW Idol confetti + hearts + stars shower on every beat!
-      const idolColors = ['#FFD166', '#FF7EB6', '#70D6FF', '#FF99C8', '#A0E7E5'];
+      const idolColors = DANCE_IDOL_CONFETTI_COLORS;
       for (let i = 0; i < 6; i += 1) {
         const angle = (Math.PI * 2 * i) / 6 + Math.random() * 0.35;
         const speed = 48 + Math.random() * 44;

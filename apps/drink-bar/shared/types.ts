@@ -130,7 +130,9 @@ export type DanceStyle =
   | 'meo_meo'
   | 'rua_tay'
   | 'chat_thit'
-  | 'tinh_tang';
+  | 'tinh_tang'
+  | 'cuoi_ngua'
+  | 'apt';
 
 /** Who started the current dance: a gift (donor name + spotlight, top priority) or a like milestone. */
 export type DanceSource = 'gift' | 'like';

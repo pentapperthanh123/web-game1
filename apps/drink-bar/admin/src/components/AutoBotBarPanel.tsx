@@ -91,6 +91,8 @@ const DANCE_BUTTON_CLASSES: Readonly<Record<DanceStyle, string>> = {
   heart_sway: 'bg-[#FDE0C6] hover:bg-[#FBD1AC] text-[#3B2820]',
   hay_hay: 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235F70]',
   lang_la: 'bg-[#FFE7CC] hover:bg-[#FFD9AD] text-[#7A4210]',
+  apt: 'bg-[#FFE0EC] hover:bg-[#FFCCE0] text-[#B02A62]',
+  cuoi_ngua: 'bg-[#FFF0D6] hover:bg-[#FFE4B8] text-[#8A4B0F]',
   meo_meo: 'bg-[#FFE0EC] hover:bg-[#FFCFE0] text-[#8E3563]',
   rua_tay: 'bg-[#DDF0FF] hover:bg-[#C9E6FF] text-[#2A5F8A]',
   groove_wave: 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235F70]',
@@ -467,7 +469,7 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
           {ACTIVE_DANCE_CATALOG.map((entry) => (
             <button
               key={entry.style}
