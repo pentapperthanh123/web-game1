@@ -918,9 +918,13 @@ class DrinkBarTtsEngine {
 
   public enqueueTop1ThroneChanged(
     nickname: string,
-    language: Language = this.language
+    language: Language = this.language,
+    onSpeechDone?: () => void
   ): void {
-    if (!this.enabled) return;
+    if (!this.enabled) {
+      onSpeechDone?.();
+      return;
+    }
     this.isBaristaDozing = false;
     this.interruptIdle();
     const text = formatTtsTop1ThroneChangedMessage(nickname, language);
@@ -929,6 +933,7 @@ class DrinkBarTtsEngine {
       slotKind: 'donate',
       text,
       language,
+      onDone: onSpeechDone,
       preemptCurrent: false,
     });
   }

@@ -2466,25 +2466,29 @@ function applyGiftToStateCore(
 
   nextState = promoteNextFromQueue(nextState, now);
 
-  return {
-    state: nextState,
-    effects: {
-      sfxToPlay: 'dance_jingle',
-      burstKind,
-      ttsHint: isTop1ThroneChanged
-        ? {
-            kind: 'leaderboard_top1_changed',
-            nickname: normalizedUser.nickname,
-          }
-        : {
-            kind: 'donate',
-            nickname: normalizedUser.nickname,
-            danceStyle: nextStyle,
-            tier,
-            isManual: false,
-          },
-    },
-  };
+  const giftTtsHint: NonNullable<QueueStepSideEffects['ttsHint']> = isTop1ThroneChanged
+    ? {
+        kind: 'leaderboard_top1_changed',
+        nickname: normalizedUser.nickname,
+      }
+    : {
+        kind: 'donate',
+        nickname: normalizedUser.nickname,
+        danceStyle: nextStyle,
+        tier,
+        isManual: false,
+      };
+
+  return buildPendingDancePreActivation(
+    nextState,
+    nextStyle,
+    tier,
+    danceDurationMs,
+    thanksText,
+    burstKind,
+    giftTtsHint,
+    now
+  );
 }
 
 export function triggerManualTurboBoost(
@@ -2578,34 +2582,62 @@ export function triggerManualTikTokDance(
     };
   }
 
-  const nextDanceUntil = now + danceDurationMs;
+  return buildPendingDancePreActivation(
+    state,
+    effectiveStyle,
+    effectiveTier,
+    danceDurationMs,
+    thanksText,
+    burstKind,
+    {
+      kind: 'donate',
+      nickname: '',
+      danceStyle: effectiveStyle,
+      tier: effectiveTier,
+      isManual: true,
+    },
+    now
+  );
+}
 
+/**
+ * Holds the barista in a waving thank-you speech state while TTS speaks; once speech ends,
+ * `activatePendingDanceOnState` switches into `TIKTOK_DANCE` and starts the dance music track.
+ */
+function buildPendingDancePreActivation(
+  state: DrinkBarLiveState,
+  style: DanceStyle,
+  tier: GiftTier,
+  durationMs: number,
+  thanksText: string,
+  burstKind: NonNullable<QueueStepSideEffects['burstKind']>,
+  ttsHint: NonNullable<QueueStepSideEffects['ttsHint']>,
+  now: number
+): QueueTransitionResult {
+  const speechHoldUntil = now + GAMEPLAY_LIMITS.TTS_WATCHDOG_MS;
   return {
     state: {
       ...state,
-      bartenderMood: 'TIKTOK_DANCE',
+      bartenderMood: 'CHEERING',
       bartenderSpeech: {
         text: thanksText,
-        expiresAt: nextDanceUntil,
+        expiresAt: speechHoldUntil,
       },
-      waveUntil: nextDanceUntil,
-      danceUntil: nextDanceUntil,
-      danceStartedAt: now,
-      danceTier: effectiveTier,
-      danceStyle: effectiveStyle,
-      danceSource: 'gift',
+      waveUntil: speechHoldUntil,
+      danceUntil: 0,
+      danceTier: tier,
+      danceStyle: style,
       lastEventAt: now,
     },
     effects: {
-      sfxToPlay: 'dance_jingle',
       burstKind,
-      ttsHint: {
-        kind: 'donate',
-        nickname: '',
-        danceStyle: effectiveStyle,
-        tier: effectiveTier,
-        isManual: true,
+      pendingDance: {
+        style,
+        tier,
+        durationMs,
+        thanksText,
       },
+      ttsHint,
     },
   };
 }
@@ -2635,7 +2667,7 @@ export function activatePendingDanceOnState(
     },
     effects: {
       sfxToPlay: 'dance_jingle',
-      burstKind: plan.tier === 'LARGE' ? 'signature' : 'topping',
+      burstKind: plan.tier === 'LARGE' || plan.tier === 'SUPER' ? 'signature' : 'topping',
     },
   };
 }
@@ -3208,39 +3240,27 @@ function advanceDrinkBarTickCore(
     }
 
     const [nextDance, ...remainingDances] = pendingList;
-    const nextDanceUntil = now + nextDance.durationMs;
-    const nextState: DrinkBarLiveState = {
-      ...workingState,
-      pendingDances: remainingDances,
-      bartenderMood: 'TIKTOK_DANCE',
-      bartenderSpeech: {
-        text: nextDance.thanksText,
-        expiresAt: nextDanceUntil,
+    const queuedBurst =
+      nextDance.tier === 'LARGE' || nextDance.tier === 'SUPER' ? 'signature' : 'topping';
+    return buildPendingDancePreActivation(
+      {
+        ...workingState,
+        pendingDances: remainingDances,
       },
-      waveUntil: nextDanceUntil,
-      danceUntil: nextDanceUntil,
-      danceStartedAt: now,
-      danceTier: nextDance.tier,
-      danceStyle: nextDance.style,
-      danceSource: 'gift',
-      lastEventAt: now,
-    };
-
-    return {
-      state: nextState,
-      effects: {
-        sfxToPlay: 'dance_jingle',
-        burstKind:
-          nextDance.tier === 'LARGE' || nextDance.tier === 'SUPER' ? 'signature' : 'topping',
-        ttsHint: {
-          kind: 'donate',
-          nickname: nextDance.nickname,
-          danceStyle: nextDance.style,
-          tier: nextDance.tier,
-          isManual: Boolean(nextDance.isManual),
-        },
+      nextDance.style,
+      nextDance.tier,
+      nextDance.durationMs,
+      nextDance.thanksText,
+      queuedBurst,
+      {
+        kind: 'donate',
+        nickname: nextDance.nickname,
+        danceStyle: nextDance.style,
+        tier: nextDance.tier,
+        isManual: Boolean(nextDance.isManual),
       },
-    };
+      now
+    );
   }
 
   if (!workingState.activeDrink) {

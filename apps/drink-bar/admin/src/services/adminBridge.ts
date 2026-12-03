@@ -86,6 +86,7 @@ class DrinkBarAdminBridge {
   private localIdleAutoOrder: { value: boolean; updatedAt: number } | null = null;
   private localJoinGreeting: { value: boolean; updatedAt: number } | null = null;
   private localTheme: { value: DrinkBarThemeId; updatedAt: number } | null = null;
+  private danceEndTimer: ReturnType<typeof setTimeout> | null = null;
   private lastStatus: TikTokStatusPayload = {
     status: 'DISCONNECTED',
     username: '',
@@ -189,6 +190,11 @@ class DrinkBarAdminBridge {
   }
 
   public stop(): void {
+    if (this.danceEndTimer) {
+      clearTimeout(this.danceEndTimer);
+      this.danceEndTimer = null;
+    }
+    sharedSoundEngine.setExternalDanceActive(false);
     if (this.messageHandler && typeof window !== 'undefined') {
       window.removeEventListener('message', this.messageHandler);
       this.messageHandler = null;
@@ -238,6 +244,23 @@ class DrinkBarAdminBridge {
     } catch {
       // Ignore frame timing error
     }
+  }
+
+  private syncAdminBgmForDance(danceUntil: number): void {
+    if (this.danceEndTimer) {
+      clearTimeout(this.danceEndTimer);
+      this.danceEndTimer = null;
+    }
+    const remainingMs = danceUntil - Date.now();
+    if (remainingMs <= 0) {
+      sharedSoundEngine.setExternalDanceActive(false);
+      return;
+    }
+    sharedSoundEngine.setExternalDanceActive(true);
+    this.danceEndTimer = setTimeout(() => {
+      this.danceEndTimer = null;
+      sharedSoundEngine.setExternalDanceActive(false);
+    }, remainingMs + 50);
   }
 
   private acceptIncomingSnapshot(incoming: DrinkBarLiveState): void {
@@ -329,6 +352,7 @@ class DrinkBarAdminBridge {
         updatedAt: incomingThemeTs,
       };
     }
+    this.syncAdminBgmForDance(resolvedIncoming.danceUntil);
     const nextKey = computeAdminSnapshotKey(resolvedIncoming);
     this.latestSnapshot = resolvedIncoming;
     if (nextKey === this.latestSnapshotKey) {

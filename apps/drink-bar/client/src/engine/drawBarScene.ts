@@ -1568,18 +1568,26 @@ function drawStainlessTeaUrn(
   ctx.fill();
   ctx.stroke();
 
-  // Crisp white tape label strip ("TRÀ SỮA" / "THÁI XANH" / "TRÀ NỀN")
-  roundedRectPath(ctx, x + 4, y + 21, w - 8, 13, 3);
+  // Crisp white tape label strip ("TRÀ SỮA" / "THÁI XANH" / "TRÀ NỀN") with color-coded accent bar
+  roundedRectPath(ctx, x + 4, y + 21, w - 8, 14, 3);
   ctx.fillStyle = '#FFFDF9';
   ctx.fill();
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  ctx.font = '900 6.8px "Fredoka", "Nunito", sans-serif';
+  roundedRectPath(ctx, x + 6, y + 23, w - 12, 2.5, 1.2);
+  ctx.fillStyle = streamColor;
+  ctx.fill();
+
+  ctx.font = '900 7px "Fredoka", "Nunito", sans-serif';
   ctx.fillStyle = DRINK_BAR_PALETTE.TEXT_PRIMARY;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, cx, y + 28);
+  ctx.fillText(label, cx, y + 30);
+
+  // Subtle vertical specular streak along left barrel edge
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillRect(x + 4, y + 15, 2.2, 4);
 
   // Prominent black spigot housing & lever
   ctx.lineWidth = 2.2;
@@ -1675,31 +1683,34 @@ function drawSyrupShelfBottle(
   ctx.fill();
   ctx.stroke();
 
-  // Glass body + syrup level
+  // Glass body + syrup level + curved meniscus highlight
   roundedRectPath(ctx, x, bodyTopY, w, bodyH, bodyR);
   ctx.fillStyle = spec.bodyColor;
   ctx.fill();
   ctx.save();
   ctx.clip();
+  const levelY = bodyTopY + bodyH * 0.42;
   ctx.fillStyle = spec.syrupColor;
-  ctx.fillRect(x, bodyTopY + bodyH * 0.42, w, bodyH);
+  ctx.fillRect(x, levelY, w, bodyH);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.fillRect(x, levelY, w, 1.8);
   ctx.restore();
   roundedRectPath(ctx, x, bodyTopY, w, bodyH, bodyR);
   ctx.stroke();
 
-  // Cream label with fruit icon
-  const labelCy = bodyTopY + bodyH * 0.5;
+  // Cream label with fruit icon (slightly larger for mobile readability)
+  const labelCy = bodyTopY + bodyH * 0.52;
   ctx.beginPath();
-  ctx.arc(cx, labelCy, 6.2, 0, Math.PI * 2);
+  ctx.arc(cx, labelCy, 6.8, 0, Math.PI * 2);
   ctx.fillStyle = '#FFFDF9';
   ctx.fill();
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.5;
   ctx.stroke();
   drawSyrupFruitIcon(ctx, cx, labelCy, spec);
 
-  // Glass highlight
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-  ctx.fillRect(x + 3.5, bodyTopY + 4, 2.2, Math.max(4, bodyH * 0.22));
+  // Crisp glass specular reflection
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.fillRect(x + 3.2, bodyTopY + 4, 2.2, Math.max(6, bodyH * 0.32));
   ctx.restore();
 }
 
@@ -2550,8 +2561,10 @@ function drawTrayBin(ctx: CanvasRenderingContext2D, id: ToppingId, bin: TrayBin,
   ctx.lineWidth = 1.8;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
-  // Color tab on the bin front so each compartment reads at a glance
-  roundedRectPath(ctx, bin.x + bin.w * 0.5 - 3, bin.topY + bin.h * 0.45, 6, 3.4, 1.2);
+  // Color tab on the bin front + subtle top rim sheen so each compartment reads at a glance
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillRect(bin.x + 2, bin.topY + 1.5, bin.w - 4, 1.5);
+  roundedRectPath(ctx, bin.x + bin.w * 0.5 - 3.5, bin.topY + bin.h * 0.43, 7, 3.8, 1.2);
   ctx.fillStyle = TOPPING_SWATCH[id].fill;
   ctx.fill();
   ctx.lineWidth = 1;
@@ -2633,24 +2646,32 @@ function drawCounterIceBin(
     ctx.restore();
   }
 
-  // Insulated pastel-ice-blue bin body
+  // Insulated pastel-ice-blue bin body with subtle frost gradient
   ctx.lineWidth = OUTLINE_MEDIUM;
   roundedRectPath(ctx, x, topY, w, h, 6);
   ctx.fillStyle = '#D9F1F7';
   ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.fillRect(x + 3, topY + 6, 3.5, h - 10);
   ctx.stroke();
 
-  // Subtle rim lip & "ĐÁ VIÊN" mini tag
+  // Subtle rim lip & crisp "ĐÁ VIÊN" badge
   roundedRectPath(ctx, x - 1.5, topY - 1, w + 3, 6.5, 3);
   ctx.fillStyle = '#FFFDF9';
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = '900 6.5px "Fredoka", "Nunito", sans-serif';
-  ctx.fillStyle = '#3B6575';
+  roundedRectPath(ctx, x + 5, topY + 10.5, w - 10, 11.5, 3.5);
+  ctx.fillStyle = '#FFFDF9';
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.font = '900 6.8px "Fredoka", "Nunito", sans-serif';
+  ctx.fillStyle = '#274C5B';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('ĐÁ VIÊN', x + w * 0.5, topY + 17);
+  ctx.fillText('ĐÁ VIÊN', x + w * 0.5, topY + 16.5);
 
   ctx.restore();
 }

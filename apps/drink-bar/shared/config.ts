@@ -383,8 +383,8 @@ export const GAMEPLAY_LIMITS = {
   TURBO_BREW_DURATION_MS: 16000,
   TURBO_BREW_MULTIPLIER: 1.85,
   TURBO_SHOWCASE_DURATION_MS: 1850,
-  /** Safety cap; a dance normally lasts exactly one full routine of its style (see shared/danceCatalog.ts). */
-  DANCE_MAX_DURATION_MS: 12000,
+  /** Safety cap (30s); a dance lasts one choreography routine of its style (see shared/danceCatalog.ts). */
+  DANCE_MAX_DURATION_MS: 30000,
   DANCE_TRANSITION_MS: 200,
   SPEECH_MAX_CHARS: 24,
   SPEECH_TTL_MS: 3200,

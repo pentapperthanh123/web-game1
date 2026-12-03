@@ -483,6 +483,7 @@ export class DrinkBarCanvasLoop {
 
     const prevWasDancing = this.wasDancing;
     if (isDancing) {
+      drinkBarAudio.setExternalDanceActive(true);
       const styleSwitched = this.wasDancing && this.prevDanceStyle !== state.danceStyle;
       const restarted = this.wasDancing && this.prevDanceStartedAt !== state.danceStartedAt;
       if (!this.wasDancing) {
@@ -497,6 +498,7 @@ export class DrinkBarCanvasLoop {
       this.prevDanceStyle = state.danceStyle;
       this.prevDanceStartedAt = state.danceStartedAt;
     } else if (this.wasDancing) {
+      drinkBarAudio.setExternalDanceActive(false);
       drinkBarAudio.stopDanceMusic();
       drinkBarTts.onDanceEnded();
       drinkParticles.clearDanceParticles();

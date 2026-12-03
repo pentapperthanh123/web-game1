@@ -214,6 +214,7 @@ export class WebAudioSoundEngine {
   private rainSource: AudioBufferSourceNode | null = null;
   private rainAsmrDesired = false;
   private isDanceMusicPlaying = false;
+  private isExternalDanceActive = false;
   private danceDuckEndTimer: ReturnType<typeof setTimeout> | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private sfxEnabled = true;
@@ -394,9 +395,24 @@ export class WebAudioSoundEngine {
     this.ensureCafeBgmStarted();
   }
 
+  private isBgmSuppressedByDance(): boolean {
+    return this.isDanceMusicPlaying || this.isExternalDanceActive;
+  }
+
+  /** Allows external state mirrors (e.g. Admin snapshot sync / stage loop) to mute BGM whenever a dance is active. */
+  public setExternalDanceActive(active: boolean): void {
+    if (this.isExternalDanceActive === active) return;
+    this.isExternalDanceActive = active;
+    this.syncBgmGain();
+    if (!active && this.bgmDesired && this.bgmEnabled && !this.hostAudioSuspended && this.isUnlocked()) {
+      this.ensureCafeBgmStarted();
+    }
+  }
+
   private syncBgmGain(): void {
+    const suppressBgm = this.isBgmSuppressedByDance();
     if (this.bgmAudioEl) {
-      if (this.isDanceMusicPlaying) {
+      if (suppressBgm) {
         if (!this.bgmAudioEl.paused) {
           this.bgmAudioEl.pause();
         }
@@ -409,11 +425,12 @@ export class WebAudioSoundEngine {
       }
     }
     if (!this.ctx || !this.bgmGain) return;
-    const target = this.isDanceMusicPlaying
-      ? GAMEPLAY_LIMITS.CAFE_BGM_DANCE_DUCK_GAIN
-      : GAMEPLAY_LIMITS.CAFE_BGM_BASE_GAIN;
-    const tau = this.isDanceMusicPlaying ? 0.03 : 0.35;
-    this.bgmGain.gain.setTargetAtTime(target, this.ctx.currentTime, tau);
+    if (suppressBgm) {
+      this.bgmGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.bgmGain.gain.setValueAtTime(GAMEPLAY_LIMITS.CAFE_BGM_DANCE_DUCK_GAIN, this.ctx.currentTime);
+      return;
+    }
+    this.bgmGain.gain.setTargetAtTime(GAMEPLAY_LIMITS.CAFE_BGM_BASE_GAIN, this.ctx.currentTime, 0.35);
   }
 
   private ensureCafeBgmStarted(): void {
@@ -421,6 +438,7 @@ export class WebAudioSoundEngine {
       this.hostAudioSuspended ||
       !this.bgmDesired ||
       !this.bgmEnabled ||
+      this.isBgmSuppressedByDance() ||
       this.bgmAudioEl ||
       this.bgmLoading
     ) {
@@ -488,6 +506,10 @@ export class WebAudioSoundEngine {
     audio.onplaying = () => {
       this.bgmLoading = false;
       this.bgmConsecutiveFailures = 0;
+      if (this.isBgmSuppressedByDance()) {
+        if (!audio.paused) audio.pause();
+        audio.volume = 0;
+      }
     };
 
     audio.onended = () => {
@@ -511,6 +533,11 @@ export class WebAudioSoundEngine {
         this.advanceToNextBgmTrack(playlist.length);
       }
     };
+
+    if (this.isBgmSuppressedByDance()) {
+      this.bgmLoading = false;
+      return;
+    }
 
     void audio.play().catch((err: unknown) => {
       this.bgmLoading = false;
@@ -691,7 +718,7 @@ export class WebAudioSoundEngine {
 
         this.bgmGain = this.ctx.createGain();
         this.bgmGain.gain.setValueAtTime(
-          this.isDanceMusicPlaying
+          this.isBgmSuppressedByDance()
             ? GAMEPLAY_LIMITS.CAFE_BGM_DANCE_DUCK_GAIN
             : GAMEPLAY_LIMITS.CAFE_BGM_BASE_GAIN,
           this.ctx.currentTime
@@ -927,9 +954,13 @@ export class WebAudioSoundEngine {
     if (this.samplesPreloadStarted || typeof fetch === 'undefined') return;
     this.samplesPreloadStarted = true;
     for (const entry of DANCE_CATALOG) {
+      if (!entry.musicFile) continue;
       void fetch(entry.musicFile)
         .then((res) => {
-          const isAudio = res.ok && (res.headers.get('content-type') ?? '').startsWith('audio');
+          const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+          const isAudio =
+            res.ok &&
+            (contentType.startsWith('audio') || contentType.includes('octet-stream'));
           return isAudio ? res.arrayBuffer() : Promise.reject(new Error('no dance file'));
         })
         .then((data) => ctx.decodeAudioData(data))
@@ -1677,10 +1708,13 @@ export class WebAudioSoundEngine {
     trackGain.connect(this.musicGain);
     this.activeTrackGain = trackGain;
 
-    // Same length as the dance itself: one full routine of this style
+    // Cut & fade out audio right when the single dance choreography routine ends (no looping to fill long MP3s)
+    const entry = DANCE_CATALOG_MAP[style];
+    const customTrack = this.danceTrackBuffers.get(style);
+    const startOffsetSec = entry.musicStartSec ?? 0;
     const totalSec = getDanceRoutineMs(style) / 1000;
     const now = ctx.currentTime + 0.015;
-    const beatSec = 60 / DANCE_CATALOG_MAP[style].bpm;
+    const beatSec = 60 / entry.bpm;
 
     this.isDanceMusicPlaying = true;
     this.syncBgmGain();
@@ -1693,10 +1727,16 @@ export class WebAudioSoundEngine {
       this.syncBgmGain();
     }, Math.ceil((totalSec + 0.1) * 1000));
 
-    // A custom mp3 for this dance (admin/public/audio/dance-<style>.mp3) wins over the synth track
-    const customTrack = this.danceTrackBuffers.get(style);
+    // A bundled or dropped-in mp3 for this dance wins over the built-in synth track
     if (customTrack) {
-      this.scheduleCustomDanceTrack(ctx, customTrack, now, totalSec);
+      this.scheduleCustomDanceTrack(
+        ctx,
+        customTrack,
+        now,
+        totalSec,
+        startOffsetSec,
+        entry.musicGain ?? 1
+      );
       return true;
     }
 
@@ -1744,20 +1784,36 @@ export class WebAudioSoundEngine {
     return true;
   }
 
-  /** Plays a dropped-in dance mp3 for the dance's length (looping if shorter), fading out at the end. */
-  private scheduleCustomDanceTrack(ctx: AudioContext, buffer: AudioBuffer, now: number, totalSec: number): void {
+  /** Plays a custom dance mp3 for the dance's length (looping if shorter), with optional hook offset & gain trim. */
+  private scheduleCustomDanceTrack(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    now: number,
+    totalSec: number,
+    startOffsetSec = 0,
+    gainLevel = 1
+  ): void {
     const dest = this.getMusicDestination();
     if (!dest) return;
     const source = ctx.createBufferSource();
     const fade = ctx.createGain();
     source.buffer = buffer;
-    source.loop = buffer.duration < totalSec;
-    fade.gain.setValueAtTime(1, now);
-    fade.gain.setValueAtTime(1, now + Math.max(0, totalSec - 0.45));
+    const safeOffset =
+      startOffsetSec > 0 && startOffsetSec < Math.max(0, buffer.duration - 0.5)
+        ? startOffsetSec
+        : 0;
+    const remainingSec = Math.max(0.1, buffer.duration - safeOffset);
+    source.loop = remainingSec < totalSec;
+    if (source.loop && safeOffset > 0) {
+      source.loopStart = safeOffset;
+      source.loopEnd = buffer.duration;
+    }
+    fade.gain.setValueAtTime(gainLevel, now);
+    fade.gain.setValueAtTime(gainLevel, now + Math.max(0, totalSec - 0.45));
     fade.gain.linearRampToValueAtTime(0.0001, now + totalSec);
     source.connect(fade);
     fade.connect(dest);
-    source.start(now);
+    source.start(now, safeOffset);
     source.stop(now + totalSec + 0.05);
     this.trackMusicNode(source);
   }

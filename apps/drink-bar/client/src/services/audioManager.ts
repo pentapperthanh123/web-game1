@@ -55,6 +55,10 @@ class DrinkBarAudioManager {
     soundEngine.stopDanceMusic();
   }
 
+  public setExternalDanceActive(active: boolean): void {
+    soundEngine.setExternalDanceActive(active);
+  }
+
   public play(
     kind: SfxKind,
     tier?: GiftTier,

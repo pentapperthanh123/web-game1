@@ -244,7 +244,7 @@ function runTtsSideEffect(
     return;
   }
   if (hint.kind === 'leaderboard_top1_changed') {
-    drinkBarTts.enqueueTop1ThroneChanged(hint.nickname, lang);
+    drinkBarTts.enqueueTop1ThroneChanged(hint.nickname, lang, onDonateSpeechDone);
     return;
   }
   if (hint.kind === 'gift_thanks' || hint.kind === 'gift_combo') {
@@ -1049,7 +1049,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         drinkBarTts.isDonateSpeaking()
       );
       commitLiveState(state, effects);
-      runSideEffects(state, effects);
+      runSideEffects(state, effects, () => get().activatePendingDance());
       const isShopIdle =
         !state.config.ordersPaused &&
         state.activeDrink === null &&
@@ -1394,6 +1394,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     },
 
     triggerRushFatigue: () => {
+      clearPendingDanceSync();
       const now = Date.now();
       const { state, effects } = triggerManualRushFatigue(get().getSnapshot(), now);
       commitLiveState(state, effects);

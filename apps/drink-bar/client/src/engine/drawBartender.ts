@@ -956,6 +956,26 @@ const ARM_REACH_SMOOTHING = {
   STALE_SEC: 0.3,
 } as const;
 const MAX_CHIBI_ARM_REACH = 200;
+
+const baristaRigSpring = {
+  smoothWalkVel: 0,
+  hairLagX: 0,
+  hairBobY: 0,
+  bodyLeanRad: 0,
+  faceShiftX: 0,
+};
+
+function stepBaristaRigSpring(walkVelocity: number, bob: number, isDancing: boolean): void {
+  const targetVel = isDancing ? 0 : walkVelocity;
+  baristaRigSpring.smoothWalkVel += (targetVel - baristaRigSpring.smoothWalkVel) * 0.22;
+  const vel = baristaRigSpring.smoothWalkVel;
+  baristaRigSpring.bodyLeanRad = Math.max(-0.055, Math.min(0.055, vel * 0.00042));
+  baristaRigSpring.faceShiftX = Math.max(-3.2, Math.min(3.2, vel * 0.014));
+  const targetLagX = Math.max(-6, Math.min(6, -vel * 0.028));
+  baristaRigSpring.hairLagX += (targetLagX - baristaRigSpring.hairLagX) * 0.24;
+  const targetHairBob = Math.max(-3, Math.min(3, -bob * 0.28));
+  baristaRigSpring.hairBobY += (targetHairBob - baristaRigSpring.hairBobY) * 0.28;
+}
 const DANCE_COUNTER_CLEAR_Y = STAGE_METRICS.COUNTER_TOP_Y - 12;
 
 const DANCE_NOTE_X_OFFSETS: readonly number[] = [-68, -42, 42, 68];
@@ -2012,6 +2032,7 @@ export function drawBartenderBody(
     drawTurboEnergyAura(ctx, cx, BARISTA_HEAD_Y + 28, elapsedSec);
   }
 
+  stepBaristaRigSpring(walkVelocity, bob, dance.isDancing);
   const walkStride = Math.sin(elapsedSec * 14) * walkSpeedNorm;
 
   const drawBody = (target: CanvasRenderingContext2D): void => {
@@ -2645,13 +2666,21 @@ function drawCentralBaristaTorsoAndHead(
     }
   }
 
-  // Back hair silhouette framing neck & shoulders
+  const hasBodyLean = !isTurnScaleActive && Math.abs(baristaRigSpring.bodyLeanRad) > 0.002;
+  if (hasBodyLean) {
+    ctx.save();
+    ctx.translate(cx, torsoY + 95);
+    ctx.rotate(baristaRigSpring.bodyLeanRad);
+    ctx.translate(-cx, -(torsoY + 95));
+  }
+
+  // Back hair silhouette framing neck & shoulders (with secondary spring trail!)
   ctx.fillStyle = '#4B3227';
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = OUTLINE_W;
   ctx.beginPath();
-  ctx.arc(cx - 28, headY + 20, 19, 0, Math.PI * 2);
-  ctx.arc(cx + 28, headY + 20, 19, 0, Math.PI * 2);
+  ctx.arc(cx - 28 + baristaRigSpring.hairLagX, headY + 20 + baristaRigSpring.hairBobY, 19, 0, Math.PI * 2);
+  ctx.arc(cx + 28 + baristaRigSpring.hairLagX, headY + 20 + baristaRigSpring.hairBobY, 19, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -2916,6 +2945,10 @@ function drawCentralBaristaTorsoAndHead(
   }
 
   const danceFace: DanceFace | null = dance && dance.isDancing ? dance.face : null;
+  ctx.save();
+  if (!dance?.isDancing && Math.abs(baristaRigSpring.faceShiftX) > 0.1) {
+    ctx.translate(baristaRigSpring.faceShiftX, 0);
+  }
   drawCharacterFace(
     ctx,
     mood,
@@ -2928,9 +2961,13 @@ function drawCentralBaristaTorsoAndHead(
     fx,
     activeDrink
   );
+  ctx.restore();
   drawExpressionHeadIcons(ctx, fx, elapsedSec);
   if (dance && dance.isDancing && dance.ninjaPhase > 0) drawNinjaHeadExtras(ctx, dance);
   ctx.restore();
+  if (hasBodyLean) {
+    ctx.restore();
+  }
 
   if (idle?.phase === 'DOZE' && wakeUpProgress <= 0) {
     drawSleepyZzzGlyphs(ctx, cx + 40, headY - 32, idle.phaseElapsed);
@@ -4602,15 +4639,15 @@ function drawIdleBaristaArms(
     const targetClothX = cx + 8 + sweep * 42;
     const targetClothY = counterSurfaceY + depthWobble;
 
-    // Left arm & hand steadying cleanly on counter edge
-    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 36, counterSurfaceY, -1, 108);
+    // Left arm rests naturally at hip while right hand sweeps the wiping cloth
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 30, hipY + 10, -1);
     drawHandCircle(ctx, handL.x, handL.y);
 
     // Subtle clean shine streaks trailing behind the pastel cloth
     drawCounterCleanGleam(ctx, targetClothX - sweep * 16, counterSurfaceY - 1, t);
 
-    // Right arm reaches smoothly onto counter; cloth is held directly under hand endpoint
-    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, targetClothX, targetClothY - 2, 1, 108);
+    // Right arm reaches onto counter; cloth is held directly under hand endpoint
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, targetClothX, targetClothY - 2, 1, 94);
     const clothX = handR.x;
     const clothY = handR.y + 2;
 
@@ -4711,7 +4748,6 @@ function drawIdleBaristaArms(
     headY,
     torsoY,
     hipY,
-    counterSurfaceY,
     leftShoulderX,
     leftShoulderY,
     rightShoulderX,
@@ -4857,7 +4893,6 @@ function drawIdlePhaseArms(
   headY: number,
   torsoY: number,
   hipY: number,
-  counterSurfaceY: number,
   leftShoulderX: number,
   leftShoulderY: number,
   rightShoulderX: number,
@@ -4917,10 +4952,17 @@ function drawIdlePhaseArms(
   }
 
   if (phase === 'CHIN_REST') {
-    const tap = Math.abs(Math.sin(elapsedSec * 5.0)) * 4;
-    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 12, headY + 22, -1, 114);
+    const tap = Math.abs(Math.sin(elapsedSec * 5.0)) * 3;
+    const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 12, headY + 22, -1, 108);
     drawHandCircle(ctx, handL.x, handL.y);
-    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 32, counterSurfaceY - 2 - tap, 1, 108);
+    const handR = drawCartoonArm(
+      ctx,
+      rightShoulderX,
+      rightShoulderY,
+      cx + 26,
+      rightShoulderY + CHIBI_REST_ARMS.HAND_DROP_PX - 6 - tap,
+      1
+    );
     drawHandCircle(ctx, handR.x, handR.y);
     return;
   }
@@ -4985,9 +5027,16 @@ function drawIdlePhaseArms(
   }
 
   if (phase === 'ADJUST_APRON') {
-    const tap = Math.abs(Math.sin(elapsedSec * 4.2)) * 3;
-    const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 10, torsoY + 46, -1);
-    const armR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 30, counterSurfaceY - 3 - tap, 1);
+    const bounce = Math.sin(elapsedSec * 4.2) * 2.5;
+    const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 10, torsoY + 46 + bounce * 0.4, -1);
+    const armR = drawCartoonArm(
+      ctx,
+      rightShoulderX,
+      rightShoulderY,
+      cx + CHIBI_REST_ARMS.HAND_INSET_X + 6,
+      rightShoulderY + CHIBI_REST_ARMS.HAND_DROP_PX - 8 - Math.abs(bounce),
+      1
+    );
     drawHandCircle(ctx, armL.x, armL.y);
     drawHandCircle(ctx, armR.x, armR.y);
     return;
@@ -8011,8 +8060,8 @@ function drawCartoonArm(
   glideArmTarget(side, tx, ty, reusableGlideTarget);
   tx = reusableGlideTarget.x;
   ty = reusableGlideTarget.y;
-  let dx = tx - sx;
-  let dy = ty - sy;
+  const dx = tx - sx;
+  const dy = ty - sy;
   const dist = Math.hypot(dx, dy);
   let hx = tx;
   let hy = ty;
