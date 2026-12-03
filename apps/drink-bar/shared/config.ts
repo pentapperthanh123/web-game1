@@ -219,13 +219,25 @@ export interface IdleActionSpec {
 
 /** Idle action pool for the empty shop; the director picks by weight, never the same action twice in a row. */
 export const IDLE_ACTIONS: readonly IdleActionSpec[] = [
+  {
+    id: 'opening_sequence',
+    weight: 0,
+    steps: [
+      { phase: 'OPENING_PREP', durationSec: 2.2 },
+      { phase: 'WAVE_CALL', durationSec: 1.5 },
+    ],
+  },
   { id: 'wipe_counter', weight: 1, steps: [{ phase: 'WIPE', durationSec: 4.5 }] },
-  { id: 'wave_invite', weight: 1.2, steps: [{ phase: 'WAVE_CALL', durationSec: 5 }] },
+  { id: 'wave_invite', weight: 1.1, steps: [{ phase: 'WAVE_CALL', durationSec: 5 }] },
   { id: 'sip_drink', weight: 1, steps: [{ phase: 'SIP_DRINK', durationSec: 6 }] },
   { id: 'pet_cat', weight: 1, steps: [{ phase: 'PET_NEKO', durationSec: 5 }] },
   { id: 'light_dance', weight: 1, steps: [{ phase: 'IDLE_GROOVE', durationSec: 5.5 }] },
-  { id: 'scroll_phone', weight: 1, steps: [{ phase: 'CHECK_PHONE', durationSec: 6 }] },
-  { id: 'daydream', weight: 1, steps: [{ phase: 'CHIN_REST', durationSec: 5 }] },
+  { id: 'scroll_phone', weight: 0.9, steps: [{ phase: 'CHECK_PHONE', durationSec: 6 }] },
+  { id: 'daydream', weight: 0.9, steps: [{ phase: 'CHIN_REST', durationSec: 5 }] },
+  { id: 'polish_cup', weight: 1.1, cooldownActions: 1, steps: [{ phase: 'POLISH_CUP', durationSec: 5 }] },
+  { id: 'check_machine', weight: 0.95, cooldownActions: 1, steps: [{ phase: 'CHECK_MACHINE', durationSec: 4.8 }] },
+  { id: 'look_outside', weight: 0.95, cooldownActions: 1, steps: [{ phase: 'LOOK_OUTSIDE', durationSec: 4.5 }] },
+  { id: 'adjust_apron', weight: 1, cooldownActions: 1, steps: [{ phase: 'ADJUST_APRON', durationSec: 4.2 }] },
   {
     id: 'sleep_sequence',
     weight: 0.7,
@@ -240,8 +252,8 @@ export const IDLE_ACTIONS: readonly IdleActionSpec[] = [
 ];
 
 export const IDLE_DIRECTOR_RULES = {
-  /** First action after the last customer leaves (wiping the counter after serving). */
-  OPENING_ACTION_ID: 'wipe_counter' as IdleActionId,
+  /** Opening sequence on stage load / reset (stretch, dust apron, warm wave). */
+  OPENING_ACTION_ID: 'opening_sequence' as IdleActionId,
   /** Short "standing ready" pause between actions. */
   STAND_PHASE: 'STAND_READY' as IdleBaristaPhase,
   STAND_MIN_SEC: 1.5,

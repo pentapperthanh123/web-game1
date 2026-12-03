@@ -28,7 +28,15 @@ import {
 import { getFruitArt } from '@shared/fruitArt';
 import { RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
 import { TOPPING_SWATCH } from '@shared/toppings';
-import type { DanceStyle, FruitGarnishType, Language, RecipeId, ToppingId, VipLeaderEntry } from '@shared/types';
+import type {
+  DanceStyle,
+  FruitGarnishType,
+  Language,
+  RecipeId,
+  ToppingId,
+  VipLeaderEntry,
+  WeatherKind,
+} from '@shared/types';
 import {
   clamp01,
   drawChibiFruitPiece,
@@ -330,7 +338,8 @@ function renderBackdropInternal(
   ctx: CanvasRenderingContext2D,
   elapsedSec: number,
   equip: BarEquipmentState,
-  includeTwinkleSparkles: boolean
+  includeTwinkleSparkles: boolean,
+  skipVipLeaderboard = false
 ): void {
   const theme = getDrinkBarTheme(equip.themeId);
   const { palette, slots } = theme;
@@ -416,9 +425,11 @@ function renderBackdropInternal(
     drawSoftArchSparkle(ctx, 360, 210, 4.4, twinkleA, '#FFFDF9');
   }
 
-  // 2.5 VIP Leaderboard (Drawn dynamically in drawBarBackdrop on top of backdrop layer)
+  // 2.5 VIP Leaderboard (Drawn dynamically in drawBarBackdrop or by caller after spotlights)
   if (includeTwinkleSparkles) {
-    drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language, theme);
+    if (!skipVipLeaderboard) {
+      drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language, theme);
+    }
     if (equip.isLikePartyLights) {
       drawLikePartyWallLights(ctx, elapsedSec);
     }
@@ -544,11 +555,217 @@ function renderBackdropInternal(
   ctx.restore();
 }
 
+const WEATHER_ORDER: readonly WeatherKind[] = ['clear', 'sunset', 'rain', 'cozy_night'];
+const WEATHER_MIN_SEC = 12 * 60;
+const WEATHER_MAX_SEC = 18 * 60;
+
+const weatherCycleState: {
+  index: number;
+  phaseStartSec: number;
+  phaseDurationSec: number;
+} = {
+  index: 0,
+  phaseStartSec: 0,
+  phaseDurationSec: WEATHER_MIN_SEC + Math.random() * (WEATHER_MAX_SEC - WEATHER_MIN_SEC),
+};
+
+export function resolveCurrentWeatherKind(elapsedSec: number): WeatherKind {
+  if (elapsedSec - weatherCycleState.phaseStartSec >= weatherCycleState.phaseDurationSec) {
+    weatherCycleState.index = (weatherCycleState.index + 1) % WEATHER_ORDER.length;
+    weatherCycleState.phaseStartSec = elapsedSec;
+    weatherCycleState.phaseDurationSec =
+      WEATHER_MIN_SEC + Math.random() * (WEATHER_MAX_SEC - WEATHER_MIN_SEC);
+  }
+  return WEATHER_ORDER[weatherCycleState.index];
+}
+
+// Pre-allocated zero-GC rain streaks & window glass droplets
+const RAIN_COUNT = 28;
+const RAIN_FIELDS = 4; // x, y, speed, len
+const RAIN_DATA = new Float32Array(RAIN_COUNT * RAIN_FIELDS);
+for (let i = 0; i < RAIN_COUNT; i += 1) {
+  const base = i * RAIN_FIELDS;
+  RAIN_DATA[base] = 92 + ((i * 53) % 536);
+  RAIN_DATA[base + 1] = 196 + ((i * 37) % 240);
+  RAIN_DATA[base + 2] = 220 + (i % 5) * 35;
+  RAIN_DATA[base + 3] = 10 + (i % 4) * 3;
+}
+
+const GLASS_DROP_COUNT = 6;
+const GLASS_DROP_X = new Float32Array([148, 224, 312, 418, 492, 578]);
+const GLASS_DROP_Y = new Float32Array([230, 290, 250, 310, 240, 275]);
+const GLASS_DROP_SPEED = new Float32Array([14, 18, 12, 16, 15, 13]);
+
+interface AmbientDriftState {
+  active: boolean;
+  startSec: number;
+  durationSec: number;
+  nextTriggerSec: number;
+  kind: 0 | 1;
+  direction: 1 | -1;
+  yOffset: number;
+}
+
+const ambientDriftState: AmbientDriftState = {
+  active: false,
+  startSec: 0,
+  durationSec: 6.5,
+  nextTriggerSec: 3 + Math.random() * 6,
+  kind: 0,
+  direction: 1,
+  yOffset: 280,
+};
+
+let cachedClockHour = new Date().getHours();
+let lastHourCheckMs = Date.now();
+
+function resolveCurrentHourCached(): number {
+  const now = Date.now();
+  if (now - lastHourCheckMs >= 15000) {
+    lastHourCheckMs = now;
+    cachedClockHour = new Date(now).getHours();
+  }
+  return cachedClockHour;
+}
+
+function drawNonLoopingAmbientVariation(
+  ctx: CanvasRenderingContext2D,
+  elapsedSec: number,
+  dtSec = 1 / 30
+): void {
+  const hour = resolveCurrentHourCached();
+  const weather = resolveCurrentWeatherKind(elapsedSec);
+  // Incommensurate frequencies prevent short-cycle AI loop detection
+  const lampPulse =
+    0.5 +
+    0.25 * Math.sin(elapsedSec * 1.13) +
+    0.25 * Math.sin(elapsedSec * 1.79 + 0.85);
+
+  ctx.save();
+  // Clip ambient sky/lighting/weather effects inside the panoramic café arch
+  ctx.beginPath();
+  ctx.ellipse(360, 344, 268, 144, 0, Math.PI, 0, false);
+  ctx.lineTo(628, COUNTER_TOP_Y);
+  ctx.lineTo(92, COUNTER_TOP_Y);
+  ctx.closePath();
+  ctx.clip();
+
+  // 1. Real-time hour + weather ambient tone
+  if (weather === 'sunset') {
+    ctx.fillStyle = `rgba(255, 196, 124, ${(0.11 + lampPulse * 0.03).toFixed(3)})`;
+    ctx.fillRect(88, 196, 544, COUNTER_TOP_Y - 196);
+  } else if (weather === 'rain') {
+    ctx.fillStyle = `rgba(118, 148, 188, ${(0.11 + (1 - lampPulse) * 0.02).toFixed(3)})`;
+    ctx.fillRect(88, 196, 544, COUNTER_TOP_Y - 196);
+  } else if (weather === 'cozy_night') {
+    ctx.fillStyle = `rgba(56, 46, 102, ${(0.12 + (1 - lampPulse) * 0.02).toFixed(3)})`;
+    ctx.fillRect(88, 196, 544, COUNTER_TOP_Y - 196);
+  } else if (hour >= 5 && hour < 12) {
+    ctx.fillStyle = `rgba(255, 248, 220, ${(0.05 + lampPulse * 0.03).toFixed(3)})`;
+    ctx.fillRect(88, 196, 544, COUNTER_TOP_Y - 196);
+  } else if (hour >= 12 && hour < 18) {
+    ctx.fillStyle = `rgba(255, 218, 165, ${(0.06 + lampPulse * 0.03).toFixed(3)})`;
+    ctx.fillRect(88, 196, 544, COUNTER_TOP_Y - 196);
+  } else {
+    ctx.fillStyle = `rgba(74, 58, 118, ${(0.06 + (1 - lampPulse) * 0.02).toFixed(3)})`;
+    ctx.fillRect(88, 196, 544, COUNTER_TOP_Y - 196);
+  }
+
+  // 1b. Rain streaks & slow glass droplets clipped inside the window arch
+  if (weather === 'rain') {
+    ctx.strokeStyle = 'rgba(224, 240, 255, 0.38)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let i = 0; i < RAIN_COUNT; i += 1) {
+      const base = i * RAIN_FIELDS;
+      RAIN_DATA[base] -= RAIN_DATA[base + 2] * 0.16 * dtSec;
+      RAIN_DATA[base + 1] += RAIN_DATA[base + 2] * dtSec;
+      if (RAIN_DATA[base + 1] > COUNTER_TOP_Y) {
+        RAIN_DATA[base + 1] = 192;
+        RAIN_DATA[base] = 100 + ((i * 61 + elapsedSec * 19) % 520);
+      }
+      const rx = RAIN_DATA[base];
+      const ry = RAIN_DATA[base + 1];
+      const rlen = RAIN_DATA[base + 3];
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - rlen * 0.18, ry + rlen);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(235, 246, 255, 0.45)';
+    for (let i = 0; i < GLASS_DROP_COUNT; i += 1) {
+      GLASS_DROP_Y[i] += GLASS_DROP_SPEED[i] * dtSec;
+      if (GLASS_DROP_Y[i] > COUNTER_TOP_Y - 10) {
+        GLASS_DROP_Y[i] = 204 + (i % 3) * 14;
+      }
+      ctx.beginPath();
+      ctx.arc(GLASS_DROP_X[i], GLASS_DROP_Y[i], 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 2. Soft warm non-periodic lamp breathing halos (extra warm during rain/cozy_night)
+  const lampBoost = weather === 'rain' || weather === 'cozy_night' ? 0.05 : 0;
+  const lampAlpha = (0.08 + lampBoost + lampPulse * 0.07).toFixed(3);
+  ctx.fillStyle = `rgba(255, 232, 168, ${lampAlpha})`;
+  ctx.beginPath();
+  ctx.arc(240, 224, 54 + lampPulse * 6, 0, Math.PI * 2);
+  ctx.arc(480, 224, 54 + lampPulse * 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3. Occasional drifting cloud / passerby silhouette outside window (8s–20s pause)
+  if (!ambientDriftState.active && elapsedSec >= ambientDriftState.nextTriggerSec) {
+    ambientDriftState.active = true;
+    ambientDriftState.startSec = elapsedSec;
+    ambientDriftState.durationSec = 5.5 + Math.random() * 3.5;
+    ambientDriftState.kind = Math.random() < 0.65 ? 0 : 1;
+    ambientDriftState.direction = Math.random() < 0.5 ? 1 : -1;
+    ambientDriftState.yOffset =
+      ambientDriftState.kind === 0
+        ? 245 + Math.random() * 45
+        : COUNTER_TOP_Y - 42;
+  }
+
+  if (ambientDriftState.active) {
+    const progress =
+      (elapsedSec - ambientDriftState.startSec) / ambientDriftState.durationSec;
+    if (progress >= 1) {
+      ambientDriftState.active = false;
+      ambientDriftState.nextTriggerSec = elapsedSec + 8 + Math.random() * 12;
+    } else {
+      const startX = ambientDriftState.direction > 0 ? 70 : 650;
+      const endX = ambientDriftState.direction > 0 ? 650 : 70;
+      const x = startX + (endX - startX) * progress;
+      const fade = Math.sin(progress * Math.PI);
+
+      if (ambientDriftState.kind === 0) {
+        // Soft sunlit cloud / light wisp
+        ctx.fillStyle = `rgba(255, 253, 245, ${(0.22 * fade).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x, ambientDriftState.yOffset, 24, 0, Math.PI * 2);
+        ctx.arc(x + 20, ambientDriftState.yOffset - 6, 18, 0, Math.PI * 2);
+        ctx.arc(x - 18, ambientDriftState.yOffset + 2, 16, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Distant soft passerby silhouette
+        ctx.fillStyle = `rgba(90, 62, 52, ${(0.08 * fade).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x, ambientDriftState.yOffset - 18, 12, 0, Math.PI * 2);
+        ctx.ellipse(x, ambientDriftState.yOffset + 12, 16, 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  ctx.restore();
+}
+
 export function drawBarBackdrop(
   ctx: CanvasRenderingContext2D,
   elapsedSec: number,
   equip: BarEquipmentState = IDLE_EQUIPMENT_STATE,
-  dtSec = 1 / 30
+  dtSec = 1 / 30,
+  skipVipLeaderboard = false
 ): void {
   const theme = getDrinkBarTheme(equip.themeId);
   if (cachedBackdropThemeId !== theme.id) {
@@ -605,17 +822,21 @@ export function drawBarBackdrop(
       drawSoftArchSparkle(ctx, 510, 238, 4.8, twinkleB, '#F4A6BE');
       drawSoftArchSparkle(ctx, 360, 210, 4.4, twinkleA, '#FFFDF9');
       // Draw live VIP leaderboard on top of cached resting backdrop
-      drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language, theme);
+      if (!skipVipLeaderboard) {
+        drawVipLeaderboard(ctx, equip.vipLeaderboard, equip.showVipLeaderboard, elapsedSec, equip.language, theme);
+      }
       if (equip.isLikePartyLights) {
         drawLikePartyWallLights(ctx, elapsedSec);
       }
+      drawNonLoopingAmbientVariation(ctx, elapsedSec, dtSec);
       drawThemeForegroundLights(ctx, theme.slots.foregroundLights, elapsedSec);
       stepThemeAmbientParticles(ctx, theme.slots.ambientParticle, dtSec, elapsedSec);
       return;
     }
   }
 
-  renderBackdropInternal(ctx, elapsedSec, equip, true);
+  renderBackdropInternal(ctx, elapsedSec, equip, true, skipVipLeaderboard);
+  drawNonLoopingAmbientVariation(ctx, elapsedSec, dtSec);
   drawThemeForegroundLights(ctx, theme.slots.foregroundLights, elapsedSec);
   stepThemeAmbientParticles(ctx, theme.slots.ambientParticle, dtSec, elapsedSec);
 }
@@ -737,33 +958,167 @@ function drawVipRibbon(
   ctx.fill();
 }
 
-function drawVipMedal(
+interface CachedAvatarEntry {
+  img: HTMLImageElement;
+  status: 'loading' | 'ready' | 'error';
+}
+
+const VIP_AVATAR_CACHE = new Map<string, CachedAvatarEntry>();
+const MAX_VIP_AVATAR_CACHE = 24;
+
+function resolveVipAvatarImage(avatarUrl: string | undefined): HTMLImageElement | null {
+  if (!avatarUrl || typeof Image === 'undefined') return null;
+  const cached = VIP_AVATAR_CACHE.get(avatarUrl);
+  if (cached) {
+    return cached.status === 'ready' && cached.img.complete && cached.img.naturalWidth > 0
+      ? cached.img
+      : null;
+  }
+  if (VIP_AVATAR_CACHE.size >= MAX_VIP_AVATAR_CACHE) {
+    const oldestKey = VIP_AVATAR_CACHE.keys().next().value;
+    if (oldestKey) VIP_AVATAR_CACHE.delete(oldestKey);
+  }
+  const img = new Image();
+  const record: CachedAvatarEntry = { img, status: 'loading' };
+  VIP_AVATAR_CACHE.set(avatarUrl, record);
+  img.onload = () => {
+    record.status = 'ready';
+  };
+  img.onerror = () => {
+    record.status = 'error';
+  };
+  img.src = avatarUrl;
+  return null;
+}
+
+const VIP_POP_DURATION_SEC = 0.36;
+const vipSlotTracker: Record<VipRank, { userId: string; totalCoins: number; popStartSec: number }> = {
+  1: { userId: '', totalCoins: 0, popStartSec: -10 },
+  2: { userId: '', totalCoins: 0, popStartSec: -10 },
+  3: { userId: '', totalCoins: 0, popStartSec: -10 },
+};
+
+function resolveSlotPopScale(rank: VipRank, entry: VipLeaderEntry | undefined, elapsedSec: number): number {
+  const track = vipSlotTracker[rank];
+  const nextId = entry?.userId ?? '';
+  const nextCoins = entry?.totalCoins ?? 0;
+  if (nextId !== track.userId || nextCoins !== track.totalCoins) {
+    track.userId = nextId;
+    track.totalCoins = nextCoins;
+    if (nextId) {
+      track.popStartSec = elapsedSec;
+    }
+  }
+  const dt = elapsedSec - track.popStartSec;
+  if (dt < 0 || dt > VIP_POP_DURATION_SEC) return 1;
+  return 1 + 0.07 * Math.sin((dt / VIP_POP_DURATION_SEC) * Math.PI);
+}
+
+function drawMiniCrownOnAvatar(ctx: CanvasRenderingContext2D, cx: number, topY: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx - 5.5, topY);
+  ctx.lineTo(cx - 6, topY - 4.8);
+  ctx.lineTo(cx - 2.6, topY - 2.2);
+  ctx.lineTo(cx, topY - 6);
+  ctx.lineTo(cx + 2.6, topY - 2.2);
+  ctx.lineTo(cx + 6, topY - 4.8);
+  ctx.lineTo(cx + 5.5, topY);
+  ctx.closePath();
+  ctx.fillStyle = DRINK_BAR_PALETTE.VIP_GOLD;
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawVipAvatarBadge(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   r: number,
   rank: VipRank,
-  isEmpty: boolean
+  entry: VipLeaderEntry | undefined
 ): void {
   const style = VIP_RANK_STYLES[rank];
+  const isEmpty = !entry;
   ctx.save();
-  if (isEmpty) ctx.globalAlpha = 0.45;
+
+  if (isEmpty) {
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#FDF4F7';
+    ctx.fill();
+    ctx.setLineDash([2.2, 2]);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#DFB6C4';
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Soft silhouette (head + shoulders)
+    ctx.fillStyle = '#D7B0BD';
+    ctx.beginPath();
+    ctx.arc(cx, cy - r * 0.18, r * 0.32, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy + r * 0.68, r * 0.56, Math.PI, 0, false);
+    ctx.fill();
+  } else {
+    const avatarImg = resolveVipAvatarImage(entry.avatarUrl);
+    if (avatarImg) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(avatarImg, cx - r, cy - r, r * 2, r * 2);
+      ctx.restore();
+    } else {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = style.medal;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx - r * 0.28, cy - r * 0.32, r * 0.3, 0, Math.PI * 2);
+      ctx.fillStyle = style.medalShine;
+      ctx.fill();
+      const initial = (entry.nickname || 'V').trim().charAt(0).toUpperCase() || 'V';
+      ctx.font = `900 ${rank === 1 ? 10 : 8.5}px "Fredoka", "Nunito", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
+      ctx.fillText(initial, cx, cy + 0.6);
+    }
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.lineWidth = rank === 1 ? 2 : 1.6;
+    ctx.strokeStyle = style.stroke;
+    ctx.stroke();
+
+    if (rank === 1) {
+      drawMiniCrownOnAvatar(ctx, cx, cy - r + 1.5);
+    }
+  }
+
+  // Bottom-right rank badge (1, 2, 3)
+  const badgeR = rank === 1 ? 4.8 : 4.2;
+  const bx = cx + r * 0.68;
+  const by = cy + r * 0.68;
+  ctx.globalAlpha = isEmpty ? 0.7 : 1;
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
   ctx.fillStyle = style.medal;
   ctx.fill();
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.2;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx - r * 0.3, cy - r * 0.35, r * 0.32, 0, Math.PI * 2);
-  ctx.fillStyle = style.medalShine;
-  ctx.fill();
-  ctx.font = `900 ${rank === 1 ? 10.5 : 9.5}px "Fredoka", "Nunito", sans-serif`;
+  ctx.font = `900 ${rank === 1 ? 7 : 6.2}px "Fredoka", "Nunito", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.fillText(String(rank), cx, cy + 0.8);
+  ctx.fillText(String(rank), bx, by + 0.4);
   ctx.restore();
 }
 
@@ -850,10 +1205,19 @@ export function drawVipLeaderboard(
     const entry = leaderboard[slot.index];
     const style = VIP_RANK_STYLES[rank];
     const isTop1 = rank === 1;
-    const medalR = isTop1 ? 9.5 : 8;
+    const avatarR = isTop1 ? 10.5 : 8.5;
     const midY = VIP_BOARD_LAYOUT.CARD_MID_Y;
-    // Widest text the card allows next to the medal
-    const maxTextW = w - VIP_CARD_PAD_X * 2 - medalR * 2 - VIP_MEDAL_TEXT_GAP;
+    // Widest text the card allows next to the avatar
+    const maxTextW = w - VIP_CARD_PAD_X * 2 - avatarR * 2 - VIP_MEDAL_TEXT_GAP;
+    const popScale = resolveSlotPopScale(rank, entry, elapsedSec);
+
+    ctx.save();
+    if (popScale !== 1) {
+      const cardCx = x + w * 0.5;
+      ctx.translate(cardCx, midY);
+      ctx.scale(popScale, popScale);
+      ctx.translate(-cardCx, -midY);
+    }
 
     if (!entry) {
       roundedRectPath(ctx, x, y, w, h, 9);
@@ -867,18 +1231,19 @@ export function drawVipLeaderboard(
       ctx.restore();
       ctx.font = '700 7.5px "Fredoka", "Nunito", sans-serif';
       const waitText = fitTextToWidth(ctx, msg.vipBoardWaiting, maxTextW);
-      const groupW = medalR * 2 + VIP_MEDAL_TEXT_GAP + ctx.measureText(waitText).width;
+      const groupW = avatarR * 2 + VIP_MEDAL_TEXT_GAP + ctx.measureText(waitText).width;
       const groupX = x + (w - groupW) / 2;
-      drawVipMedal(ctx, groupX + medalR, midY, medalR, rank, true);
+      drawVipAvatarBadge(ctx, groupX + avatarR, midY, avatarR, rank, undefined);
       ctx.font = '700 7.5px "Fredoka", "Nunito", sans-serif';
       ctx.fillStyle = '#C8A2AE';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(waitText, groupX + medalR * 2 + VIP_MEDAL_TEXT_GAP, midY + 0.5);
+      ctx.fillText(waitText, groupX + avatarR * 2 + VIP_MEDAL_TEXT_GAP, midY + 0.5);
+      ctx.restore();
       continue;
     }
 
-    // Filled tier card; rank 1 gets a breathing gold glow
+    // Filled tier card; rank 1 gets a breathing gold glow + diagonal shimmer sweep
     roundedRectPath(ctx, x, y, w, h, 9);
     const cardGrad = ctx.createLinearGradient(0, y, 0, y + h);
     cardGrad.addColorStop(0, style.cardTop);
@@ -890,6 +1255,23 @@ export function drawVipLeaderboard(
       ctx.shadowBlur = 6 + Math.sin(elapsedSec * 3.2) * 3;
       ctx.fill();
       ctx.restore();
+
+      // Diagonal light shimmer sweep every 3.4s
+      const sweepPhase = (elapsedSec % 3.4) / 3.4;
+      if (sweepPhase < 0.42) {
+        const t = sweepPhase / 0.42;
+        const sx = x - 28 + (w + 56) * t;
+        ctx.save();
+        roundedRectPath(ctx, x, y, w, h, 9);
+        ctx.clip();
+        const shimmerGrad = ctx.createLinearGradient(sx - 16, y, sx + 16, y + h);
+        shimmerGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        shimmerGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.55)');
+        shimmerGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = shimmerGrad;
+        ctx.fillRect(x, y, w, h);
+        ctx.restore();
+      }
     } else {
       ctx.fill();
     }
@@ -897,7 +1279,7 @@ export function drawVipLeaderboard(
     ctx.strokeStyle = style.stroke;
     ctx.stroke();
 
-    // Measure name + score so the medal/text group is centered inside the card
+    // Measure name + score so the avatar/text group is centered inside the card
     const nameFont = isTop1
       ? '800 10px "Fredoka", "Nunito", sans-serif'
       : '700 8.5px "Fredoka", "Nunito", sans-serif';
@@ -908,11 +1290,11 @@ export function drawVipLeaderboard(
     const scoreText = `💎 ${entry.totalCoins}`;
     ctx.font = scoreFont;
     const scoreW = ctx.measureText(scoreText).width;
-    const groupW = medalR * 2 + VIP_MEDAL_TEXT_GAP + Math.max(nameW, scoreW);
+    const groupW = avatarR * 2 + VIP_MEDAL_TEXT_GAP + Math.max(nameW, scoreW);
     const groupX = x + (w - groupW) / 2;
-    const textX = groupX + medalR * 2 + VIP_MEDAL_TEXT_GAP;
+    const textX = groupX + avatarR * 2 + VIP_MEDAL_TEXT_GAP;
 
-    drawVipMedal(ctx, groupX + medalR, midY, medalR, rank, false);
+    drawVipAvatarBadge(ctx, groupX + avatarR, midY + (isTop1 ? 1 : 0), avatarR, rank, entry);
 
     // Two text lines balanced around the card's centerline
     ctx.textAlign = 'left';
@@ -930,6 +1312,7 @@ export function drawVipLeaderboard(
       drawSoftArchSparkle(ctx, x + w - 4, y + 2, 4.2, twinkleA, '#FFFFFF');
       drawSoftArchSparkle(ctx, x + 3, y + h - 2, 3.4, twinkleB, DRINK_BAR_PALETTE.VIP_GOLD);
     }
+    ctx.restore();
   }
 
   ctx.restore();

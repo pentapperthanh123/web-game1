@@ -32,6 +32,7 @@ import {
   formatHeartRechargeSpeechBubble,
   formatOrderModifierUpdatedSpeech,
   formatOrderSpeechBubble,
+  formatRegularCustomerOrderLine,
   formatOrderWaitingReminderSpeech,
   formatOverLimitSpeechBubble,
   formatRecruitmentSpeechBubble,
@@ -177,6 +178,8 @@ export interface QueueTtsHint {
   toppings?: ToppingId[];
   /** Quick random order: the bar picked the drink (special TTS line). */
   isHousePick?: boolean;
+  isRegularCustomer?: boolean;
+  isSameRecipeAsLast?: boolean;
   /** Toppings a locked (no Follow/Share) viewer asked for and did not get; the barista names them. */
   lockedToppings?: ToppingId[];
 }
@@ -509,7 +512,8 @@ export function updateVipLeaderboard(
   userId: string,
   nickname: string,
   avatarUrl: string | undefined,
-  addCoins: number
+  addCoins: number,
+  now = Date.now()
 ): VipLeaderEntry[] {
   const existing = currentLeaderboard ?? [];
   const foundIndex = existing.findIndex((e) => e.userId === userId);
@@ -520,8 +524,9 @@ export function updateVipLeaderboard(
     const updated: VipLeaderEntry = {
       ...prev,
       nickname: nickname || prev.nickname,
-      avatarUrl: avatarUrl ?? prev.avatarUrl,
+      avatarUrl: avatarUrl || prev.avatarUrl,
       totalCoins: prev.totalCoins + addCoins,
+      lastGiftAt: now,
     };
     updatedList = [...existing.slice(0, foundIndex), updated, ...existing.slice(foundIndex + 1)];
   } else {
@@ -532,12 +537,16 @@ export function updateVipLeaderboard(
         nickname,
         avatarUrl,
         totalCoins: addCoins,
+        lastGiftAt: now,
       },
     ];
   }
 
-  // Sort descending by totalCoins; if tied, keep order
-  updatedList.sort((a, b) => b.totalCoins - a.totalCoins);
+  // Sort descending by totalCoins; on ties, the more recent gifter takes the higher rank
+  updatedList.sort((a, b) => {
+    if (b.totalCoins !== a.totalCoins) return b.totalCoins - a.totalCoins;
+    return (b.lastGiftAt ?? 0) - (a.lastGiftAt ?? 0);
+  });
   return updatedList.slice(0, 10);
 }
 
@@ -574,8 +583,24 @@ export function createEmptyResetDrinkBarState(
     giftBursts: [],
     guestBubbles: [],
     unlockedToppingUserIds: [],
+    vipUsers: {},
+    followedUserIds: [],
+    customerHistory: {},
     lastEventAt: now,
   };
+}
+
+function recordVipUserInMap(
+  vipUsers: Record<string, GiftTier> | undefined,
+  userId: string,
+  tier: GiftTier
+): Record<string, GiftTier> {
+  const prev = vipUsers ?? {};
+  const existingTier = prev[userId];
+  if (existingTier && TIER_RANK[existingTier] >= TIER_RANK[tier]) {
+    return prev;
+  }
+  return { ...prev, [userId]: tier };
 }
 
 export function unlockUserToppingsInState(
@@ -932,7 +957,8 @@ export function applyChatToState(
   state: DrinkBarLiveState,
   user: ViewerProfile,
   text: string,
-  now: number
+  now: number,
+  isFollowerFromEvent = false
 ): QueueTransitionResult {
   const cleanText = text.trim();
   if (!cleanText) {
@@ -1041,8 +1067,29 @@ export function applyChatToState(
   );
 
   const isVirtualIdleGuest = userId.startsWith(IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX);
-  const isUserUnlocked =
-    isVirtualIdleGuest || (nextState.unlockedToppingUserIds ?? []).includes(userId);
+  if (isFollowerFromEvent) {
+    const prevFollowers = nextState.followedUserIds ?? [];
+    const prevUnlocked = nextState.unlockedToppingUserIds ?? [];
+    const nextFollowers = prevFollowers.includes(userId)
+      ? prevFollowers
+      : [...prevFollowers, userId].slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED);
+    const nextUnlocked = prevUnlocked.includes(userId)
+      ? prevUnlocked
+      : [...prevUnlocked, userId].slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED);
+    if (nextFollowers !== prevFollowers || nextUnlocked !== prevUnlocked) {
+      nextState = {
+        ...nextState,
+        followedUserIds: nextFollowers,
+        unlockedToppingUserIds: nextUnlocked,
+      };
+    }
+  }
+  const isUserFollower =
+    isFollowerFromEvent ||
+    Boolean(nextState.followedUserIds?.includes(userId)) ||
+    Boolean(nextState.unlockedToppingUserIds?.includes(userId));
+  const isUserVip = Boolean(nextState.vipUsers?.[userId]);
+  const isUserUnlocked = isVirtualIdleGuest || isUserFollower || isUserVip;
 
   const isPureModifierUpdate =
     isAlreadyQueued &&
@@ -1255,6 +1302,12 @@ export function applyChatToState(
       const orderIceLevel: IceLevel = isColdOnlyHotRequest ? 'NORMAL' : spec.iceLevel;
       const orderIsHot = isColdOnlyHotRequest ? false : spec.isHot;
 
+      const hasVipBadge = Boolean(nextState.vipUsers?.[userId]);
+      const hasFollowerBadge = Boolean(
+        nextState.followedUserIds?.includes(userId) ||
+          nextState.unlockedToppingUserIds?.includes(userId)
+      );
+
       createdOrders.push({
         orderId: createOrderId('order'),
         user: { ...user, id: userId },
@@ -1273,6 +1326,8 @@ export function applyChatToState(
         hasChatSizeRequest: spec.hasChatSizeRequest,
         hasChatToppingRequest: spec.hasChatToppingRequest,
         isVip: false,
+        ...(hasVipBadge ? { hasVipBadge: true } : {}),
+        ...(hasFollowerBadge ? { hasFollowerBadge: true } : {}),
         isSignature: false,
         isGlowUpgraded: false,
         createdAt: now,
@@ -1301,24 +1356,49 @@ export function applyChatToState(
       const totalUserCups = spamRecord.totalOrdersPlaced;
       const firstOrder = createdOrders[0];
       const firstRequestedHot = Boolean(requestedSpecs[0]?.isHot || firstOrder.isHot);
+      const prevHistory = nextState.customerHistory?.[userId];
+      const isRegularCustomer = (prevHistory?.orderCount ?? 0) >= 1 && !isVirtualIdleGuest;
+      const isSameRecipeAsLast = Boolean(
+        isRegularCustomer && prevHistory?.lastRecipeId === firstOrder.recipeId
+      );
+      const nextHistoryEntry = {
+        orderCount: (prevHistory?.orderCount ?? 0) + createdOrders.length,
+        lastRecipeId: createdOrders[createdOrders.length - 1].recipeId,
+      };
+      const nextCustomerHistory = isVirtualIdleGuest
+        ? nextState.customerHistory
+        : { ...(nextState.customerHistory ?? {}), [userId]: nextHistoryEntry };
 
-      const speechText = formatOrderSpeechBubble(
-        user.nickname,
+      const drinkDisplayLabel = formatDrinkOrderLabel(
         firstOrder.recipeId,
-        nextState.config.language,
-        totalUserCups,
-        createdOrders.length,
-        firstOrder.sugarLevel,
-        firstOrder.iceLevel,
-        firstRequestedHot,
-        firstOrder.isSeparateIce,
-        firstOrder.isExtraBold,
-        firstOrder.isExtraCreamy,
-        firstOrder.hasChatSizeRequest,
-        firstOrder.hasChatToppingRequest,
         firstOrder.toppings,
+        nextState.config.language,
         firstOrder.secretComboName
       );
+      const speechText = isRegularCustomer && !firstOrder.isHousePick && !hadFollowHint
+        ? formatRegularCustomerOrderLine(
+            user.nickname,
+            drinkDisplayLabel,
+            nextState.config.language,
+            isSameRecipeAsLast
+          )
+        : formatOrderSpeechBubble(
+            user.nickname,
+            firstOrder.recipeId,
+            nextState.config.language,
+            totalUserCups,
+            createdOrders.length,
+            firstOrder.sugarLevel,
+            firstOrder.iceLevel,
+            firstRequestedHot,
+            firstOrder.isSeparateIce,
+            firstOrder.isExtraBold,
+            firstOrder.isExtraCreamy,
+            firstOrder.hasChatSizeRequest,
+            firstOrder.hasChatToppingRequest,
+            firstOrder.toppings,
+            firstOrder.secretComboName
+          );
       const housePickSpeech = firstOrder.isHousePick
         ? formatHousePickLine(
             HOUSE_PICK_BUBBLE[nextState.config.language],
@@ -1345,6 +1425,7 @@ export function applyChatToState(
         ...nextState,
         inventory: workingInventory,
         normalQueue: [...nextState.normalQueue, ...createdOrders],
+        customerHistory: nextCustomerHistory,
         bartenderSpeech: nextSpeech,
       };
       const wasIdleBeforeOrder = nextState.activeDrink === null;
@@ -1388,6 +1469,7 @@ export function applyChatToState(
                 secretComboName: firstOrder.secretComboName,
                 toppings: firstOrder.toppings,
                 ...(firstOrder.isHousePick ? { isHousePick: true } : {}),
+                ...(isRegularCustomer ? { isRegularCustomer: true, isSameRecipeAsLast } : {}),
                 ...(hadFollowHint ? { lockedToppings: lockedOrderToppings } : {}),
               },
         },
@@ -1999,10 +2081,18 @@ function applyGiftToLeaderboard(
   state: DrinkBarLiveState,
   userId: string,
   user: ViewerProfile,
-  coins: number
+  coins: number,
+  now = Date.now()
 ): { vipLeaderboard: VipLeaderEntry[]; isTop1ThroneChanged: boolean } {
   const prevTop1UserId = state.vipLeaderboard?.[0]?.userId;
-  const vipLeaderboard = updateVipLeaderboard(state.vipLeaderboard, userId, user.nickname, user.avatarUrl, coins);
+  const vipLeaderboard = updateVipLeaderboard(
+    state.vipLeaderboard,
+    userId,
+    user.nickname,
+    user.avatarUrl,
+    coins,
+    now
+  );
   const newTop1UserId = vipLeaderboard[0]?.userId;
   const isTop1ThroneChanged = Boolean(
     newTop1UserId && newTop1UserId === userId && prevTop1UserId && prevTop1UserId !== userId
@@ -2043,8 +2133,12 @@ function applyGiftComboTick(
   if (TIER_RANK[tier] > TIER_RANK[prevTier]) {
     nextState = { ...nextState, ...upgradeDonorOrders(nextState, burst.userId, user, tier, now) };
   }
-  const { vipLeaderboard, isTop1ThroneChanged } = applyGiftToLeaderboard(nextState, burst.userId, user, coins);
-  nextState = { ...nextState, vipLeaderboard };
+  const { vipLeaderboard, isTop1ThroneChanged } = applyGiftToLeaderboard(nextState, burst.userId, user, coins, now);
+  nextState = {
+    ...nextState,
+    vipLeaderboard,
+    vipUsers: recordVipUserInMap(nextState.vipUsers, burst.userId, tier),
+  };
 
   const effects: QueueStepSideEffects = { burstKind: tier === 'LARGE' || tier === 'SUPER' ? 'signature' : 'topping' };
   if (isTop1ThroneChanged) {
@@ -2246,8 +2340,10 @@ function applyGiftToStateCore(
     state,
     userId,
     normalizedUser,
-    coins
+    coins,
+    now
   );
+  const nextVipUsers = recordVipUserInMap(state.vipUsers, userId, tier);
 
   // Step 4: Queue or trigger TikTok Dance — if already dancing, queue as pending so current song & thank-you finish completely first
   // Each board gift has its own dance; other gifts pick one from the same price group (same pick on every stage)
@@ -2274,6 +2370,7 @@ function applyGiftToStateCore(
         inventory: nextInventory,
         sessionVipCount: (state.sessionVipCount ?? 0) + 1,
         vipLeaderboard: nextLeaderboard,
+        vipUsers: nextVipUsers,
         lastEventAt: now,
       },
       now
@@ -2313,6 +2410,7 @@ function applyGiftToStateCore(
       sessionVipCount: (state.sessionVipCount ?? 0) + 1,
       pendingDances: nextPendingDances,
       vipLeaderboard: nextLeaderboard,
+      vipUsers: nextVipUsers,
       lastEventAt: now,
     };
 
@@ -2362,6 +2460,7 @@ function applyGiftToStateCore(
     danceStyle: nextStyle,
     danceSource: 'gift',
     vipLeaderboard: nextLeaderboard,
+    vipUsers: nextVipUsers,
     lastEventAt: now,
   };
 
@@ -2964,8 +3063,14 @@ export function applySocialToState(
       : { kind, names: [nickname], total: 1, openedAt: now, lastAt: now };
 
   const isDancing = now < state.danceUntil;
+  const prevFollowers = state.followedUserIds ?? [];
+  const nextFollowedUserIds =
+    kind === 'FOLLOW' && !prevFollowers.includes(userId)
+      ? [...prevFollowers, userId].slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED)
+      : prevFollowers;
   const nextState: DrinkBarLiveState = {
     ...state,
+    followedUserIds: nextFollowedUserIds,
     socialThanks: batch,
     socialThanksLog: log,
     giftCheerAt: now,

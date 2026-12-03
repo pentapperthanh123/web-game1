@@ -7,13 +7,21 @@ import { getRecipeCreamSpec } from '@shared/ingredients';
 import { isMishapHolding } from '@shared/mishaps';
 import { resolveCupPearls, TOPPING_SWATCH } from '@shared/toppings';
 import {
+  drinkUsesShaker,
   formatBrewStepBadge,
   isHotDrinkOrder,
   RECIPE_BREW_PHASES,
   RECIPE_MAP,
+  resolveShakerMachineStartProgress,
 } from '@shared/recipes';
 import type { ActiveDrink, FruitGarnishType, IceLevel, Language, RecipeId, ToppingId } from '@shared/types';
-import type { DrinkRecipe } from '@shared/recipes';
+import type {
+  DrinkRecipe,
+  JuiceFloatingBitsKind,
+  JuiceRimStyle,
+  JuiceTopGarnishKind,
+  JuiceWallSliceKind,
+} from '@shared/recipes';
 import {
   BROWN_SUGAR_COAT_END_PROGRESS,
   BROWN_SUGAR_COAT_START_PROGRESS,
@@ -58,7 +66,7 @@ import {
   getCupSeed,
 } from './cupGlassFx';
 import { drawEnhancedFizzBubbles, drawMilkSwirlClouds } from './pourFx';
-import { drawCupBodyNameSticker, drawUnderCupNamePill } from './cupNameSticker';
+import { drawUnderCupNamePill } from './cupNameSticker';
 import {
   drawCupAndLidShineSweep,
   drawShowcaseSparkles,
@@ -268,6 +276,17 @@ function drawDrinkCupAtStation(
   const hasSparkle = drink.isSignature || drink.isGlowUpgraded;
 
   // 2. Signature / gift-glow aura behind cup (every cup also glows while sealing / finished)
+  if (drink.phase === 'SHOWCASE' && !hideProgressPill) {
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 4.2);
+    const haloR = 48 + pulse * 8;
+    ctx.save();
+    ctx.globalAlpha = 0.16 + pulse * 0.08;
+    ctx.fillStyle = recipe.baseColor;
+    ctx.beginPath();
+    ctx.arc(cupCx, (CUP_TOP_Y + CUP_BOTTOM_Y) * 0.5, haloR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   if (hasSparkle || progress >= 92) {
     drawSparkleAura(ctx, cupCx, elapsedSec, drink.isSignature);
   }
@@ -326,8 +345,12 @@ function drawDrinkCupAtStation(
   // Depth shading and a lit surface over the liquid (ice, pearls and foam sit on top of it)
   drawLiquidDepthAndSurface(ctx, cupCx, liquidSurfaceY);
 
-  // Pearls sink to the cup floor (43%+). Jelly & flan go on top of the drink later (see TOP_TOPPING_ADD_PROGRESS).
-  const pearlScoopStart = resolvePearlScoopWindow(drink.recipeId)[0];
+  // Pearls sink to the cup floor; shaker drinks start scooping pearls while the shaker machine runs.
+  const isShakerOrder = drinkUsesShaker(drink);
+  const basePearlStart = resolvePearlScoopWindow(drink.recipeId)[0];
+  const pearlScoopStart = isShakerOrder
+    ? Math.min(basePearlStart, resolveShakerMachineStartProgress(drink.recipeId))
+    : basePearlStart;
   const cupPearls = resolveCupPearls(Boolean(recipe.hasBoba) && !drink.noBuiltInPearls, drink.toppings);
   const pearls = progress >= pearlScoopStart + 1 ? cupPearls : NO_PEARLS;
   // Ice waits for the pearl scoop whenever the cup gets pearls (built-in or as a topping)
@@ -344,7 +367,8 @@ function drawDrinkCupAtStation(
     liquidSurfaceY,
     reserveBottomForToppings,
     elapsedSec,
-    iceSwayPx
+    iceSwayPx,
+    isShakerOrder
   );
 
   // One mixed pearl pile: with several pearl kinds the colors interleave like a real mixed cup
@@ -439,6 +463,11 @@ function drawDrinkCupAtStation(
     );
   }
 
+  // 6c. Fresh juice interior decor: inside-wall slices, floating seeds/pulp, and bubbly pressed foam
+  if (recipe.decorStyle) {
+    drawJuiceInsideDecor(ctx, cupCx, liquidSurfaceY, recipe.decorStyle, progress, elapsedSec);
+  }
+
   // 6b. Jelly cubes & flan sit on top of the drink, spooned in after the pour (84–87.5%) just before the lid.
   //     A "forgot topping" mishap keeps them out until the barista scoops them in.
   const topJellies = JELLY_TOPPINGS.filter((id) => drink.toppings.includes(id));
@@ -452,14 +481,20 @@ function drawDrinkCupAtStation(
     drawTopToppings(ctx, cupCx, topBaseY, topJellies, hasTopFlan, topAlpha, elapsedSec);
   }
 
-  // 7. Fresh fruit garnish perched on rim (appears only after shaking & pouring finish and the barista places it)
+  // 7. Fresh fruit garnish (or juice-specific rim & dome-safe top decor)
+  if (recipe.decorStyle?.rimStyle && recipe.decorStyle.rimStyle !== 'none' && progress >= 75) {
+    drawJuiceRimDecor(ctx, cupCx, recipe.decorStyle.rimStyle);
+  }
   const showFruitGarnish = Boolean(recipe.hasFruitGarnish);
   if (showFruitGarnish && progress >= garnishLandProgress) {
-    drawFruitGarnish(ctx, cupCx, recipe.fruitType, recipe.accentColor);
+    if (recipe.decorStyle?.topGarnish) {
+      drawJuiceTopGarnish(ctx, cupCx, recipe.decorStyle.topGarnish);
+    } else {
+      drawFruitGarnish(ctx, cupCx, recipe.fruitType, recipe.accentColor);
+    }
   }
 
   // 7b. Customer name sticker slapped onto the cup body (under glass reflections)
-  drawCupBodyNameSticker(ctx, cupCx, drink, language, elapsedSec);
 
   // 8. Glass vertical specular reflections + condensation
   drawGlassSheen(ctx, cupCx);
@@ -1149,17 +1184,22 @@ function drawIceDropAndFloatingCubes(
   liquidSurfaceY: number,
   reserveBottomForBoba: boolean,
   elapsedSec: number,
-  swayPx = 0
+  swayPx = 0,
+  isShakerOrder = false
 ): void {
   const cubeCount = resolveIceCubeCount(iceLevel);
   if (cubeCount <= 0) return;
 
   const phases = RECIPE_BREW_PHASES[recipeId];
   const icePhase = phases.find((p) => p.action === 'add_ice');
-  // Cups with pearls get them ladled first (resolvePearlScoopWindow) and the ice drops right after
-  const iceStart = reserveBottomForBoba
+  let iceStart = reserveBottomForBoba
     ? resolvePearlScoopWindow(recipeId)[1]
     : (icePhase?.minProgress ?? 42);
+  if (isShakerOrder) {
+    const shakerStart = resolveShakerMachineStartProgress(recipeId);
+    const shakerIceStart = reserveBottomForBoba ? (shakerStart + 42) * 0.5 : shakerStart;
+    iceStart = Math.min(iceStart, shakerIceStart);
+  }
   const iceEnd = icePhase?.maxProgress ?? 56;
 
   // Ice appears once dropping starts (iceStart) and STAYS floating smoothly through pouring, sealing, and finished cup!
@@ -1207,7 +1247,8 @@ function drawIceDropAndFloatingCubes(
 
     if (isDroppingPhase) {
       const cubeStart = (i / cubeCount) * 0.64;
-      const localT = clamp01((phaseProgress - cubeStart) / 0.36);
+      const rawLocalT = clamp01((phaseProgress - cubeStart) / 0.36);
+      const localT = i === 0 ? Math.max(0.05, rawLocalT) : rawLocalT;
       if (localT <= 0.01) {
         continue;
       }
@@ -1632,6 +1673,297 @@ function drawInnerFoamLayer(
   ctx.lineWidth = 1.4;
   ctx.strokeStyle = 'rgba(59, 40, 32, 0.25)';
   ctx.stroke();
+  ctx.restore();
+}
+
+const JUICE_BIT_OFFSETS: readonly (readonly [number, number])[] = [
+  [-13, 10],
+  [12, 14],
+  [-6, 26],
+  [9, 30],
+  [-15, 40],
+  [6, 46],
+  [15, 22],
+];
+
+const JUICE_RIM_DOT_OFFSETS: readonly number[] = [-19, -13, -7, -1, 5, 11, 17];
+
+function drawJuiceWallSlice(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: JuiceWallSliceKind,
+  flipX: boolean
+): void {
+  if (kind === 'none') return;
+  ctx.save();
+  ctx.translate(x, y);
+  if (flipX) ctx.scale(-1, 1);
+  ctx.globalAlpha = 0.86;
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+  if (kind === 'orange' || kind === 'lime') {
+    const rind = kind === 'orange' ? '#FF7A1A' : '#65A30D';
+    const pulp = kind === 'orange' ? '#FFA93A' : '#A3E635';
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5, -Math.PI * 0.5, Math.PI * 0.5, false);
+    ctx.closePath();
+    ctx.fillStyle = rind;
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.6, -Math.PI * 0.5, Math.PI * 0.5, false);
+    ctx.closePath();
+    ctx.fillStyle = pulp;
+    ctx.fill();
+  } else if (kind === 'pineapple') {
+    ctx.beginPath();
+    ctx.moveTo(-1, -10);
+    ctx.lineTo(10, -4);
+    ctx.lineTo(8, 8);
+    ctx.lineTo(-1, 10);
+    ctx.closePath();
+    ctx.fillStyle = '#FFE055';
+    ctx.fill();
+    ctx.stroke();
+  } else if (kind === 'strawberry' || kind === 'kiwi') {
+    ctx.beginPath();
+    ctx.ellipse(3, 0, 6.5, 9, 0.15, 0, Math.PI * 2);
+    ctx.fillStyle = kind === 'kiwi' ? '#84CC16' : '#FB7185';
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawJuiceFloatingBits(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  surfaceY: number,
+  kind: JuiceFloatingBitsKind,
+  elapsedSec: number
+): void {
+  if (kind === 'none') return;
+  ctx.save();
+  for (let i = 0; i < JUICE_BIT_OFFSETS.length; i += 1) {
+    const [dx, dy] = JUICE_BIT_OFFSETS[i];
+    const bob = Math.sin(elapsedSec * 2.1 + i * 1.1) * 1.2;
+    const px = cupCx + dx;
+    const py = Math.min(CUP_BOTTOM_Y - 8, surfaceY + dy + bob);
+    if (py <= surfaceY + 2) continue;
+
+    if (kind === 'watermelon_seeds') {
+      ctx.fillStyle = '#2B1B15';
+      ctx.beginPath();
+      ctx.ellipse(px, py, 1.4, 2.2, (i % 3) * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'chia_seeds') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath();
+      ctx.arc(px, py, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3B2820';
+      ctx.beginPath();
+      ctx.arc(px, py, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'citrus_pulp') {
+      ctx.fillStyle = 'rgba(255, 248, 220, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(px, py, 2.4, 1.1, i * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'mint_bits') {
+      ctx.fillStyle = '#4D8B31';
+      ctx.beginPath();
+      ctx.ellipse(px, py, 2.2, 1.3, i * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawJuiceInsideDecor(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  surfaceY: number,
+  decor: NonNullable<DrinkRecipe['decorStyle']>,
+  progress: number,
+  elapsedSec: number
+): void {
+  if (progress >= 60) {
+    if (decor.insideWallSlices && decor.insideWallSlices !== 'none') {
+      drawJuiceWallSlice(ctx, cupCx - CUP_TOP_HALF_W + 2, surfaceY + 22, decor.insideWallSlices, false);
+      drawJuiceWallSlice(ctx, cupCx + CUP_TOP_HALF_W - 2, surfaceY + 34, decor.insideWallSlices, true);
+    }
+    if (decor.floatingBits && decor.floatingBits !== 'none') {
+      drawJuiceFloatingBits(ctx, cupCx, surfaceY, decor.floatingBits, elapsedSec);
+    }
+  }
+  if (decor.foamColor && progress >= 75) {
+    const foamFade = clamp01((progress - 75) / 8);
+    ctx.save();
+    ctx.globalAlpha = 0.88 * foamFade;
+    ctx.fillStyle = decor.foamColor;
+    ctx.beginPath();
+    ctx.ellipse(cupCx, surfaceY + 1, CUP_TOP_HALF_W - 2, 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    for (let i = -3; i <= 3; i += 1) {
+      ctx.beginPath();
+      ctx.arc(cupCx + i * 5.2, surfaceY + (i % 2) * 1.1, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawJuiceRimDecor(ctx: CanvasRenderingContext2D, cupCx: number, rimStyle: JuiceRimStyle): void {
+  ctx.save();
+  const isChili = rimStyle === 'chili_salt';
+  ctx.fillStyle = isChili ? '#D9381E' : '#FFFDF9';
+  ctx.strokeStyle = isChili ? '#8A1C0E' : '#E2D4C0';
+  ctx.lineWidth = 0.8;
+  for (let i = 0; i < JUICE_RIM_DOT_OFFSETS.length; i += 1) {
+    const dx = JUICE_RIM_DOT_OFFSETS[i];
+    const dy = (i % 2 === 0 ? -0.8 : 1.0);
+    ctx.beginPath();
+    ctx.arc(cupCx + dx, CUP_TOP_Y + dy, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawMiniMintLeaf(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 5.2, 2.7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#68B04D';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Dome-lid-safe top garnish tucked neatly above CUP_TOP_Y inside the dome cavity. */
+function drawJuiceTopGarnish(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  kind: JuiceTopGarnishKind
+): void {
+  ctx.save();
+  ctx.translate(cupCx + 6, CUP_TOP_Y - 4);
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+
+  if (kind === 'watermelon_skewer_mint') {
+    // Wooden skewer + triangular watermelon wedge + mint pair
+    ctx.beginPath();
+    ctx.moveTo(-6, 3);
+    ctx.lineTo(10, -13);
+    ctx.strokeStyle = '#A67B5B';
+    ctx.stroke();
+
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.beginPath();
+    ctx.moveTo(-4, -2);
+    ctx.lineTo(9, -11);
+    ctx.lineTo(10, 1);
+    ctx.closePath();
+    ctx.fillStyle = '#FF5C6C';
+    ctx.fill();
+    ctx.stroke();
+    drawMiniMintLeaf(ctx, -6, -5, -0.5);
+    drawMiniMintLeaf(ctx, -2, -8, 0.4);
+  } else if (kind === 'rosemary_citrus') {
+    // Aromatic rosemary sprig + bright citrus mini wheel
+    ctx.beginPath();
+    ctx.moveTo(-4, 2);
+    ctx.lineTo(6, -13);
+    ctx.strokeStyle = '#4A7C38';
+    ctx.stroke();
+    for (let i = 0; i < 4; i += 1) {
+      drawMiniMintLeaf(ctx, -1 + i * 2, -2 - i * 3, i % 2 === 0 ? -0.7 : 0.7);
+    }
+    ctx.beginPath();
+    ctx.arc(8, -4, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFA633';
+    ctx.fill();
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+  } else if (kind === 'pineapple_leaves') {
+    // Pointed pineapple crown leaves + golden chunk
+    for (const [ang, lx] of [[-0.45, -4], [0.25, 2]] as const) {
+      ctx.save();
+      ctx.translate(lx, -5);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(3.2, 4);
+      ctx.lineTo(-3.2, 4);
+      ctx.closePath();
+      ctx.fillStyle = '#5CA042';
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.roundRect(-2, -5, 11, 8, 2);
+    ctx.fillStyle = '#FFD94A';
+    ctx.fill();
+    ctx.stroke();
+  } else if (kind === 'chili_skewer_mint') {
+    ctx.beginPath();
+    ctx.moveTo(-5, 2);
+    ctx.lineTo(10, -12);
+    ctx.strokeStyle = '#A67B5B';
+    ctx.stroke();
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.fillStyle = '#F472B6';
+    ctx.beginPath();
+    ctx.roundRect(-1, -6, 6, 6, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#A3E635';
+    ctx.beginPath();
+    ctx.roundRect(4, -11, 6, 6, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    drawMiniMintLeaf(ctx, -6, -4, -0.4);
+  } else if (kind === 'apple_fan_mint') {
+    for (const [dx, rot] of [[-2, -0.3], [4, 0.25]] as const) {
+      ctx.save();
+      ctx.translate(dx, -4);
+      ctx.rotate(rot);
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.2, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fillStyle = '#FFF5D6';
+      ctx.fill();
+      ctx.strokeStyle = '#E04338';
+      ctx.stroke();
+      ctx.restore();
+    }
+    drawMiniMintLeaf(ctx, -7, -6, -0.5);
+  } else if (kind === 'carrot_curl_mint') {
+    ctx.beginPath();
+    ctx.arc(2, -6, 5.5, 0.2, Math.PI * 1.65);
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#FF7A1A';
+    ctx.stroke();
+    drawMiniMintLeaf(ctx, -5, -5, -0.4);
+  } else {
+    // berry_mint
+    ctx.beginPath();
+    ctx.arc(2, -4, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#FB7185';
+    ctx.fill();
+    ctx.stroke();
+    drawMiniMintLeaf(ctx, -5, -6, -0.5);
+  }
   ctx.restore();
 }
 

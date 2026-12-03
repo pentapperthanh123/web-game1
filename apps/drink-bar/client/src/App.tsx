@@ -100,6 +100,7 @@ const DrinkBarStage: React.FC = () => {
   if (import.meta.env.DEV && typeof window !== 'undefined') {
     (window as unknown as Record<string, unknown>).__drinkBarStore = useDrinkBarStore;
   }
+  const backdropCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isAudioUnlocked, setIsAudioUnlocked] = useState<boolean>(() =>
     drinkBarAudio.isUnlocked()
@@ -127,7 +128,7 @@ const DrinkBarStage: React.FC = () => {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const loop = new DrinkBarCanvasLoop(canvas);
+    const loop = new DrinkBarCanvasLoop(canvas, backdropCanvasRef.current);
     loop.start();
     return () => loop.stop();
   }, []);
@@ -138,10 +139,15 @@ const DrinkBarStage: React.FC = () => {
 
   return (
     <ScaledStage>
-      {/* 720x1080 30FPS DPR=1 Cartoon Cafe Canvas (Bar, Cup, Bartender, Particles) */}
+      {/* Layer 0 (z-0): 720x1080 Café Wall, Window, Shelves & Pendant Lamps */}
+      <canvas
+        ref={backdropCanvasRef}
+        className="absolute inset-0 w-full h-full block z-0 pointer-events-none"
+      />
+      {/* Layer 2 (z-20): Barista, Counter, Cups & Particles (in front of z-10 wall boards) */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 w-full h-full block"
+        className="absolute inset-0 w-full h-full block z-20 pointer-events-none"
       />
 
       {/* Zone 1 (y: 0 -> 120): Edge-to-edge 2-Tier Header & Centered Slim Menu Ribbon */}

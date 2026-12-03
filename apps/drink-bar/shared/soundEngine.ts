@@ -210,6 +210,9 @@ export class WebAudioSoundEngine {
   private bgmSessionSeq = 0;
   private bgmDesired = false;
   private bgmLoading = false;
+  private rainGain: GainNode | null = null;
+  private rainSource: AudioBufferSourceNode | null = null;
+  private rainAsmrDesired = false;
   private isDanceMusicPlaying = false;
   private danceDuckEndTimer: ReturnType<typeof setTimeout> | null = null;
   private compressor: DynamicsCompressorNode | null = null;
@@ -566,6 +569,60 @@ export class WebAudioSoundEngine {
   public setMicMode(micMode: boolean): void {
     this.isMicMode = micMode;
     this.syncMasterGain();
+  }
+
+  public setRainAsmrActive(active: boolean): void {
+    if (this.rainAsmrDesired === active) return;
+    this.rainAsmrDesired = active;
+    this.syncRainAsmr();
+  }
+
+  private syncRainAsmr(): void {
+    const shouldPlay =
+      this.rainAsmrDesired &&
+      this.sfxEnabled &&
+      !this.hostAudioSuspended &&
+      this.isUnlocked();
+    if (shouldPlay && !this.rainSource) {
+      const ctx = this.ensureContext();
+      if (!ctx || ctx.state !== 'running' || !this.masterGain) return;
+      try {
+        const sampleRate = ctx.sampleRate;
+        const length = Math.floor(sampleRate * 2.5);
+        const buffer = ctx.createBuffer(1, length, sampleRate);
+        const data = buffer.getChannelData(0);
+        let lastOut = 0;
+        for (let i = 0; i < length; i += 1) {
+          const white = Math.random() * 2 - 1;
+          // Gentle brown/pink-ish smoothing for soft cozy rain texture
+          lastOut = (lastOut + 0.04 * white) / 1.04;
+          data[i] = lastOut * 2.4;
+        }
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 920;
+        filter.Q.value = 0.55;
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0, ctx.currentTime);
+        source.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        source.start();
+
+        this.rainSource = source;
+        this.rainGain = gain;
+      } catch {
+        return;
+      }
+    }
+    if (!this.ctx || !this.rainGain) return;
+    const targetGain = shouldPlay ? 0.068 : 0;
+    this.rainGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.65);
   }
 
   public setTtsDucking(ducking: boolean): void {

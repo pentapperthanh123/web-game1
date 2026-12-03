@@ -150,6 +150,7 @@ export type BaristaExpression =
 
 /** Barista idle animation phases (each one has its own arm / face / motion drawing). */
 export type IdleBaristaPhase =
+  | 'OPENING_PREP'
   | 'WIPE'
   | 'WAVE_CALL'
   | 'STAND_READY'
@@ -158,12 +159,17 @@ export type IdleBaristaPhase =
   | 'IDLE_GROOVE'
   | 'CHECK_PHONE'
   | 'CHIN_REST'
+  | 'POLISH_CUP'
+  | 'CHECK_MACHINE'
+  | 'LOOK_OUTSIDE'
+  | 'ADJUST_APRON'
   | 'STRETCH_YAWN'
   | 'DOZE'
   | 'WAKE_LOOK';
 
 /** Randomly picked idle actions while the shop has no customers. */
 export type IdleActionId =
+  | 'opening_sequence'
   | 'wipe_counter'
   | 'wave_invite'
   | 'sip_drink'
@@ -171,6 +177,10 @@ export type IdleActionId =
   | 'light_dance'
   | 'scroll_phone'
   | 'daydream'
+  | 'polish_cup'
+  | 'check_machine'
+  | 'look_outside'
+  | 'adjust_apron'
   | 'sleep_sequence';
 
 /** Funny brewing mishaps ("pha lỗi hài hước"); every one is fixed on the spot and the cup is still served. */
@@ -346,6 +356,10 @@ export interface DrinkOrder {
   flavorSwitchCount?: number;
   modifierUpdateCount?: number;
   isVip: boolean;
+  /** True if user has gifted during this session or this order is VIP. */
+  hasVipBadge?: boolean;
+  /** True if user has followed during this session. */
+  hasFollowerBadge?: boolean;
   isSignature: boolean;
   isGlowUpgraded: boolean;
   secretComboName?: string;
@@ -376,6 +390,10 @@ export interface FinishedDrink {
   recipeId: RecipeId;
   toppings: ToppingId[];
   isVip: boolean;
+  /** True if user has gifted during this session or this order is VIP. */
+  hasVipBadge?: boolean;
+  /** True if user has followed during this session. */
+  hasFollowerBadge?: boolean;
   isSignature: boolean;
   secretComboName?: string;
   flavorShot?: FlavorShotId;
@@ -512,6 +530,22 @@ export interface VipLeaderEntry {
   nickname: string;
   avatarUrl?: string;
   totalCoins: number;
+  lastGiftAt?: number;
+}
+
+export type LiveTickerKind = 'join' | 'chat' | 'gift' | 'like';
+
+export interface LiveTickerItem {
+  text: string;
+  kind: LiveTickerKind;
+  ts: number;
+}
+
+export type WeatherKind = 'clear' | 'sunset' | 'rain' | 'cozy_night';
+
+export interface CustomerHistoryEntry {
+  orderCount: number;
+  lastRecipeId?: RecipeId;
 }
 
 export interface DrinkBarLiveState {
@@ -560,6 +594,10 @@ export interface DrinkBarLiveState {
   giftCheerTier?: GiftTier;
   guestBubbles: GuestBubble[];
   unlockedToppingUserIds: string[];
+  vipUsers?: Record<string, GiftTier>;
+  followedUserIds?: string[];
+  customerHistory?: Record<string, CustomerHistoryEntry>;
+  lastLiveTicker?: LiveTickerItem | null;
   lastEventAt: number;
 }
 

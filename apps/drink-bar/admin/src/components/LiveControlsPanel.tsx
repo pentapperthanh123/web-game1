@@ -252,79 +252,34 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
 
       {/* 4 Quick Actions */}
       <div className="space-y-1.5">
-        <p className="text-[11px] font-black uppercase tracking-wide text-[#7A5F52]">
+        <p className="text-[10.5px] font-black uppercase tracking-wide text-[#7A5F52]">
           {msg.quickActionsLabel}
         </p>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => drinkBarAdminBridge.emitAdminAction('COMPLETE_NOW')}
-            className="bar-btn bg-[#CBEAD2] hover:bg-[#B6E0BF] px-2.5 py-2 text-[12px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#245B3A]" />
-            <span>{msg.btnCompleteNow}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => drinkBarAdminBridge.emitAdminAction('ADD_TOPPING')}
-            className="bar-btn bg-[#FFF1C2] hover:bg-[#FCE397] px-2.5 py-2 text-[12px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#B57400]" />
-            <span>{msg.btnAddTopping}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => drinkBarAdminBridge.emitAdminAction('NEXT_CUSTOMER')}
-            className="bar-btn bg-[#FDE0C6] hover:bg-[#FBD1AA] px-2.5 py-2 text-[12px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <SkipForward className="w-3.5 h-3.5 shrink-0 text-[#9A4E1A]" />
-            <span>{msg.btnNextCustomer}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => drinkBarAdminBridge.emitAdminAction('CLEAR_SHELF')}
-            className="bar-btn bg-[#F5E7D6] hover:bg-[#EAD6BE] px-2.5 py-2 text-[12px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5 shrink-0 text-[#7A5F52]" />
-            <span>{msg.btnClearShelf}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => drinkBarAdminBridge.emitAdminAction('RESET_DEFAULT')}
-            className="bar-btn bg-[#FAD7DC] hover:bg-[#F5C0C8] px-2.5 py-2 text-[12px] font-black text-[#8E2536] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5 shrink-0 text-[#8E2536]" />
-            <span>{msg.btnResetDefault}</span>
-          </button>
-
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1">
           <button
             type="button"
             onClick={() => drinkBarAdminBridge.emitAdminAction('FORCE_IDLE_SLEEP')}
-            className="bar-btn bg-[#D9F0F6] hover:bg-[#C3E7F0] px-2.5 py-2 text-[12px] font-black text-[#235463] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="bar-btn bg-[#D9F0F6] hover:bg-[#C3E7F0] px-2 py-1 text-[10.5px] font-black text-[#235463] inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Moon className="w-3.5 h-3.5 shrink-0 text-[#235463]" />
+            <Moon className="w-3 h-3 shrink-0 text-[#235463]" />
             <span>{msg.btnTestSleep}</span>
           </button>
 
           <button
             type="button"
             onClick={() => drinkBarAdminBridge.emitAdminAction('TRIGGER_RUSH_FATIGUE')}
-            className="bar-btn bg-[#FFE6D6] hover:bg-[#FFD6BD] px-2.5 py-2 text-[12px] font-black text-[#8A3A1B] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="bar-btn bg-[#FFE6D6] hover:bg-[#FFD6BD] px-2 py-1 text-[10.5px] font-black text-[#8A3A1B] inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <BatteryLow className="w-3.5 h-3.5 shrink-0 text-[#8A3A1B]" />
+            <BatteryLow className="w-3 h-3 shrink-0 text-[#8A3A1B]" />
             <span>{msg.btnTestFatigue}</span>
           </button>
 
           <button
             type="button"
             onClick={() => drinkBarAdminBridge.emitAdminAction('TRIGGER_TURBO_BOOST')}
-            className="bar-btn bg-[#FFE799] hover:bg-[#FDE07B] px-2.5 py-2 text-[12px] font-black text-[#8A4B00] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="bar-btn bg-[#FFE799] hover:bg-[#FDE07B] px-2 py-1 text-[10.5px] font-black text-[#8A4B00] inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Zap className="w-3.5 h-3.5 shrink-0 text-[#D97706] fill-[#F59E0B]" />
+            <Zap className="w-3 h-3 shrink-0 text-[#D97706] fill-[#F59E0B]" />
             <span>{msg.btnTestTurbo}</span>
           </button>
 
@@ -332,18 +287,18 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
           <button
             type="button"
             onClick={() => triggerLikeSimulation(LIKE_TEST_BATCHES.SMALL, 'SIMULATOR')}
-            className="bar-btn bg-[#FFE4EC] hover:bg-[#FFD0DE] px-2.5 py-2 text-[12px] font-black text-[#9E3A5A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="bar-btn bg-[#FFE4EC] hover:bg-[#FFD0DE] px-2 py-1 text-[10.5px] font-black text-[#9E3A5A] inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Heart className="w-3.5 h-3.5 shrink-0 text-[#E84A6F] fill-[#F4A6BE]" />
+            <Heart className="w-3 h-3 shrink-0 text-[#E84A6F] fill-[#F4A6BE]" />
             <span>{msg.btnTestLikes100}</span>
           </button>
 
           <button
             type="button"
             onClick={() => triggerLikeSimulation(LIKE_TEST_BATCHES.LARGE, 'SIMULATOR')}
-            className="bar-btn bg-[#FFD0DE] hover:bg-[#FFBACF] px-2.5 py-2 text-[12px] font-black text-[#9E3A5A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="bar-btn bg-[#FFD0DE] hover:bg-[#FFBACF] px-2 py-1 text-[10.5px] font-black text-[#9E3A5A] inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Heart className="w-3.5 h-3.5 shrink-0 text-[#E84A6F] fill-[#E84A6F]" />
+            <Heart className="w-3 h-3 shrink-0 text-[#E84A6F] fill-[#E84A6F]" />
             <span>{msg.btnTestLikes500}</span>
           </button>
 
@@ -351,9 +306,9 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
           <button
             type="button"
             onClick={triggerOrderStormTest}
-            className="bar-btn col-span-2 bg-[#D9E4FF] hover:bg-[#C6D5FF] px-2.5 py-2 text-[12px] font-black text-[#2E3F8F] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="bar-btn bg-[#D9E4FF] hover:bg-[#C6D5FF] px-2 py-1 text-[10.5px] font-black text-[#2E3F8F] inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <CloudLightning className="w-3.5 h-3.5 shrink-0 text-[#2E3F8F]" />
+            <CloudLightning className="w-3 h-3 shrink-0 text-[#2E3F8F]" />
             <span>{msg.btnTestOrderStorm}</span>
           </button>
 
@@ -550,7 +505,7 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
         </div>
 
         {/* Recipe Stock Rows */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[240px] overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1 max-h-[180px] overflow-y-auto pr-0.5">
           {MENU_RECIPE_LIST.map((recipe) => {
             const slot = inventory?.[recipe.id];
             const currentMl = slot?.currentMl ?? config.defaultCapacityMl;
@@ -642,7 +597,7 @@ export const LiveControlsPanel: React.FC<LiveControlsPanelProps> = ({
           className="w-full accent-[#245B3A] cursor-pointer"
         />
 
-        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
           <button
             type="button"
             onClick={onToggleSfx}

@@ -1,8 +1,9 @@
 import { getMessages } from '@shared/i18n';
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
 import { FROG_MASCOT, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
-import { DEFAULT_DRINK_BAR_THEME_ID } from '@shared/themes';
+import { DEFAULT_DRINK_BAR_THEME_ID, getDrinkBarTheme } from '@shared/themes';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
+import { sharedSoundEngine } from '@shared/soundEngine';
 import { getUserBatchCupsCount, normalizeUserId } from '@shared/queue';
 import {
   drinkUsesShaker,
@@ -55,6 +56,8 @@ import {
 import {
   drawBarBackdrop,
   drawBarCounter,
+  drawVipLeaderboard,
+  resolveCurrentWeatherKind,
   type BarEquipmentState,
 } from './drawBarScene';
 import {
@@ -275,6 +278,7 @@ export function requestBaristaForceSleep(): void {
 
 export class DrinkBarCanvasLoop {
   private readonly canvas: HTMLCanvasElement;
+  private readonly backdropCanvas: HTMLCanvasElement | null;
   private rafId: number | null = null;
   private bgTicker: BackgroundTickerHandle | null = null;
   private visibilityHandler: (() => void) | null = null;
@@ -374,11 +378,18 @@ export class DrinkBarCanvasLoop {
     themeId: DEFAULT_DRINK_BAR_THEME_ID,
   };
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, backdropCanvas: HTMLCanvasElement | null = null) {
     this.canvas = canvas;
+    this.backdropCanvas = backdropCanvas;
     // Strict DPR = 1 locked 720x1280 stage canvas
-    this.canvas.width = STAGE_METRICS.WIDTH * STAGE_METRICS.DEVICE_PIXEL_RATIO;
-    this.canvas.height = STAGE_METRICS.HEIGHT * STAGE_METRICS.DEVICE_PIXEL_RATIO;
+    const targetW = STAGE_METRICS.WIDTH * STAGE_METRICS.DEVICE_PIXEL_RATIO;
+    const targetH = STAGE_METRICS.HEIGHT * STAGE_METRICS.DEVICE_PIXEL_RATIO;
+    this.canvas.width = targetW;
+    this.canvas.height = targetH;
+    if (this.backdropCanvas) {
+      this.backdropCanvas.width = targetW;
+      this.backdropCanvas.height = targetH;
+    }
   }
 
   public start(): void {
@@ -925,8 +936,18 @@ export class DrinkBarCanvasLoop {
   ): void {
     // Guard transform matrix every frame so no sub-renderer can leak a translation across frames
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // Layer 1: Airy café wall, 2-tier pastel shelves (tea urns, syrup pumps, matcha tin, oatside), pendant lamps
-    drawBarBackdrop(ctx, this.elapsedSec, this.equipmentState, this.lastStepDtSec);
+    // Sync Rain ASMR with current window weather cycle
+    sharedSoundEngine.setRainAsmrActive(resolveCurrentWeatherKind(this.elapsedSec) === 'rain');
+
+    // Layer 1: Airy café wall, 2-tier pastel shelves, pendant lamps (drawn on backdrop canvas behind wall boards when split)
+    const backdropCtx = this.backdropCanvas?.getContext('2d') ?? null;
+    if (backdropCtx) {
+      backdropCtx.setTransform(1, 0, 0, 1, 0, 0);
+      drawBarBackdrop(backdropCtx, this.elapsedSec, this.equipmentState, this.lastStepDtSec, true);
+      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    } else {
+      drawBarBackdrop(ctx, this.elapsedSec, this.equipmentState, this.lastStepDtSec, true);
+    }
     // Layer 1b: big-gift show light (golden hour / party) behind the barista
     drawGiftSpectacleBackdrop(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
     setBaristaPartyOutfit(isPartySpectacleActive(state.giftSpectacle, nowEpoch));
@@ -953,6 +974,16 @@ export class DrinkBarCanvasLoop {
       wakeUpProgress,
       state.rushAction ?? 'RECRUIT',
       this.baristaFx
+    );
+
+    // Draw VIP Leaderboard cleanly above stage spotlights & gift spectacle wash so text/avatars stay crisp
+    drawVipLeaderboard(
+      ctx,
+      this.equipmentState.vipLeaderboard,
+      this.equipmentState.showVipLeaderboard,
+      this.elapsedSec,
+      this.equipmentState.language,
+      getDrinkBarTheme(this.equipmentState.themeId)
     );
 
     // Layer 3: Full-width wooden counter + shaker, sugar jar + button, ice bin, menu stand, cups/lids, espresso & plant

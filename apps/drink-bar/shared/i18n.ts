@@ -1945,6 +1945,52 @@ export function formatMultiDrinkLabel(
   return `${parts.slice(0, -1).join(', ')}${connector}${parts[parts.length - 1]}`;
 }
 
+function resolveTimeOfDayTag(language: Language): string {
+  const hour = new Date().getHours();
+  if (language === 'EN') {
+    if (hour >= 5 && hour < 12) return 'this morning';
+    if (hour >= 12 && hour < 18) return 'this afternoon';
+    return 'tonight';
+  }
+  if (hour >= 5 && hour < 12) return 'sáng nay';
+  if (hour >= 12 && hour < 18) return 'chiều nay';
+  return 'tối nay';
+}
+
+export function formatRegularCustomerOrderLine(
+  nickname: string,
+  drinkLabel: string,
+  language: Language,
+  isSameRecipe: boolean
+): string {
+  const cleanName = sanitizeTtsNickname(nickname, language);
+  const timeTag = resolveTimeOfDayTag(language);
+  if (language === 'EN') {
+    if (isSameRecipe) {
+      return pickRandomVariant([
+        `Back for your usual ${drinkLabel}, ${cleanName}?`,
+        `${cleanName} really loves ${drinkLabel} ${timeTag}!`,
+        `Another ${drinkLabel} coming right up for ${cleanName}!`,
+      ]);
+    }
+    return pickRandomVariant([
+      `Switching it up to ${drinkLabel} ${timeTag}, ${cleanName}!`,
+      `Ooh ${cleanName} is trying ${drinkLabel} ${timeTag}!`,
+    ]);
+  }
+  if (isSameRecipe) {
+    return pickRandomVariant([
+      `Lại ${drinkLabel} như cũ ha ${cleanName}?`,
+      `${cleanName} mê ${drinkLabel} dữ luôn nè!`,
+      `${timeTag.charAt(0).toUpperCase() + timeTag.slice(1)} vẫn là ${drinkLabel} cho ${cleanName} nha!`,
+    ]);
+  }
+  return pickRandomVariant([
+    `Nay ${cleanName} đổi gió sang ${drinkLabel} nha!`,
+    `Ồ ${timeTag} ${cleanName} thử món ${drinkLabel} nè!`,
+  ]);
+}
+
 export function formatTtsMultiDrinkOrderMessage(
   nickname: string,
   drinkLabels: readonly string[],

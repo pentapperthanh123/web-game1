@@ -55,6 +55,7 @@ import type {
   DrinkOrder,
   GiftTier,
   Language,
+  LiveTickerItem,
   NormalizedLiveEvent,
   RecipeId,
   SocialActionKind,
@@ -173,7 +174,9 @@ function runTtsSideEffect(
       hint.toppings,
       hint.secretComboName,
       hint.lockedToppings,
-      Boolean(hint.isHousePick)
+      Boolean(hint.isHousePick),
+      Boolean(hint.isRegularCustomer),
+      Boolean(hint.isSameRecipeAsLast)
     );
     return;
   }
@@ -520,7 +523,7 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   baristaExpressionTest: { expression: BaristaExpression; requestedAt: number } | null;
   testBaristaExpression: (expression: BaristaExpression) => void;
   tick: (dtSec: number) => void;
-  processChat: (user: ViewerProfile, text: string) => void;
+  processChat: (user: ViewerProfile, text: string, isFollower?: boolean) => void;
   processLikes: (count: number) => void;
   processGift: (
     user: ViewerProfile,
@@ -572,6 +575,7 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   setJoinGreetingEnabled: (enabled: boolean, updatedAt?: number) => void;
   setThemeId: (themeId: DrinkBarThemeId, updatedAt?: number) => void;
   speakCustomText: (text: string, showBubble?: boolean) => void;
+  setLastLiveTicker: (item: LiveTickerItem) => void;
   unlockUserToppings: (userId: string, unlocked?: boolean) => void;
   applyExternalSnapshot: (snapshot: DrinkBarLiveState) => void;
   getSnapshot: () => DrinkBarLiveState;
@@ -1029,6 +1033,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     guestLaneByOrderId: initialLanes.orderLanes,
     celebratingByOrderId: {},
     departingGuests: [],
+    seatedGuests: [],
     baristaExpressionTest: null,
 
     testBaristaExpression: (expression) => {
@@ -1055,9 +1060,15 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.updateShopIdleState(isShopIdle, state.config.language);
     },
 
-    processChat: (user, text) => {
+    processChat: (user, text, isFollower = false) => {
       const now = Date.now();
-      const { state, effects } = applyChatToState(get().getSnapshot(), user, text, now);
+      const { state, effects } = applyChatToState(
+        get().getSnapshot(),
+        user,
+        text,
+        now,
+        Boolean(isFollower)
+      );
       commitLiveState(state, effects);
       runSideEffects(state, effects);
     },
@@ -1094,6 +1105,9 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const now = Date.now();
       const userKey = normalizeUserId(user);
       get().markUsersOnline([userKey]);
+      if (isFollowerFromEvent) {
+        get().unlockUserToppings(userKey, true);
+      }
 
       const curr = get();
       const isEnabled =
@@ -1772,6 +1786,10 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       }
     },
 
+    setLastLiveTicker: (item) => {
+      set({ lastLiveTicker: item });
+    },
+
     getSnapshot: (): DrinkBarLiveState => {
       const s = get();
       return {
@@ -1812,6 +1830,10 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         giftCheerTier: s.giftCheerTier,
         guestBubbles: s.guestBubbles,
         unlockedToppingUserIds: s.unlockedToppingUserIds ?? [],
+        vipUsers: s.vipUsers ?? {},
+        followedUserIds: s.followedUserIds ?? [],
+        customerHistory: s.customerHistory ?? {},
+        lastLiveTicker: s.lastLiveTicker ?? null,
         lastEventAt: s.lastEventAt,
       };
     },

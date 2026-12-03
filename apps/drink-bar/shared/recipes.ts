@@ -121,6 +121,31 @@ export const DRINK_CATEGORY_MAP: Record<DrinkCategoryId, DrinkCategoryMeta> = {
   juice: DRINK_CATEGORIES[5],
 };
 
+export type JuiceWallSliceKind = 'orange' | 'lime' | 'kiwi' | 'strawberry' | 'pineapple' | 'none';
+export type JuiceFloatingBitsKind =
+  | 'watermelon_seeds'
+  | 'chia_seeds'
+  | 'citrus_pulp'
+  | 'mint_bits'
+  | 'none';
+export type JuiceRimStyle = 'none' | 'chili_salt' | 'sugar_frost';
+export type JuiceTopGarnishKind =
+  | 'watermelon_skewer_mint'
+  | 'rosemary_citrus'
+  | 'pineapple_leaves'
+  | 'chili_skewer_mint'
+  | 'berry_mint'
+  | 'apple_fan_mint'
+  | 'carrot_curl_mint';
+
+export interface JuiceDecorStyle {
+  foamColor?: string;
+  insideWallSlices?: JuiceWallSliceKind;
+  floatingBits?: JuiceFloatingBitsKind;
+  rimStyle?: JuiceRimStyle;
+  topGarnish?: JuiceTopGarnishKind;
+}
+
 export interface DrinkRecipe {
   id: RecipeId;
   category: DrinkCategoryId;
@@ -141,6 +166,7 @@ export interface DrinkRecipe {
   hasBoba?: boolean;
   hasCreamCap?: boolean;
   hasFruitGarnish?: boolean;
+  decorStyle?: JuiceDecorStyle;
   hasTigerStripe?: boolean;
   isSmoothie?: boolean;
   hasSteam?: boolean;
@@ -1319,6 +1345,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     toolType: 'juicer',
     fruitType: 'orange',
     hasFruitGarnish: true,
+    decorStyle: {
+      foamColor: '#FFE8C8',
+      insideWallSlices: 'orange',
+      floatingBits: 'citrus_pulp',
+      rimStyle: 'sugar_frost',
+      topGarnish: 'rosemary_citrus',
+    },
     isSmoothie: false,
     usesShaker: true,
     keywords: [
@@ -1375,6 +1408,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     toolType: 'juicer',
     fruitType: 'watermelon',
     hasFruitGarnish: true,
+    decorStyle: {
+      foamColor: '#FFD6DF',
+      insideWallSlices: 'lime',
+      floatingBits: 'watermelon_seeds',
+      rimStyle: 'none',
+      topGarnish: 'watermelon_skewer_mint',
+    },
     isSmoothie: false,
     usesShaker: true,
     keywords: [
@@ -1670,6 +1710,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     toolType: 'juicer',
     fruitType: 'guava',
     hasFruitGarnish: true,
+    decorStyle: {
+      foamColor: '#FFE4EC',
+      insideWallSlices: 'none',
+      floatingBits: 'chia_seeds',
+      rimStyle: 'chili_salt',
+      topGarnish: 'chili_skewer_mint',
+    },
     usesShaker: true,
     keywords: [
       'nước ép ổi hồng',
@@ -1720,6 +1767,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     toolType: 'juicer',
     fruitType: 'pineapple',
     hasFruitGarnish: true,
+    decorStyle: {
+      foamColor: '#FFF7C2',
+      insideWallSlices: 'pineapple',
+      floatingBits: 'citrus_pulp',
+      rimStyle: 'none',
+      topGarnish: 'pineapple_leaves',
+    },
     isSmoothie: false,
     usesShaker: true,
     keywords: [
@@ -1765,6 +1819,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     toolType: 'juicer',
     fruitType: 'apple',
     hasFruitGarnish: true,
+    decorStyle: {
+      foamColor: '#FFF8DB',
+      insideWallSlices: 'none',
+      floatingBits: 'mint_bits',
+      rimStyle: 'sugar_frost',
+      topGarnish: 'apple_fan_mint',
+    },
     isSmoothie: false,
     usesShaker: true,
     keywords: [
@@ -1802,6 +1863,13 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     toolType: 'juicer',
     fruitType: 'carrot',
     hasFruitGarnish: true,
+    decorStyle: {
+      foamColor: '#FFE5C4',
+      insideWallSlices: 'orange',
+      floatingBits: 'citrus_pulp',
+      rimStyle: 'none',
+      topGarnish: 'carrot_curl_mint',
+    },
     isSmoothie: false,
     usesShaker: true,
     keywords: [

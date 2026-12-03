@@ -21,6 +21,8 @@ interface DisplayGuestSlot {
   shirtColor: string;
   bottomColor: string;
   isVip: boolean;
+  hasVipBadge?: boolean;
+  hasFollowerBadge?: boolean;
   isSignature: boolean;
   isHousePick: boolean;
   cupCount: number;
@@ -872,6 +874,8 @@ interface GuestCharacterViewProps {
   bottomColor: string;
   styleIdx: number;
   isVip: boolean;
+  hasVipBadge?: boolean;
+  hasFollowerBadge?: boolean;
   isSignature: boolean;
   /** Quick random order: "🎲 Quán chọn giúp" tag above the name. */
   housePickLabel?: string;
@@ -895,6 +899,8 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
   bottomColor,
   styleIdx,
   isVip,
+  hasVipBadge = false,
+  hasFollowerBadge = false,
   isSignature,
   housePickLabel,
   isHeadOfQueue = false,
@@ -936,9 +942,14 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
             #1
           </span>
         )}
-        {isVip && (
+        {(isVip || hasVipBadge) && (
           <span className="absolute -top-[6px] right-[12px] w-5 h-5 rounded-full bg-[#F7C95B] border-[2px] border-[#3B2820] flex items-center justify-center z-30 shadow-[0_1.5px_0_#3B2820]">
             <Crown className="w-3 h-3 text-[#3B2820]" strokeWidth={2.8} />
+          </span>
+        )}
+        {!isVip && !hasVipBadge && hasFollowerBadge && (
+          <span className="absolute -top-[6px] right-[12px] w-5 h-5 rounded-full bg-[#FFE4EC] border-[2px] border-[#3B2820] flex items-center justify-center z-30 shadow-[0_1.5px_0_#3B2820]">
+            <Heart className="w-2.5 h-2.5 text-[#E84A6F] fill-[#E84A6F]" strokeWidth={2.6} />
           </span>
         )}
 
@@ -988,6 +999,8 @@ interface GroupedWaitingOrder {
   userKey: string;
   cupCount: number;
   isVip: boolean;
+  hasVipBadge?: boolean;
+  hasFollowerBadge?: boolean;
   isSignature: boolean;
   isHousePick: boolean;
   celeb?: CelebratingGuestState;
@@ -1011,6 +1024,8 @@ function groupWaitingOrdersByUser(
     if (existing) {
       existing.cupCount += 1;
       if (order.isVip) existing.isVip = true;
+      if (order.isVip || order.hasVipBadge) existing.hasVipBadge = true;
+      if (order.hasFollowerBadge) existing.hasFollowerBadge = true;
       if (order.isSignature) existing.isSignature = true;
       if (order.isHousePick) existing.isHousePick = true;
       if (!existing.celeb && orderCeleb) existing.celeb = orderCeleb;
@@ -1022,6 +1037,8 @@ function groupWaitingOrdersByUser(
       userKey,
       cupCount: 1,
       isVip: order.isVip,
+      hasVipBadge: Boolean(order.isVip || order.hasVipBadge),
+      hasFollowerBadge: Boolean(order.hasFollowerBadge),
       isSignature: order.isSignature,
       isHousePick: Boolean(order.isHousePick),
       celeb: orderCeleb,
@@ -1072,7 +1089,7 @@ const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = 
 
   return (
     <section
-      className="absolute pointer-events-none z-20 flex items-center justify-center"
+      className="absolute pointer-events-none z-30 flex items-center justify-center"
       style={{
         top: STAGE_METRICS.LOBBY_MAT_TOP_Y,
         left: 0,
@@ -1227,6 +1244,12 @@ export const WaitingGuestsStrip: React.FC = () => {
   const activeNickname = useDrinkBarStore((s) => s.activeDrink?.user.nickname ?? '');
   const activeAvatarUrl = useDrinkBarStore((s) => s.activeDrink?.user.avatarUrl);
   const activeIsVip = useDrinkBarStore((s) => Boolean(s.activeDrink?.isVip));
+  const activeHasVipBadge = useDrinkBarStore((s) =>
+    Boolean(s.activeDrink?.isVip || s.activeDrink?.hasVipBadge)
+  );
+  const activeHasFollowerBadge = useDrinkBarStore((s) =>
+    Boolean(s.activeDrink?.hasFollowerBadge)
+  );
   const activeIsSignature = useDrinkBarStore((s) => Boolean(s.activeDrink?.isSignature));
   const activeIsHousePick = useDrinkBarStore((s) => Boolean(s.activeDrink?.isHousePick));
   const vipQueue = useDrinkBarStore((s) => s.vipQueue);
@@ -1288,6 +1311,8 @@ export const WaitingGuestsStrip: React.FC = () => {
         shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
         bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
         isVip: group.isVip,
+        hasVipBadge: group.hasVipBadge,
+        hasFollowerBadge: group.hasFollowerBadge,
         isSignature: group.isSignature,
         isHousePick: group.isHousePick,
         cupCount: group.cupCount,
@@ -1317,6 +1342,8 @@ export const WaitingGuestsStrip: React.FC = () => {
             shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
             bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
             isVip: activeIsVip,
+            hasVipBadge: activeHasVipBadge,
+            hasFollowerBadge: activeHasFollowerBadge,
             isSignature: activeIsSignature,
             isHousePick: activeIsHousePick,
             cupCount: 1 + queuedForActiveUser,
@@ -1327,7 +1354,7 @@ export const WaitingGuestsStrip: React.FC = () => {
 
   return (
     <section
-      className="absolute inset-0 pointer-events-none z-20"
+      className="absolute inset-0 pointer-events-none z-30"
       aria-label="Waiting guests standing dynamically on floor"
     >
       {/* Customer currently being served at center counter: stands right in front of barista on floor mat */}
@@ -1356,6 +1383,8 @@ export const WaitingGuestsStrip: React.FC = () => {
                 bottomColor={activeBrewingGuest.bottomColor}
                 styleIdx={activeBrewingGuest.styleIdx}
                 isVip={activeBrewingGuest.isVip}
+                hasVipBadge={activeBrewingGuest.hasVipBadge}
+                hasFollowerBadge={activeBrewingGuest.hasFollowerBadge}
                 isSignature={activeBrewingGuest.isSignature}
                 housePickLabel={activeBrewingGuest.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
                 cupCount={activeBrewingGuest.cupCount}
@@ -1396,6 +1425,8 @@ export const WaitingGuestsStrip: React.FC = () => {
                   bottomColor={guest.bottomColor}
                   styleIdx={guest.styleIdx}
                   isVip={guest.isVip}
+                  hasVipBadge={guest.hasVipBadge}
+                  hasFollowerBadge={guest.hasFollowerBadge}
                   isSignature={guest.isSignature}
                   housePickLabel={guest.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
                   isHeadOfQueue={guest.isHeadOfQueue}

@@ -284,7 +284,7 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
           })}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 max-h-[250px] overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-9 gap-1">
           {filteredRecipes.map((recipe) => {
             const slot = inventory?.[recipe.id];
             const currentMl = slot?.currentMl ?? GAMEPLAY_LIMITS.DEFAULT_CAPACITY_ML;
@@ -306,19 +306,21 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
                 onClick={() =>
                   triggerSpecificOrderSimulation(recipe.id, selectedIce, 'SIMULATOR')
                 }
-                className={`bar-btn px-1.5 py-1.5 text-[10.5px] font-black flex flex-col items-center justify-center gap-1 transition-transform ${
+                className={`bar-btn px-1.5 py-0.5 text-[9.5px] font-black flex items-center gap-1.5 text-left transition-transform ${
                   isDisabled
                     ? 'bg-[#EFE0CC] text-[#9A7F70] opacity-60 cursor-not-allowed'
                     : 'bg-[#FFFDF9] hover:bg-[#FFF5E6] text-[#3B2820] cursor-pointer active:scale-95'
                 }`}
               >
-                <div className="w-[46px] h-[54px] rounded-[9px] bg-[#FBE7EE] border-[1.5px] border-[#3B2820]/20 overflow-hidden flex items-center justify-center shrink-0 shadow-inner">
+                <div className="w-[22px] h-[26px] rounded-[5px] bg-[#FBE7EE] border border-[#3B2820]/20 overflow-hidden flex items-center justify-center shrink-0">
                   <DrinkProductThumb recipeId={recipe.id} alt={label} tight />
                 </div>
-                <span className="truncate max-w-full leading-tight">{label}</span>
-                <span className="text-[9.5px] font-extrabold text-[#7A5F52] leading-none">
-                  {stockCaption}
-                </span>
+                <div className="min-w-0 flex-1 flex flex-col">
+                  <span className="truncate leading-tight">{label}</span>
+                  <span className="text-[8px] font-extrabold text-[#7A5F52] leading-none">
+                    {stockCaption}
+                  </span>
+                </div>
               </button>
             );
           })}
@@ -483,37 +485,37 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
         </div>
 
         {/* Big-gift shows: golden hour / shop party / honorary owner */}
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
           {SPECTACLE_TEST_BUTTONS.map(({ coins, labelKey, className }) => (
             <button
               key={coins}
               type="button"
               onClick={() => triggerGiftSpectacleSimulation(coins, viewerName)}
-              className={`bar-btn ${className} px-2 py-1.5 text-[11.5px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer`}
+              className={`bar-btn ${className} px-2 py-1 text-[10.5px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer`}
             >
-              <Crown className="w-3.5 h-3.5 shrink-0 text-[#B57400]" />
+              <Crown className="w-3 h-3 shrink-0 text-[#B57400]" />
               <span className="truncate">{msg[labelKey]}</span>
             </button>
           ))}
           <button
             type="button"
             onClick={triggerClearHonoraryOwner}
-            className="bar-btn bg-[#FFFDF9] hover:bg-[#F3ECE6] px-2 py-1.5 text-[11.5px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer"
+            className="bar-btn bg-[#FFFDF9] hover:bg-[#F3ECE6] px-2 py-1 text-[10.5px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Square className="w-3.5 h-3.5 shrink-0 text-[#8A6A5A]" />
+            <Square className="w-3 h-3 shrink-0 text-[#8A6A5A]" />
             <span className="truncate">{msg.btnClearHonoraryOwner}</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
           {ACTIVE_DANCE_CATALOG.map((entry) => (
             <button
               key={entry.style}
               type="button"
               onClick={() => triggerTikTokDanceTest(entry.manualTier, entry.style)}
-              className={`bar-btn ${DANCE_BUTTON_CLASSES[entry.style]} px-2 py-1.5 text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer`}
+              className={`bar-btn ${DANCE_BUTTON_CLASSES[entry.style]} px-1.5 py-1 text-[10.5px] font-black inline-flex items-center justify-center gap-1 cursor-pointer`}
             >
-              <Music className="w-3.5 h-3.5 shrink-0" />
+              <Music className="w-3 h-3 shrink-0" />
               <span className="truncate">{getDanceDisplayName(entry.style, language)}</span>
             </button>
           ))}

@@ -40,7 +40,7 @@ function drawFivePetalBlossom(
   cy: number,
   radius: number,
   petalFill: string,
-  centerFill = TET_COLORS.PEACH_CENTER
+  centerFill: string = TET_COLORS.PEACH_CENTER
 ): void {
   ctx.save();
   ctx.translate(cx, cy);

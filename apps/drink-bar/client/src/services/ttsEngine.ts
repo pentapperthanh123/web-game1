@@ -2,6 +2,7 @@ import { formatHousePickLine, HOUSE_PICK_TTS } from '@shared/quickOrder';
 import { GAMEPLAY_LIMITS } from '@shared/config';
 import {
   formatMultiDrinkLabel,
+  formatRegularCustomerOrderLine,
   formatTtsDonateMessage,
   formatTtsGiftSpectacleMessage,
   formatTtsGiftThanksMessage,
@@ -389,7 +390,9 @@ class DrinkBarTtsEngine {
     toppings?: readonly ToppingId[],
     secretComboName?: string,
     lockedToppings?: readonly ToppingId[],
-    isHousePick = false
+    isHousePick = false,
+    isRegularCustomer = false,
+    isSameRecipeAsLast = false
   ): void {
     const now = Date.now();
     if (isHousePick) {
@@ -494,6 +497,8 @@ class DrinkBarTtsEngine {
         : text;
     if (isHousePick) {
       namedText = formatHousePickLine(HOUSE_PICK_TTS[language], sanitizeTtsNickname(nickname, language), firstLabel);
+    } else if (isRegularCustomer && orderedIds.length === 1) {
+      namedText = formatRegularCustomerOrderLine(nickname, firstLabel, language, isSameRecipeAsLast);
     }
     // Locked viewer: the order line also says which toppings Follow/Share would add
     const spokenText =

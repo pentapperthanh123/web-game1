@@ -1,9 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { Coffee, Crown, Heart, PauseCircle, Sparkles, Users, Zap } from 'lucide-react';
+import { Clock, Coffee, Crown, Heart, PauseCircle, Sparkles, Users, Zap } from 'lucide-react';
 import { GAMEPLAY_LIMITS, resolveNextLikeMilestoneTarget } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { getDrinkBarTheme } from '@shared/themes';
 import { useDrinkBarStore } from '../store/drinkBarStore';
+
+const TICKER_MAX_CHARS = 32;
+
+function formatClockHms(ms: number): string {
+  const date = new Date(ms);
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function formatTickerText(text: string, kind: 'join' | 'chat' | 'gift' | 'like'): string {
+  const trimmed = text.trim();
+  if (kind === 'gift' || trimmed.length <= TICKER_MAX_CHARS) return trimmed;
+  return `${trimmed.slice(0, TICKER_MAX_CHARS - 1)}…`;
+}
 
 export const TopHeaderAndShelf: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
@@ -17,7 +33,15 @@ export const TopHeaderAndShelf: React.FC = () => {
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
   const honoraryOwner = useDrinkBarStore((s) => s.honoraryOwner ?? null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [clockMs, setClockMs] = useState<number>(() => Date.now());
   const [isOwnerSignActive, setIsOwnerSignActive] = useState<boolean>(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setClockMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // The shop sign carries the honorary owner's name until their time runs out
   useEffect(() => {
@@ -58,7 +82,7 @@ export const TopHeaderAndShelf: React.FC = () => {
 
   return (
     <header
-      className="absolute top-0 left-0 right-0 h-[42px] px-3 border-b-[1.5px] border-[#3B2820]/20 pointer-events-none z-20 flex items-center justify-between gap-2 transition-colors duration-300"
+      className="absolute top-0 left-0 right-0 h-[42px] px-3 border-b-[1.5px] border-[#3B2820]/20 pointer-events-none z-30 flex items-center justify-between gap-2 transition-colors duration-300"
       style={{ backgroundColor: theme.palette.headerBg }}
     >
       {/* Left Brand Title & Done Counter */}
@@ -115,8 +139,12 @@ export const TopHeaderAndShelf: React.FC = () => {
         )}
       </div>
 
-      {/* Right Combined Queue & VIP Status */}
+      {/* Right Real-time Clock + Combined Queue & VIP Status */}
       <div className="flex items-center gap-1.5 shrink-0">
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#FFFDF9] border-[1.5px] border-[#3B2820]/30 px-2 py-[3px] text-[10.5px] font-black leading-none text-[#3B2820] tabular-nums shrink-0">
+          <Clock className="w-3 h-3 text-[#C5834B] shrink-0" strokeWidth={2.5} />
+          {formatClockHms(clockMs)}
+        </span>
         <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFDF9] border-[1.5px] border-[#3B2820]/30 px-2.5 py-[3px] shrink-0">
           <Users className="w-3.5 h-3.5 text-[#3B2820] shrink-0" strokeWidth={2.4} />
           <span className="font-display font-bold text-[13px] leading-none text-[#3B2820]">

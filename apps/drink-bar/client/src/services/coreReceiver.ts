@@ -30,6 +30,8 @@ interface ServerChatPayload {
   rawText?: string;
   avatarUrl?: string;
   userAvatar?: string;
+  followRole?: number;
+  isFollower?: boolean;
 }
 
 interface ServerGiftPayload {
@@ -701,6 +703,8 @@ export class DrinkBarCoreReceiver {
         const nickname = (data.userName || data.uniqueId || 'Guest').trim();
         if (nickname === 'Hệ Thống') return;
         const chatText = data.rawText || data.text || '';
+        const followRole = typeof data.followRole === 'number' ? data.followRole : undefined;
+        const isFollower = Boolean(data.isFollower) || (followRole !== undefined && followRole >= 1);
         this.processNormalizedEvent({
           type: 'CHAT',
           source: 'REAL',
@@ -712,6 +716,8 @@ export class DrinkBarCoreReceiver {
           },
           text: chatText,
           cleanText: chatText,
+          followRole,
+          isFollower,
         });
         this.scheduleImmediateSnapshot();
       });
@@ -817,7 +823,15 @@ export class DrinkBarCoreReceiver {
         const text = event.cleanText || event.text || '';
         if (!text.trim()) return;
         const user = event.user ?? { id: 'anon_guest', nickname: 'Guest' };
-        store.processChat(user, text);
+        const isFollower =
+          Boolean(event.isFollower) ||
+          (typeof event.followRole === 'number' && event.followRole >= 1);
+        store.setLastLiveTicker({
+          kind: 'chat',
+          text: `💬 ${user.nickname}: ${text.trim()}`,
+          ts: event.timestamp || Date.now(),
+        });
+        store.processChat(user, text, isFollower);
         break;
       }
       case 'LIKE': {
@@ -826,6 +840,12 @@ export class DrinkBarCoreReceiver {
         }
         const added = Math.max(1, event.count ?? 1);
         const now = Date.now();
+        const likeWho = event.user?.nickname?.trim() || 'Khách';
+        store.setLastLiveTicker({
+          kind: 'like',
+          text: `❤️ ${likeWho} thả ${added} tim`,
+          ts: now,
+        });
         // Leading-edge immediate reaction: flush first like burst at 0ms, batch rapid follow-up taps within 60ms
         if (this.pendingLikes === 0 && now - this.lastLikeFlushMs >= GAMEPLAY_LIMITS.LIKE_BATCH_INTERVAL_MS) {
           this.lastLikeFlushMs = now;
@@ -840,6 +860,11 @@ export class DrinkBarCoreReceiver {
           const isFollower =
             Boolean(event.isFollower) ||
             (typeof event.followRole === 'number' && event.followRole >= 1);
+          store.setLastLiveTicker({
+            kind: 'join',
+            text: `🟢 ${event.user.nickname} vừa vào quán`,
+            ts: event.timestamp || Date.now(),
+          });
           store.processRoomJoin(event.user, event.source, isFollower);
         }
         break;
@@ -866,6 +891,13 @@ export class DrinkBarCoreReceiver {
       case 'GIFT': {
         const user = event.user ?? { id: `gift_${Date.now()}`, nickname: 'VIP' };
         const coins = Math.max(1, event.coinValue ?? 1);
+        const giftLabel = event.giftName || 'quà';
+        const countPrefix = (event.repeatCount ?? 1) > 1 ? `${event.repeatCount}x ` : '';
+        store.setLastLiveTicker({
+          kind: 'gift',
+          text: `🎁 ${user.nickname} tặng ${countPrefix}${giftLabel} (${coins} xu)`,
+          ts: event.timestamp || Date.now(),
+        });
         store.processGift(user, coins, event.eventId, event.giftName, {
           repeatCount: event.repeatCount,
           isStreakEnd: event.isStreakEnd,

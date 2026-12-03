@@ -52,6 +52,21 @@
   animation: signature-sheen 4.2s ease-in-out infinite;
 }
 
+@keyframes live-ticker-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+.animate-live-ticker {
+  animation: live-ticker-in 260ms ease-out forwards;
+}
+
 @keyframes guest-bob {
   0%,
   100% {

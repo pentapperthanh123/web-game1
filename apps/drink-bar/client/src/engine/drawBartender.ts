@@ -1,4 +1,5 @@
 import { LANG_LA_DANCE } from '@shared/config';
+import { drinkParticles } from './particlePool';
 import { DANCE_CATALOG, DANCE_CUES, getDanceRoutineMs } from '@shared/danceCatalog';
 import type { TtsSubtitleFrame } from '@shared/tts/baristaTtsPlayer';
 import { DREAM_BUBBLE_TIMING, DRINK_BAR_PALETTE, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
@@ -610,8 +611,8 @@ function computeIdlePoseSnapshot(
 
   if (idle.phase === 'SIP_DRINK') {
     const sipPulse = Math.max(0, Math.sin(idle.phaseElapsed * 2.1));
-    reusableIdlePose.bobOffset = sipPulse * 2.0;
-    reusableIdlePose.headTilt = -0.05 * sipPulse;
+    reusableIdlePose.bobOffset = sipPulse * 1.8;
+    reusableIdlePose.headTilt = 0.06 * sipPulse;
     return reusableIdlePose;
   }
 
@@ -639,6 +640,37 @@ function computeIdlePoseSnapshot(
     return reusableIdlePose;
   }
 
+  if (idle.phase === 'OPENING_PREP') {
+    const stretch = Math.sin(clamp01(idle.phaseElapsed / 1.4) * Math.PI);
+    reusableIdlePose.bobOffset = -stretch * 3.5;
+    reusableIdlePose.headTilt = Math.sin(idle.phaseElapsed * 2.5) * 0.06;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'POLISH_CUP') {
+    reusableIdlePose.bobOffset = Math.sin(idle.phaseElapsed * 3.2) * 1.4;
+    reusableIdlePose.headTilt = 0.06 + Math.sin(idle.phaseElapsed * 2.4) * 0.03;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'CHECK_MACHINE') {
+    reusableIdlePose.bobOffset = 2.0 + Math.sin(idle.phaseElapsed * 2.0) * 1.0;
+    reusableIdlePose.headTilt = -0.08 + Math.sin(idle.phaseElapsed * 1.6) * 0.025;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'LOOK_OUTSIDE') {
+    reusableIdlePose.bobOffset = Math.sin(idle.phaseElapsed * 1.4) * 1.0;
+    reusableIdlePose.headTilt = -0.11 + Math.sin(idle.phaseElapsed * 1.1) * 0.03;
+    return reusableIdlePose;
+  }
+
+  if (idle.phase === 'ADJUST_APRON') {
+    reusableIdlePose.bobOffset = Math.abs(Math.sin(elapsedSec * 4.2)) * -1.8;
+    reusableIdlePose.headTilt = Math.sin(elapsedSec * 2.1) * 0.05;
+    return reusableIdlePose;
+  }
+
   if (idle.phase === 'DOZE') {
     const dozeBlend = computeDozeBlend(idle);
     const breathe = Math.sin(elapsedSec * 2.0) * 1.8 * dozeBlend;
@@ -656,6 +688,21 @@ function computeIdlePoseSnapshot(
   }
 
   return reusableIdlePose;
+}
+
+function resolveShakerMultitaskKind(drink: ActiveDrink): 'pearls' | 'ice' | 'cup' {
+  const recipe = RECIPE_MAP[drink.recipeId];
+  const hasPearls =
+    resolveCupPearls(Boolean(recipe.hasBoba) && !drink.noBuiltInPearls, drink.toppings).length > 0;
+  const startProg = resolveShakerMachineStartProgress(drink.recipeId);
+  const shakeT = clamp01((drink.progress - startProg) / Math.max(1, 42 - startProg));
+  if (hasPearls && (drink.iceLevel === 'NONE' || shakeT < 0.5)) {
+    return 'pearls';
+  }
+  if (drink.iceLevel !== 'NONE') {
+    return 'ice';
+  }
+  return 'cup';
 }
 
 export function resolveTargetBaristaX(
@@ -755,7 +802,15 @@ export function resolveTargetBaristaX(
   if (action === 'tool_prep') {
     if (recipe.milkFirstWhisk) return BARISTA_CENTER_X;
     if (isJuiceJuicingSubstep(drink)) return 296;
-    if (drinkUsesShaker(drink)) return 148;
+    if (drinkUsesShaker(drink)) {
+      if (isShakerMachineRunning(drink)) {
+        const task = resolveShakerMultitaskKind(drink);
+        if (task === 'pearls') return 268;
+        if (task === 'ice') return 304;
+        return BARISTA_CENTER_X;
+      }
+      return 148;
+    }
     if (pipeline === 'juice_smoothie') return 296;
     return 408;
   }
@@ -1973,7 +2028,8 @@ export function drawBartenderBody(
       wakeUpProgress,
       dance,
       rushAction,
-      fx
+      fx,
+      activeDrink
     );
   };
 
@@ -2078,6 +2134,8 @@ function drawTurboEnergyAura(
   ctx.restore();
 }
 
+const SPOTLIGHT_ORIGIN_Y = 86;
+
 function drawIdolStageSpotlights(
   ctx: CanvasRenderingContext2D,
   blend: number,
@@ -2089,40 +2147,43 @@ function drawIdolStageSpotlights(
   const swayA = Math.sin(elapsedSec * 4.8) * 34;
   const swayB = Math.cos(elapsedSec * 3.9) * 30;
 
-  // Sakura pink left stage beam
-  const leftGrad = ctx.createLinearGradient(220, 200, 340 + swayA, 660);
-  leftGrad.addColorStop(0, 'rgba(255, 130, 186, 0.88)');
+  // Sakura pink left stage beam (starts cleanly from ceiling edge with soft top fade)
+  const leftGrad = ctx.createLinearGradient(220, SPOTLIGHT_ORIGIN_Y, 340 + swayA, 660);
+  leftGrad.addColorStop(0, 'rgba(255, 130, 186, 0)');
+  leftGrad.addColorStop(0.18, 'rgba(255, 130, 186, 0.85)');
   leftGrad.addColorStop(1, 'rgba(255, 130, 186, 0)');
   ctx.fillStyle = leftGrad;
   ctx.beginPath();
-  ctx.moveTo(205, 200);
-  ctx.lineTo(248, 200);
+  ctx.moveTo(205, SPOTLIGHT_ORIGIN_Y);
+  ctx.lineTo(248, SPOTLIGHT_ORIGIN_Y);
   ctx.lineTo(425 + swayA, 660);
   ctx.lineTo(255 + swayA, 660);
   ctx.closePath();
   ctx.fill();
 
   // Golden center Idol beam
-  const centerGrad = ctx.createLinearGradient(360, 195, 360 + swayB * 0.4, 660);
-  centerGrad.addColorStop(0, 'rgba(255, 224, 120, 0.78)');
+  const centerGrad = ctx.createLinearGradient(360, SPOTLIGHT_ORIGIN_Y, 360 + swayB * 0.4, 660);
+  centerGrad.addColorStop(0, 'rgba(255, 224, 120, 0)');
+  centerGrad.addColorStop(0.18, 'rgba(255, 224, 120, 0.75)');
   centerGrad.addColorStop(1, 'rgba(255, 224, 120, 0)');
   ctx.fillStyle = centerGrad;
   ctx.beginPath();
-  ctx.moveTo(335, 195);
-  ctx.lineTo(385, 195);
+  ctx.moveTo(335, SPOTLIGHT_ORIGIN_Y);
+  ctx.lineTo(385, SPOTLIGHT_ORIGIN_Y);
   ctx.lineTo(445 + swayB * 0.4, 660);
   ctx.lineTo(275 + swayB * 0.4, 660);
   ctx.closePath();
   ctx.fill();
 
   // Sky cyan right stage beam
-  const rightGrad = ctx.createLinearGradient(500, 200, 380 - swayA, 660);
-  rightGrad.addColorStop(0, 'rgba(112, 214, 255, 0.85)');
+  const rightGrad = ctx.createLinearGradient(500, SPOTLIGHT_ORIGIN_Y, 380 - swayA, 660);
+  rightGrad.addColorStop(0, 'rgba(112, 214, 255, 0)');
+  rightGrad.addColorStop(0.18, 'rgba(112, 214, 255, 0.82)');
   rightGrad.addColorStop(1, 'rgba(112, 214, 255, 0)');
   ctx.fillStyle = rightGrad;
   ctx.beginPath();
-  ctx.moveTo(472, 200);
-  ctx.lineTo(515, 200);
+  ctx.moveTo(472, SPOTLIGHT_ORIGIN_Y);
+  ctx.lineTo(515, SPOTLIGHT_ORIGIN_Y);
   ctx.lineTo(465 - swayA, 660);
   ctx.lineTo(295 - swayA, 660);
   ctx.closePath();
@@ -2165,25 +2226,27 @@ function drawPartyHypeSpotlights(
   ctx.globalAlpha = (0.24 + beatPulse * 0.14) * blend;
   const sway = Math.sin(elapsedSec * 4.2) * 28;
 
-  const leftGrad = ctx.createLinearGradient(240, 210, 330 + sway, 660);
-  leftGrad.addColorStop(0, 'rgba(255, 214, 138, 0.82)');
+  const leftGrad = ctx.createLinearGradient(240, SPOTLIGHT_ORIGIN_Y, 330 + sway, 660);
+  leftGrad.addColorStop(0, 'rgba(255, 214, 138, 0)');
+  leftGrad.addColorStop(0.18, 'rgba(255, 214, 138, 0.8)');
   leftGrad.addColorStop(1, 'rgba(255, 214, 138, 0)');
   ctx.fillStyle = leftGrad;
   ctx.beginPath();
-  ctx.moveTo(222, 210);
-  ctx.lineTo(262, 210);
+  ctx.moveTo(222, SPOTLIGHT_ORIGIN_Y);
+  ctx.lineTo(262, SPOTLIGHT_ORIGIN_Y);
   ctx.lineTo(410 + sway, 660);
   ctx.lineTo(250 + sway, 660);
   ctx.closePath();
   ctx.fill();
 
-  const rightGrad = ctx.createLinearGradient(480, 210, 390 - sway, 660);
-  rightGrad.addColorStop(0, 'rgba(174, 226, 244, 0.82)');
+  const rightGrad = ctx.createLinearGradient(480, SPOTLIGHT_ORIGIN_Y, 390 - sway, 660);
+  rightGrad.addColorStop(0, 'rgba(174, 226, 244, 0)');
+  rightGrad.addColorStop(0.18, 'rgba(174, 226, 244, 0.8)');
   rightGrad.addColorStop(1, 'rgba(174, 226, 244, 0)');
   ctx.fillStyle = rightGrad;
   ctx.beginPath();
-  ctx.moveTo(458, 210);
-  ctx.lineTo(498, 210);
+  ctx.moveTo(458, SPOTLIGHT_ORIGIN_Y);
+  ctx.lineTo(498, SPOTLIGHT_ORIGIN_Y);
   ctx.lineTo(470 - sway, 660);
   ctx.lineTo(310 - sway, 660);
   ctx.closePath();
@@ -2556,7 +2619,8 @@ function drawCentralBaristaTorsoAndHead(
   wakeUpProgress = 0,
   dance: DanceMotion | null = null,
   rushAction: RushBanterKind = 'RECRUIT',
-  fx: Readonly<BaristaFxFrame> = NEUTRAL_BARISTA_FX
+  fx: Readonly<BaristaFxFrame> = NEUTRAL_BARISTA_FX,
+  activeDrink: ActiveDrink | null = null
 ): void {
   const dozeBlend = computeDozeBlend(idle);
   const headY = BARISTA_HEAD_Y + bob + dozeBlend * 22;
@@ -2861,7 +2925,8 @@ function drawCentralBaristaTorsoAndHead(
     wakeUpProgress,
     danceFace,
     rushAction,
-    fx
+    fx,
+    activeDrink
   );
   drawExpressionHeadIcons(ctx, fx, elapsedSec);
   if (dance && dance.isDancing && dance.ninjaPhase > 0) drawNinjaHeadExtras(ctx, dance);
@@ -3440,7 +3505,8 @@ function drawCharacterFace(
   wakeUpProgress = 0,
   danceFace: DanceFace | null = null,
   rushAction: RushBanterKind = 'RECRUIT',
-  fx: Readonly<BaristaFxFrame> = NEUTRAL_BARISTA_FX
+  fx: Readonly<BaristaFxFrame> = NEUTRAL_BARISTA_FX,
+  activeDrink: ActiveDrink | null = null
 ): void {
   // Dances keep their own signature face (star wink, deadpan, sunglasses...) over the happy expression
   if (fx.expression !== 'normal' && !(danceFace && fx.expression === 'happy')) {
@@ -3457,12 +3523,35 @@ function drawCharacterFace(
   const isYawning = Boolean(!isExcited && idle?.phase === 'STRETCH_YAWN' && idle.phaseElapsed >= 1.15);
   const isDozing = Boolean(!isExcited && idle?.phase === 'DOZE');
   const isDozingEyesClosed = isDozing && computeDozeBlend(idle) > 0.35 && wakeUpProgress <= 0;
-  const isIdleHappyEyes = Boolean(
+  const isSippingNow = Boolean(
+    !isExcited && idle?.phase === 'SIP_DRINK' && Math.max(0, Math.sin(idle.phaseElapsed * 2.1)) > 0.45
+  );
+  const isBrewFocused = Boolean(
     !isExcited &&
-      (idle?.phase === 'SIP_DRINK' || idle?.phase === 'PET_NEKO' || idle?.phase === 'IDLE_GROOVE')
+      mood === 'BREWING' &&
+      activeDrink &&
+      activeDrink.phase === 'BREWING' &&
+      activeDrink.progress >= 20 &&
+      activeDrink.progress < 42
+  );
+  const isBrewFinishing = Boolean(
+    !isExcited &&
+      mood === 'BREWING' &&
+      activeDrink &&
+      activeDrink.progress >= 84
+  );
+  const isIdleHappyEyes = Boolean(
+    (!isExcited &&
+      (idle?.phase === 'SIP_DRINK' ||
+        idle?.phase === 'PET_NEKO' ||
+        idle?.phase === 'IDLE_GROOVE' ||
+        idle?.phase === 'POLISH_CUP' ||
+        idle?.phase === 'LOOK_OUTSIDE')) ||
+      isBrewFinishing
   );
   const isIdleWaveWink = Boolean(
-    !isExcited && idle?.phase === 'WAVE_CALL' && Math.floor(idle.phaseElapsed * 1.4) % 2 === 1
+    (!isExcited && idle?.phase === 'WAVE_CALL' && Math.floor(idle.phaseElapsed * 1.4) % 2 === 1) ||
+      (isCelebrating && greetingVariant === 3)
   );
   const isStartledWake =
     wakeUpProgress > 0 ||
@@ -3602,6 +3691,21 @@ function drawCharacterFace(
     ctx.fill();
     ctx.lineWidth = 2.2;
     ctx.stroke();
+  } else if (isSippingNow) {
+    // Cute small pursed O-mouth while sipping through the straw
+    ctx.beginPath();
+    ctx.arc(1, 14.5, 2.3, 0, Math.PI * 2);
+    ctx.fillStyle = '#E47B92';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  } else if (isBrewFocused) {
+    // Cute concentrated mouth (small wavy/pursed focus line with tiny cheek focus)
+    ctx.beginPath();
+    ctx.moveTo(-4, 14);
+    ctx.quadraticCurveTo(0, 12.5, 4, 14);
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
   } else if (fx.mouthOpen > TALKING_MOUTH_MIN_OPEN) {
     // Lip-sync: the mouth opens with the voice loudness
     ctx.beginPath();
@@ -3620,6 +3724,40 @@ function drawCharacterFace(
 
 /** Below this mouth openness the normal smile is drawn (quiet frames between words). */
 const TALKING_MOUTH_MIN_OPEN = 0.06;
+
+let greetingVariant: 0 | 1 | 2 | 3 = 0;
+let wasWavingPrevFrame = false;
+let lastToolParticleSec = -1;
+
+function emitGreetingParticles(cx: number, headY: number, variant: 0 | 1 | 2 | 3): void {
+  if (variant === 0) {
+    for (let i = 0; i < 3; i += 1) {
+      drinkParticles.spawnDanceParticle(
+        i % 2 === 0 ? 'star' : 'heart',
+        cx - 32 + i * 24,
+        headY - 10,
+        (i - 1) * 18,
+        -38 - i * 8,
+        6.5,
+        0.9,
+        i % 2 === 0 ? '#F7C95B' : '#F48BA3'
+      );
+    }
+  } else if (variant === 2) {
+    for (let i = 0; i < 2; i += 1) {
+      drinkParticles.spawnDanceParticle(
+        'heart',
+        cx - 8 + i * 16,
+        headY - 6,
+        (i === 0 ? -1 : 1) * 14,
+        -42 - i * 8,
+        7.5,
+        1.0,
+        '#F0788C'
+      );
+    }
+  }
+}
 
 export function drawBartenderForegroundArmsAndSpeech(
   ctx: CanvasRenderingContext2D,
@@ -4350,7 +4488,34 @@ function drawCentralBaristaArms(
 
   if (!action || !drink) {
     if (isWaving) {
-      const waveOffset = Math.sin(elapsedSec * 5.2) * 10;
+      if (!wasWavingPrevFrame) {
+        greetingVariant = Math.floor(Math.random() * 4) as 0 | 1 | 2 | 3;
+        emitGreetingParticles(cx, headY, greetingVariant);
+      }
+      wasWavingPrevFrame = true;
+
+      if (greetingVariant === 1) {
+        // Polite café bow: both hands tucked gently in front of apron
+        const bowDip = Math.sin(elapsedSec * 4) * 2;
+        const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 14, torsoY + 52 + bowDip, -1);
+        const armR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 14, torsoY + 52 + bowDip, 1);
+        drawHandCircle(ctx, armL.x, armL.y);
+        drawHandCircle(ctx, armR.x, armR.y);
+        return;
+      }
+
+      if (greetingVariant === 2) {
+        // Finger-heart pose: right hand raised near chest/cheek with tiny heart
+        const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 34, torsoY + 50 + bob, -1);
+        drawHandCircle(ctx, armL.x, armL.y);
+        const armR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 24, headY + 26 + bob, 1);
+        drawHandCircle(ctx, armR.x, armR.y);
+        return;
+      }
+
+      // Variant 0 (energetic wave) & Variant 3 (friendly wink + wave)
+      const waveSpeed = greetingVariant === 0 ? 7.2 : 4.8;
+      const waveOffset = Math.sin(elapsedSec * waveSpeed) * 11;
       const leftHandX = cx - 48 + waveOffset;
       const leftHandY = headY + 8;
       const armEnd3 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, leftHandX, leftHandY, -1);
@@ -4362,6 +4527,7 @@ function drawCentralBaristaArms(
       drawHandCircle(ctx, armEnd4.x, armEnd4.y);
       return;
     }
+    wasWavingPrevFrame = false;
 
     drawIdleBaristaArms(
       ctx,
@@ -4560,26 +4726,54 @@ function drawIdleBaristaArms(
 function drawIdleMiniSipCup(
   ctx: CanvasRenderingContext2D,
   cupX: number,
-  cupY: number
+  cupY: number,
+  tiltRad: number,
+  sipPulse: number,
+  rawSin: number
 ): void {
   ctx.save();
-  // Cute mini boba cup with straw
+  ctx.translate(cupX, cupY);
+  ctx.rotate(tiltRad);
+
+  // Cute mini boba cup
   ctx.beginPath();
-  ctx.moveTo(cupX - 9, cupY - 12);
-  ctx.lineTo(cupX + 9, cupY - 12);
-  ctx.lineTo(cupX + 7, cupY + 12);
-  ctx.lineTo(cupX - 7, cupY + 12);
+  ctx.moveTo(-9, -12);
+  ctx.lineTo(9, -12);
+  ctx.lineTo(7, 12);
+  ctx.lineTo(-7, 12);
   ctx.closePath();
   ctx.fillStyle = '#F7DFC2';
   ctx.fill();
+
+  // Slightly undulating milk-tea level inside the cup while sipping
+  const levelDrop = sipPulse * 1.8;
+  const waveY = -6 + levelDrop + Math.sin(sipPulse * Math.PI * 2) * 0.7;
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = '#DFBA90';
+  ctx.beginPath();
+  ctx.moveTo(-10, waveY);
+  ctx.quadraticCurveTo(0, waveY - 1.2, 10, waveY);
+  ctx.lineTo(10, 14);
+  ctx.lineTo(-10, 14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.moveTo(-9, -12);
+  ctx.lineTo(9, -12);
+  ctx.lineTo(7, 12);
+  ctx.lineTo(-7, 12);
+  ctx.closePath();
   ctx.lineWidth = 2.0;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
 
-  // Straw pointing up toward mouth
+  // Straw angled to touch the pursed mouth edge cleanly without piercing above
   ctx.beginPath();
-  ctx.moveTo(cupX - 1, cupY - 12);
-  ctx.lineTo(cupX - 4, cupY - 23);
+  ctx.moveTo(-1.5, -12);
+  ctx.lineTo(-5.5, -21);
   ctx.lineWidth = 2.6;
   ctx.strokeStyle = '#F0788C';
   ctx.stroke();
@@ -4587,11 +4781,23 @@ function drawIdleMiniSipCup(
   // Tiny tapioca pearls inside
   ctx.fillStyle = '#3B2820';
   ctx.beginPath();
-  ctx.arc(cupX - 2.5, cupY + 7, 1.7, 0, Math.PI * 2);
-  ctx.arc(cupX + 2.5, cupY + 7, 1.7, 0, Math.PI * 2);
-  ctx.arc(cupX, cupY + 4.5, 1.7, 0, Math.PI * 2);
+  ctx.arc(-2.5, 7, 1.7, 0, Math.PI * 2);
+  ctx.arc(2.5, 7, 1.7, 0, Math.PI * 2);
+  ctx.arc(0, 4.5, 1.7, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+
+  // Satisfied sparkle/note floating up right after finishing a sip
+  if (rawSin < -0.15 && rawSin > -0.75) {
+    const floatT = (-rawSin - 0.15) / 0.6;
+    ctx.save();
+    ctx.globalAlpha = Math.sin(floatT * Math.PI);
+    ctx.font = '900 10px "Nunito", sans-serif';
+    ctx.fillStyle = '#F0788C';
+    ctx.textAlign = 'center';
+    ctx.fillText('♪', cupX + 14, cupY - 14 - floatT * 12);
+    ctx.restore();
+  }
 }
 
 function drawIdlePinkPhone(
@@ -4677,13 +4883,15 @@ function drawIdlePhaseArms(
 
   if (phase === 'SIP_DRINK') {
     const t = idle?.phaseElapsed ?? elapsedSec;
-    const sipLift = Math.max(0, Math.sin(t * 2.1)) * 10;
-    const cupX = cx + 10;
-    const cupY = headY + 34 - sipLift;
+    const rawSin = Math.sin(t * 2.1);
+    const sipPulse = Math.max(0, rawSin);
+    const cupX = cx + 11;
+    const cupY = headY + 46 - sipPulse * 8;
+    const tiltRad = -0.16 * (0.4 + 0.6 * sipPulse);
     const handL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 32, hipY + 2, -1);
     drawHandCircle(ctx, handL.x, handL.y);
-    drawIdleMiniSipCup(ctx, cupX, cupY);
-    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cupX + 9, cupY + 2, 1, 112);
+    drawIdleMiniSipCup(ctx, cupX, cupY, tiltRad, sipPulse, rawSin);
+    const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cupX + 8, cupY + 3, 1, 112);
     drawHandCircle(ctx, handR.x, handR.y);
     return;
   }
@@ -4722,6 +4930,66 @@ function drawIdlePhaseArms(
     drawHandCircle(ctx, handL.x, handL.y);
     const handR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 40, rightShoulderY + 12, 1);
     drawHandCircle(ctx, handR.x, handR.y);
+    return;
+  }
+
+  if (phase === 'OPENING_PREP') {
+    const t = idle?.phaseElapsed ?? 0;
+    const stretch = Math.sin(clamp01(t / 1.4) * Math.PI) * 14;
+    const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 34, leftShoulderY - 12 - stretch, -1);
+    const armR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 34, rightShoulderY - 12 - stretch, 1);
+    drawHandCircle(ctx, armL.x, armL.y);
+    drawHandCircle(ctx, armR.x, armR.y);
+    return;
+  }
+
+  if (phase === 'POLISH_CUP') {
+    const rub = Math.sin(elapsedSec * 6.4) * 5;
+    const cupX = cx + 6;
+    const cupY = torsoY + 40;
+    const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cupX - 10, cupY + 4, -1);
+    drawHandCircle(ctx, armL.x, armL.y);
+    // Mini glass being polished + sparkle
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cupX - 7, cupY - 10);
+    ctx.lineTo(cupX + 7, cupY - 10);
+    ctx.lineTo(cupX + 5, cupY + 10);
+    ctx.lineTo(cupX - 5, cupY + 10);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(224, 247, 255, 0.72)';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+    ctx.restore();
+    const armR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cupX + 4 + rub, cupY - 2, 1);
+    drawHandCircle(ctx, armR.x, armR.y);
+    return;
+  }
+
+  if (phase === 'CHECK_MACHINE') {
+    const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 32, hipY + 2, -1);
+    drawHandCircle(ctx, armL.x, armL.y);
+    const armR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 36, torsoY + 38, 1);
+    drawHandCircle(ctx, armR.x, armR.y);
+    return;
+  }
+
+  if (phase === 'LOOK_OUTSIDE') {
+    const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 26, hipY + 4, -1);
+    const armR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 26, hipY + 4, 1);
+    drawHandCircle(ctx, armL.x, armL.y);
+    drawHandCircle(ctx, armR.x, armR.y);
+    return;
+  }
+
+  if (phase === 'ADJUST_APRON') {
+    const tap = Math.abs(Math.sin(elapsedSec * 4.2)) * 3;
+    const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, cx - 10, torsoY + 46, -1);
+    const armR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, cx + 30, counterSurfaceY - 3 - tap, 1);
+    drawHandCircle(ctx, armL.x, armL.y);
+    drawHandCircle(ctx, armR.x, armR.y);
     return;
   }
 
@@ -6705,12 +6973,87 @@ function drawShakerMachineStep(
   const beat = resolveShakerLoadBeat(drink);
 
   if (beat === null) {
-    // Machine running: left hand rests on the machine's right edge, right hand taps the counter
-    const rest = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, BAR_STATION_COORDS.SHAKER_MACHINE_RIGHT_X, shakerCy + P.REST_DY, -1);
-    drawHandCircle(ctx, rest.x, rest.y);
-    const tapY = STAGE_METRICS.COUNTER_TOP_Y - 4 - Math.abs(Math.sin(elapsedSec * freq * 0.5)) * P.TAP_LIFT_PX;
-    const tap = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, P.TAP_X, tapY, 1);
-    drawHandCircle(ctx, tap.x, tap.y);
+    // Shaker motion lines + cool frost mist around the active shaker machine
+    const shakerCx = BAR_STATION_COORDS.SHAKER_RIGHT_CLAMP_X;
+    const shakerCy = BAR_STATION_COORDS.SHAKER_CLAMPED_CENTER_Y;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.72)';
+    ctx.lineWidth = 1.6;
+    const arcPulse = Math.sin(elapsedSec * 12) * 3;
+    ctx.beginPath();
+    ctx.arc(shakerCx - 26, shakerCy + arcPulse, 8, Math.PI * 0.75, Math.PI * 1.25);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(shakerCx + 26, shakerCy - arcPulse, 8, -Math.PI * 0.25, Math.PI * 0.25);
+    ctx.stroke();
+    ctx.restore();
+    if (elapsedSec - lastToolParticleSec >= 0.38) {
+      lastToolParticleSec = elapsedSec;
+      drinkParticles.spawnDanceParticle(
+        'sparkle',
+        shakerCx + (Math.random() - 0.5) * 24,
+        shakerCy - 14,
+        (Math.random() - 0.5) * 14,
+        -20,
+        3.8,
+        0.5,
+        '#E0F2FE'
+      );
+    }
+
+    // While the frog/shaker machine shakes on its own, the barista multitasks at the counter (pearls / ice / cup)
+    const task = resolveShakerMultitaskKind(drink);
+    if (task === 'pearls') {
+      const ladlePearls = resolveCupPearls(
+        Boolean(recipe.hasBoba) && !drink.noBuiltInPearls,
+        drink.toppings
+      );
+      const pearlBin = resolveToppingTraySlot(ladlePearls[0] ?? 'boba_pearls');
+      const armL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, pearlBin.x - 10, pearlBin.y + 14, -1);
+      drawHandCircle(ctx, armL.x, armL.y);
+
+      const scoopCycle = (Math.sin(elapsedSec * 5.6) + 1) * 0.5;
+      const startX = pearlBin.x;
+      const endX = CUP1_CX + 4;
+      const startY = pearlBin.y - 4;
+      const endY = CUP_TOP_Y - 18;
+      const scoopX = startX + (endX - startX) * scoopCycle;
+      const scoopY = startY + (endY - startY) * scoopCycle - Math.sin(scoopCycle * Math.PI) * 18;
+      const bobaHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, scoopX, scoopY, 1);
+      const ladleFill = TOPPING_SWATCH[ladlePearls[0] ?? 'boba_pearls'].fill;
+      drawBobaLadleScoopAction(ctx, bobaHand.x, bobaHand.y, scoopCycle > 0.72, elapsedSec, ladleFill);
+      return;
+    }
+
+    if (task === 'ice') {
+      const binLeft = drawCartoonArm(
+        ctx,
+        leftShoulderX,
+        leftShoulderY,
+        BAR_STATION_COORDS.ICE_BIN_X - 6,
+        STAGE_METRICS.COUNTER_TOP_Y - 24,
+        -1
+      );
+      drawHandCircle(ctx, binLeft.x, binLeft.y);
+
+      const scoopCycle = (Math.sin(elapsedSec * 5.6) + 1) * 0.5;
+      const startX = BAR_STATION_COORDS.ICE_BIN_X + 8;
+      const endX = CUP1_CX + 4;
+      const startY = STAGE_METRICS.COUNTER_TOP_Y - 22;
+      const endY = CUP_TOP_Y - 18;
+      const scoopX = startX + (endX - startX) * scoopCycle;
+      const scoopY = startY + (endY - startY) * scoopCycle - Math.sin(scoopCycle * Math.PI) * 18;
+      const iceHand = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, scoopX, scoopY, 1);
+      drawIceScoopAndCubes(ctx, iceHand.x, iceHand.y, 1, true, scoopCycle > 0.72, elapsedSec);
+      return;
+    }
+
+    // No pearls or ice: steady and prep the cup at the center coaster while waiting for the shaker
+    const steadyL = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, CUP1_CX - 18, CUP_TOP_Y + 26, -1);
+    drawHandCircle(ctx, steadyL.x, steadyL.y);
+    const prepTap = Math.sin(elapsedSec * freq * 0.6) * 3;
+    const steadyR = drawCartoonArm(ctx, rightShoulderX, rightShoulderY, CUP1_CX + 18, CUP_TOP_Y + 22 + prepTap, 1);
+    drawHandCircle(ctx, steadyR.x, steadyR.y);
     return;
   }
 
@@ -6807,6 +7150,19 @@ function drawStep2PrepAction(
   }
 
   if (recipe.recipeType === 'juice_smoothie') {
+    if (elapsedSec - lastToolParticleSec >= 0.35) {
+      lastToolParticleSec = elapsedSec;
+      drinkParticles.spawnDanceParticle(
+        'sparkle',
+        BAR_STATION_COORDS.JUICER_X + 36,
+        STAGE_METRICS.COUNTER_TOP_Y - 12,
+        (Math.random() - 0.5) * 18,
+        -26,
+        4.2,
+        0.55,
+        recipe.baseColor
+      );
+    }
     const juicerCx = BAR_STATION_COORDS.JUICER_X;
     const counterBaseY = STAGE_METRICS.COUNTER_TOP_Y + 14;
     const pressBob = Math.abs(Math.sin(elapsedSec * freq)) * 4.5;
@@ -6833,6 +7189,19 @@ function drawStep2PrepAction(
   if (recipe.recipeType === 'matcha') {
     const bowlX = MATCHA_CHAWAN_COUNTER_X;
     const bowlBottomY = MATCHA_CHAWAN_COUNTER_BOTTOM_Y;
+    if (elapsedSec - lastToolParticleSec >= 0.32) {
+      lastToolParticleSec = elapsedSec;
+      drinkParticles.spawnDanceParticle(
+        'sparkle',
+        bowlX + (Math.random() - 0.5) * 18,
+        bowlBottomY - 18,
+        (Math.random() - 0.5) * 14,
+        -22,
+        4.2,
+        0.55,
+        '#A7D397'
+      );
+    }
 
     const armEnd52 = drawCartoonArm(ctx, leftShoulderX, leftShoulderY, bowlX - 22, bowlBottomY - 12, -1);
     drawHandCircle(ctx, armEnd52.x, armEnd52.y);

@@ -13,9 +13,12 @@ const CompactActiveBrewBar: React.FC<{
   specialName?: string;
   pct: number;
   language: Language;
-}> = React.memo(({ nickname, recipeId, specialName, pct, language }) => {
+  hasVipBadge?: boolean;
+  hasFollowerBadge?: boolean;
+}> = React.memo(({ nickname, recipeId, specialName, pct, language, hasVipBadge, hasFollowerBadge }) => {
   const recipeShort = specialName || getRecipeLabel(recipeId, language, true);
   const barColor = RECIPE_MAP[recipeId].baseColor;
+  const activeBadge = hasVipBadge ? '👑 ' : hasFollowerBadge ? '❤️ ' : '';
 
   return (
     <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
@@ -25,7 +28,10 @@ const CompactActiveBrewBar: React.FC<{
             className="w-2.5 h-2.5 rounded-full border-[1.5px] border-[#3B2820] shrink-0"
             style={{ backgroundColor: barColor }}
           />
-          <span className="text-[#2B1B15] truncate">{nickname}</span>
+          <span className="text-[#2B1B15] truncate">
+            {activeBadge}
+            {nickname}
+          </span>
           <span className="text-[#7A3548] text-[11px] font-black shrink-0">
             · {recipeShort}
           </span>
@@ -76,6 +82,9 @@ const NextQueueStrip: React.FC<{
         {visibleQueue.map((order, index) => {
           const isTopOne = index === 0 && order.isSignature;
           const swatch = RECIPE_MAP[order.recipeId].baseColor;
+          const hasVip = order.isVip || Boolean(order.hasVipBadge);
+          const hasFollower = Boolean(order.hasFollowerBadge);
+          const customerBadge = hasVip ? '👑 ' : hasFollower ? '❤️ ' : '';
           const chipTone = order.isVip
             ? 'bg-[#FFF5D6] border-[#3B2820]/70'
             : 'bg-[#FFFDF9] border-[#3B2820]/25';
@@ -91,6 +100,7 @@ const NextQueueStrip: React.FC<{
                   style={{ backgroundColor: swatch }}
                 />
                 <span className="text-[10px] font-black text-[#3B2820] truncate">
+                  {customerBadge}
                   {/* 🎲 = the bar picked this drink (quick random order) */}
                   {order.isHousePick && '🎲 '}
                   {order.user.nickname}
@@ -116,6 +126,12 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
   const hasActiveDrink = useDrinkBarStore((s) => s.activeDrink !== null);
   const activeNickname = useDrinkBarStore((s) => s.activeDrink?.user.nickname ?? '');
+  const activeHasVipBadge = useDrinkBarStore((s) =>
+    Boolean(s.activeDrink?.isVip || s.activeDrink?.hasVipBadge)
+  );
+  const activeHasFollowerBadge = useDrinkBarStore((s) =>
+    Boolean(s.activeDrink?.hasFollowerBadge)
+  );
   const activeRecipeId = useDrinkBarStore((s) => s.activeDrink?.recipeId ?? 'matcha');
   const activeSpecialName = useDrinkBarStore((s) => s.activeDrink?.secretComboName);
   const activePct = useDrinkBarStore((s) => {
@@ -133,7 +149,7 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
   return (
     <section
       aria-label="Docked active brew strip"
-      className="absolute top-[42px] left-0 right-0 pointer-events-none z-20 flex flex-col"
+      className="absolute top-[42px] left-0 right-0 pointer-events-none z-30 flex flex-col"
     >
       {/* Tier 2: Docked Active Brew + Next-Up Strip */}
       <div
@@ -148,6 +164,8 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
               specialName={activeSpecialName}
               pct={activePct}
               language={language}
+              hasVipBadge={activeHasVipBadge}
+              hasFollowerBadge={activeHasFollowerBadge}
             />
           ) : (
             <div

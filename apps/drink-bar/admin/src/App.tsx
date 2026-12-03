@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Coffee,
   Crown,
   Eye,
@@ -7,13 +8,18 @@ import {
   Hand,
   PauseCircle,
   PlayCircle,
+  RotateCcw,
+  SkipForward,
   Sparkles,
+  Trash2,
   UserCheck,
   UserX,
   Users,
+  Zap,
 } from 'lucide-react';
 import {
   DEFAULT_DRINK_BAR_CONFIG,
+  DEFAULT_TIKTOK_USERNAME,
   DRINK_BAR_STORAGE_KEYS,
   ROOM_JOIN_GREETING_RULES,
 } from '@shared/config';
@@ -392,21 +398,58 @@ export const App: React.FC = () => {
                   {msg.adminSubtitle}
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (tiktokStatus.status === 'CONNECTED') {
+                    drinkBarAdminBridge.disconnectTikTok();
+                    return;
+                  }
+                  const storedId =
+                    typeof window !== 'undefined'
+                      ? localStorage.getItem(DRINK_BAR_STORAGE_KEYS.LAST_TIKTOK_ID)
+                      : null;
+                  const target = (storedId || DEFAULT_TIKTOK_USERNAME).trim();
+                  if (target) {
+                    void drinkBarAdminBridge.connectTikTok(target);
+                  }
+                }}
+                disabled={
+                  tiktokStatus.status === 'CONNECTING' ||
+                  tiktokStatus.status === 'RECONNECTING'
+                }
+                className={`bar-btn px-2 py-0.5 text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors disabled:opacity-60 ${
+                  tiktokStatus.status === 'CONNECTED'
+                    ? 'bg-[#FAD7DC] hover:bg-[#F5C0C8] text-[#8E2536]'
+                    : 'bg-[#A6D3A0] hover:bg-[#93C78C] text-[#1D4B28]'
+                }`}
+              >
+                <Zap className="w-3 h-3 shrink-0" />
+                <span>
+                  {tiktokStatus.status === 'CONNECTED'
+                    ? config.language === 'EN'
+                      ? 'Disconnect'
+                      : 'Ngắt LIVE'
+                    : config.language === 'EN'
+                      ? 'Connect LIVE'
+                      : 'Kết nối LIVE'}
+                </span>
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
               <button
                 type="button"
                 onClick={handleToggleJoinGreeting}
                 aria-pressed={isJoinGreetingEnabled}
                 title={msg.btnJoinGreetingTitle}
-                className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                className={`bar-btn px-2 py-0.5 text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
                   isJoinGreetingEnabled
                     ? 'bg-[#FFE7B3] hover:bg-[#FDD889] text-[#7A4400]'
                     : 'bg-[#FFFDF9] hover:bg-[#F5E8D8] text-[#7A5F52]'
                 }`}
               >
-                <Hand className="w-3.5 h-3.5 shrink-0" />
+                <Hand className="w-3 h-3 shrink-0" />
                 <span>
                   {isJoinGreetingEnabled ? msg.btnJoinGreetingOn : msg.btnJoinGreetingOff}
                 </span>
@@ -417,16 +460,16 @@ export const App: React.FC = () => {
                 onClick={handleToggleIdleAutoOrder}
                 aria-pressed={Boolean(config.idleAutoOrderEnabled)}
                 title={msg.btnIdleAutoOrderTitle}
-                className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                className={`bar-btn px-2 py-0.5 text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
                   config.idleAutoOrderEnabled
                     ? 'bg-[#CBEAD2] hover:bg-[#B6E0BF] text-[#245B3A]'
                     : 'bg-[#FFFDF9] hover:bg-[#F5E8D8] text-[#7A5F52]'
                 }`}
               >
                 {config.idleAutoOrderEnabled ? (
-                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                  <UserCheck className="w-3 h-3 shrink-0" />
                 ) : (
-                  <UserX className="w-3.5 h-3.5 shrink-0" />
+                  <UserX className="w-3 h-3 shrink-0" />
                 )}
                 <span>
                   {config.idleAutoOrderEnabled
@@ -439,16 +482,16 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={handleToggleOrdersPaused}
                 aria-pressed={Boolean(config.ordersPaused)}
-                className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                className={`bar-btn px-2 py-0.5 text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
                   config.ordersPaused
                     ? 'bg-[#CBEAD2] hover:bg-[#B6E0BF] text-[#245B3A]'
                     : 'bg-[#FAD7DC] hover:bg-[#F5C0C8] text-[#8E2536]'
                 }`}
               >
                 {config.ordersPaused ? (
-                  <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                  <PlayCircle className="w-3 h-3 shrink-0" />
                 ) : (
-                  <PauseCircle className="w-3.5 h-3.5 shrink-0" />
+                  <PauseCircle className="w-3 h-3 shrink-0" />
                 )}
                 <span>{config.ordersPaused ? msg.btnResumeOrders : msg.btnPauseOrders}</span>
               </button>
@@ -457,45 +500,94 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={handleTogglePreview}
                 aria-pressed={isPreviewVisible}
-                className={`bar-btn px-2.5 py-1 text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                className={`bar-btn px-2 py-0.5 text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
                   isPreviewVisible
                     ? 'bg-[#D9F0F6] hover:bg-[#C3E7F0] text-[#235463]'
                     : 'bg-[#FFF1C2] hover:bg-[#FCE397] text-[#3B2820]'
                 }`}
               >
                 {isPreviewVisible ? (
-                  <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                  <EyeOff className="w-3 h-3 shrink-0" />
                 ) : (
-                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <Eye className="w-3 h-3 shrink-0" />
                 )}
                 <span>{isPreviewVisible ? msg.btnHidePreview : msg.btnShowPreview}</span>
               </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#FFFDF9] border-2 border-[#3B2820] text-[11px] font-black inline-flex items-center gap-1 max-w-full">
-              <Sparkles className="w-3 h-3 text-[#C5834B] shrink-0" />
-              <span className="text-[#7A5F52] shrink-0">{msg.telemetryNow}:</span>
-              <span className="truncate">{activeSummary}</span>
-            </span>
-
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#CBEAD2] border-2 border-[#3B2820] text-[11px] font-black inline-flex items-center gap-1">
-              <Users className="w-3 h-3 text-[#245B3A]" />
-              <span>
-                {msg.telemetryQueue}: {totalQueue}
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-2.5 py-0.5 rounded-lg bg-[#FFFDF9] border-2 border-[#3B2820] text-[11px] font-black inline-flex items-center gap-1 max-w-full">
+                <Sparkles className="w-3 h-3 text-[#C5834B] shrink-0" />
+                <span className="text-[#7A5F52] shrink-0">{msg.telemetryNow}:</span>
+                <span className="truncate">{activeSummary}</span>
               </span>
-              {vipCount > 0 && (
-                <span className="text-[#8A5200] font-black">(VIP {vipCount})</span>
-              )}
-            </span>
 
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#FFF1C2] border-2 border-[#3B2820] text-[11px] font-black inline-flex items-center gap-1">
-              <Crown className="w-3 h-3 text-[#B57400]" />
-              <span>
-                {msg.telemetryDone}: {liveSnapshot?.todayDoneCount ?? 0}
+              <span className="px-2.5 py-0.5 rounded-lg bg-[#CBEAD2] border-2 border-[#3B2820] text-[11px] font-black inline-flex items-center gap-1">
+                <Users className="w-3 h-3 text-[#245B3A]" />
+                <span>
+                  {msg.telemetryQueue}: {totalQueue}
+                </span>
+                {vipCount > 0 && (
+                  <span className="text-[#8A5200] font-black">(VIP {vipCount})</span>
+                )}
               </span>
-            </span>
+
+              <span className="px-2.5 py-0.5 rounded-lg bg-[#FFF1C2] border-2 border-[#3B2820] text-[11px] font-black inline-flex items-center gap-1">
+                <Crown className="w-3 h-3 text-[#B57400]" />
+                <span>
+                  {msg.telemetryDone}: {liveSnapshot?.todayDoneCount ?? 0}
+                </span>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => drinkBarAdminBridge.emitAdminAction('COMPLETE_NOW')}
+                className="bar-btn bg-[#CBEAD2] hover:bg-[#B6E0BF] px-2 py-0.5 text-[10px] font-black text-[#3B2820] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <CheckCircle2 className="w-3 h-3 shrink-0 text-[#245B3A]" />
+                <span>{msg.btnCompleteNow}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => drinkBarAdminBridge.emitAdminAction('ADD_TOPPING')}
+                className="bar-btn bg-[#FFF1C2] hover:bg-[#FCE397] px-2 py-0.5 text-[10px] font-black text-[#3B2820] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3 shrink-0 text-[#B57400]" />
+                <span>{msg.btnAddTopping}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => drinkBarAdminBridge.emitAdminAction('NEXT_CUSTOMER')}
+                className="bar-btn bg-[#FDE0C6] hover:bg-[#FBD1AA] px-2 py-0.5 text-[10px] font-black text-[#3B2820] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <SkipForward className="w-3 h-3 shrink-0 text-[#9A4E1A]" />
+                <span>{msg.btnNextCustomer}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => drinkBarAdminBridge.emitAdminAction('CLEAR_SHELF')}
+                className="bar-btn bg-[#F5E7D6] hover:bg-[#EAD6BE] px-2 py-0.5 text-[10px] font-black text-[#3B2820] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3 shrink-0 text-[#7A5F52]" />
+                <span>{msg.btnClearShelf}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => drinkBarAdminBridge.emitAdminAction('RESET_DEFAULT')}
+                className="bar-btn bg-[#FAD7DC] hover:bg-[#F5C0C8] px-2 py-0.5 text-[10px] font-black text-[#8E2536] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3 shrink-0 text-[#8E2536]" />
+                <span>{msg.btnResetDefault}</span>
+              </button>
+            </div>
           </div>
         </header>
 

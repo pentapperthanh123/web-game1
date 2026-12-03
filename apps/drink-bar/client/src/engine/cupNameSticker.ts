@@ -72,7 +72,7 @@ function resolveCachedNames(drink: ActiveDrink, language: Language): { sticker: 
 
 function resolveStickerTier(drink: ActiveDrink): StickerTier {
   if (drink.isSignature) return 'SIGNATURE';
-  if (drink.isVip || drink.isGlowUpgraded) return 'VIP';
+  if (drink.isVip || drink.isGlowUpgraded || drink.hasVipBadge) return 'VIP';
   return 'NORMAL';
 }
 
@@ -176,7 +176,14 @@ export function drawUnderCupNamePill(
 
   const tier = resolveStickerTier(drink);
   const style = STICKER_STYLES[tier];
-  const prefix = tier === 'SIGNATURE' ? '★ ' : '';
+  let prefix = '';
+  if (tier === 'SIGNATURE') {
+    prefix = '★ ';
+  } else if (drink.isVip || drink.hasVipBadge) {
+    prefix = '👑 ';
+  } else if (drink.hasFollowerBadge) {
+    prefix = '❤️ ';
+  }
   const display = `${prefix}${pill}`;
 
   ctx.save();
