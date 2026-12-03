@@ -4,7 +4,7 @@ import { MENU_TAB_CYCLE_MS } from '@shared/config';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getDanceDisplayName, getMessages } from '@shared/i18n';
 import { DRINK_CATEGORIES, getRecipesByCategory } from '@shared/recipes';
-import { getDrinkBarTheme } from '@shared/themes';
+import { getDrinkBarTheme, type ThemeBoardCapVariant } from '@shared/themes';
 import { ToppingProductThumb } from '@shared/ToppingProductThumb';
 import { TOPPING_LIST } from '@shared/toppings';
 import type { DanceStyle } from '@shared/types';
@@ -113,6 +113,30 @@ const BoardSnowCap: React.FC = () => (
   </svg>
 );
 
+/** Delicate peach-blossom & gold-petal garland along a wall board's top edge. */
+const BoardTetBlossomCap: React.FC = () => (
+  <svg
+    viewBox="0 0 200 18"
+    preserveAspectRatio="none"
+    fill="none"
+    aria-hidden="true"
+    className="pointer-events-none absolute -top-[7px] left-[3px] right-[3px] w-[calc(100%-6px)] h-[14px] z-20 overflow-visible"
+  >
+    <path d="M12 10 Q100 3 188 10" stroke="#7A4E38" strokeWidth="2.4" strokeLinecap="round" />
+    <circle cx="28" cy="7" r="4.5" fill="#FF9EB5" stroke={BOARD_OUTLINE} strokeWidth="1.8" />
+    <circle cx="28" cy="7" r="1.7" fill="#F6C85F" />
+    <circle cx="100" cy="4.5" r="5" fill="#FFE89E" stroke={BOARD_OUTLINE} strokeWidth="1.8" />
+    <circle cx="100" cy="4.5" r="1.9" fill="#DF5550" />
+    <circle cx="172" cy="7" r="4.5" fill="#FF9EB5" stroke={BOARD_OUTLINE} strokeWidth="1.8" />
+    <circle cx="172" cy="7" r="1.7" fill="#F6C85F" />
+  </svg>
+);
+
+const BOARD_CAP_COMPONENTS: Partial<Record<ThemeBoardCapVariant, React.FC>> = {
+  snow: BoardSnowCap,
+  tet_blossom: BoardTetBlossomCap,
+};
+
 interface CafeBoardProps {
   title: string;
   Icon: LucideIcon;
@@ -124,7 +148,7 @@ interface CafeBoardProps {
   bodyFrom: string;
   bodyTo: string;
   dashedBorderColor: string;
-  hasSnowCap?: boolean;
+  boardCap?: ThemeBoardCapVariant;
   size?: 'sm' | 'md';
   /** Tight body: thinner padding and no stitched inner border (for boards whose rows carry their own outline). */
   isCompactBody?: boolean;
@@ -142,15 +166,16 @@ const CafeBoard: React.FC<CafeBoardProps> = ({
   bodyFrom,
   bodyTo,
   dashedBorderColor,
-  hasSnowCap = false,
+  boardCap = 'none',
   size = 'md',
   isCompactBody = false,
   children,
 }) => {
   const isSmall = size === 'sm';
+  const BoardCapOverlay = BOARD_CAP_COMPONENTS[boardCap];
   return (
     <div className="relative z-10">
-      {hasSnowCap && <BoardSnowCap />}
+      {BoardCapOverlay && <BoardCapOverlay />}
       <div
         className="relative rounded-[14px] border-[2.2px] border-[#3B2820] shadow-[0_3px_0_#3B2820,0_8px_14px_rgba(181,115,120,0.22)] overflow-hidden"
         style={{ backgroundImage: `linear-gradient(180deg, ${bodyFrom}, ${bodyTo})` }}
@@ -202,7 +227,7 @@ export const LeftCtaGuidePanel: React.FC = () => {
   const [slideIndex, setSlideIndex] = useState<number>(0);
   const msg = getMessages(language);
   const theme = getDrinkBarTheme(themeId);
-  const hasSnowCaps = theme.decorations.snowCaps;
+  const boardCap = theme.slots.boardCap;
 
   // Auto-flip through the tabs (orders never move the board)
   useEffect(() => {
@@ -232,7 +257,7 @@ export const LeftCtaGuidePanel: React.FC = () => {
             bodyFrom={theme.palette.boardBodyFrom}
             bodyTo={theme.palette.boardBodyTo}
             dashedBorderColor={theme.palette.boardDashedBorder}
-            hasSnowCap={hasSnowCaps}
+            boardCap={boardCap}
           >
             <div className="space-y-1">
               {/* Category name + slide dots */}
@@ -335,7 +360,7 @@ export const LeftCtaGuidePanel: React.FC = () => {
           bodyFrom={theme.palette.boardBodyFrom}
           bodyTo={theme.palette.boardBodyTo}
           dashedBorderColor={theme.palette.boardDashedBorder}
-          hasSnowCap={hasSnowCaps}
+          boardCap={boardCap}
           isCompactBody
         >
           {/* Each row: the real gift that starts the dance + the dance name (same names as the Admin buttons) */}

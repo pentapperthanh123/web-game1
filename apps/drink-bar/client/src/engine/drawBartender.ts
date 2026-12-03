@@ -139,7 +139,7 @@ import {
 } from './drawDanceHands';
 import { drawAptEffects, drawCupidEffects, drawDanceFace, drawHorseRideEffects, drawIdolEffects } from './drawDanceEffects';
 import { drawLangLaLeafStorm } from './drawLangLaLeaves';
-import { drawSantaHat } from './drawThemeDecor';
+import { drawThemeCharacterHat } from './themeDecorRegistry';
 import { DEFAULT_DRINK_BAR_THEME_ID, getDrinkBarTheme, type DrinkBarThemeId } from '@shared/themes';
 
 export type { DanceMotion } from './danceChoreography';
@@ -181,8 +181,12 @@ function getBaristaTheme() {
   return getDrinkBarTheme(baristaOutfit.themeId);
 }
 
-function hasBaristaSantaHat(): boolean {
-  return getBaristaTheme().decorations.hatType === 'santa';
+function getBaristaHatVariant() {
+  return getBaristaTheme().slots.characterHat;
+}
+
+function hasBaristaThemeHat(): boolean {
+  return getBaristaHatVariant() !== 'none';
 }
 
 /** Three-point gold crown in head-local coordinates. */
@@ -2478,9 +2482,18 @@ function drawBackTurnedPartyHypeBarista(
   ctx.lineWidth = 2.0;
   ctx.stroke();
 
-  // Replace uniform cap completely with a single fitted chibi Santa hat during Noel theme
-  if (hasBaristaSantaHat()) {
-    drawSantaHat(ctx, 0, -11, 1.32, -0.04 + dance.hipTiltRad * 0.25, dance.hipTiltRad * 6);
+  // Replace uniform cap completely with the active theme's character hat when configured
+  if (hasBaristaThemeHat()) {
+    drawThemeCharacterHat(
+      ctx,
+      getBaristaHatVariant(),
+      'barista_dance',
+      0,
+      0,
+      dance.hipTiltRad * 6,
+      null,
+      dance.hipTiltRad * 0.25
+    );
   } else {
     // Subtle visor side edge hints
     ctx.fillStyle = '#F4A6BE';
@@ -2783,8 +2796,8 @@ function drawCentralBaristaTorsoAndHead(
   ctx.fill();
   ctx.stroke();
 
-  // Headwear: replace the brown uniform cap with a single fitted chibi Santa hat during Noel theme
-  if (hasBaristaSantaHat()) {
+  // Headwear: replace the brown uniform cap with the active theme's character hat when configured
+  if (hasBaristaThemeHat()) {
     // Cozy hair dome beneath the brim so there is no gap above the bangs
     ctx.beginPath();
     ctx.arc(0, -10, 36.5, Math.PI * 1.04, Math.PI * 1.96, false);
@@ -2794,7 +2807,7 @@ function drawCentralBaristaTorsoAndHead(
     ctx.lineWidth = OUTLINE_W;
     ctx.stroke();
 
-    drawSantaHat(ctx, 0, -11, 1.32, 0.04, elapsedSec * 3.2);
+    drawThemeCharacterHat(ctx, getBaristaHatVariant(), 'barista_pose', 0, 0, elapsedSec * 3.2);
     if (baristaOutfit.isParty) drawPartyCrown(ctx);
   } else {
     // Barista Cap crown

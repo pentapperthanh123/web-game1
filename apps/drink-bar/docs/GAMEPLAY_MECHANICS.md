@@ -96,11 +96,11 @@ Kích một lần cho mỗi mốc mà tổng xu của một đợt quà đạt t
 | Mốc | Trình diễn | Hiệu ứng | Thời gian |
 |---|---|---|---|
 | ≥ 100 xu | **Giờ vàng** | Đèn vàng + tia sáng, dải "GIỜ VÀNG · tên · đếm ngược", mọi ly pha Turbo | 60s |
-| ≥ 500 xu | **Tiệc cả quán** | Giờ vàng + mọi ly đang chờ phát sáng, nhân vật đội vương miện + tạp dề vàng, kim tuyến rơi | 120s |
-| ≥ 1000 xu | **Chủ quán danh dự** | Tiệc cả quán + tiêu đề quán thành "QUÁN CỦA [tên]" | 120s, bảng hiệu 30 phút |
+| ≥ 200 xu | **Tiệc cả quán** | Giờ vàng + mọi ly đang chờ phát sáng, nhân vật đội vương miện + tạp dề vàng, kim tuyến rơi | 120s |
+| ≥ 500 xu | **Chủ quán danh dự** | Tiệc cả quán + tiêu đề quán thành "QUÁN CỦA [tên]" | 120s, bảng hiệu 30 phút |
 
 - Mốc cao thay mốc thấp đang chạy; cùng mốc thì cộng dồn thời gian (tối đa 5 phút từ lúc bắt đầu).
-- Admin có nút thử 100 / 500 / 1000 xu và nút "Tắt chủ quán danh dự" (`CLEAR_HONORARY_OWNER`).
+- Admin có nút thử 100 / 200 / 500 xu và nút "Tắt chủ quán danh dự" (`CLEAR_HONORARY_OWNER`).
 
 ### 3.4. Nguyên Tắc Nâng Cấp Đơn Hàng Thật (No Phantom Orders)
 - Khi có quà, hệ thống nâng cấp ly đang pha và các đơn đang chờ của chính người tặng.

@@ -7,6 +7,7 @@ import {
   DEFAULT_DRINK_BAR_THEME_ID,
   getDrinkBarTheme,
   type DrinkBarThemeId,
+  type ThemeBgmProfile,
 } from './themes';
 import type { DanceStyle, GiftTier, SfxKind } from './types';
 
@@ -200,8 +201,11 @@ export class WebAudioSoundEngine {
   private bgmAudioEl: HTMLAudioElement | null = null;
   private bgmMediaSource: MediaElementAudioSourceNode | null = null;
   private bgmConsecutiveFailures = 0;
-  private readonly bgmShuffle = new BgmShuffleBag();
-  private readonly bgmShuffleNoel = new BgmShuffleBag();
+  private readonly bgmProfiles: Record<ThemeBgmProfile, { playlist: readonly string[]; shuffle: BgmShuffleBag }> = {
+    cafe: { playlist: GAMEPLAY_LIMITS.CAFE_BGM_PLAYLIST, shuffle: new BgmShuffleBag() },
+    noel: { playlist: GAMEPLAY_LIMITS.NOEL_BGM_PLAYLIST, shuffle: new BgmShuffleBag() },
+    tet: { playlist: GAMEPLAY_LIMITS.CAFE_BGM_PLAYLIST, shuffle: new BgmShuffleBag() },
+  };
   private activeThemeId: DrinkBarThemeId = DEFAULT_DRINK_BAR_THEME_ID;
   private bgmSessionSeq = 0;
   private bgmDesired = false;
@@ -354,10 +358,10 @@ export class WebAudioSoundEngine {
   }
 
   public setTheme(themeId: DrinkBarThemeId): void {
-    const prevNoel = getDrinkBarTheme(this.activeThemeId).decorations.preferNoelBgm;
-    const nextNoel = getDrinkBarTheme(themeId).decorations.preferNoelBgm;
+    const prevProfile = getDrinkBarTheme(this.activeThemeId).slots.bgmProfile;
+    const nextProfile = getDrinkBarTheme(themeId).slots.bgmProfile;
     this.activeThemeId = themeId;
-    if (prevNoel === nextNoel) return;
+    if (prevProfile === nextProfile) return;
     this.bgmConsecutiveFailures = 0;
     if (this.bgmAudioEl || this.bgmLoading) {
       this.stopCafeBgm();
@@ -368,17 +372,13 @@ export class WebAudioSoundEngine {
   }
 
   private resolveActiveBgmPlaylist(): readonly string[] {
-    if (getDrinkBarTheme(this.activeThemeId).decorations.preferNoelBgm) {
-      return GAMEPLAY_LIMITS.NOEL_BGM_PLAYLIST;
-    }
-    return GAMEPLAY_LIMITS.CAFE_BGM_PLAYLIST;
+    const profile = getDrinkBarTheme(this.activeThemeId).slots.bgmProfile;
+    return this.bgmProfiles[profile].playlist;
   }
 
   private resolveActiveBgmShuffle(): BgmShuffleBag {
-    if (getDrinkBarTheme(this.activeThemeId).decorations.preferNoelBgm) {
-      return this.bgmShuffleNoel;
-    }
-    return this.bgmShuffle;
+    const profile = getDrinkBarTheme(this.activeThemeId).slots.bgmProfile;
+    return this.bgmProfiles[profile].shuffle;
   }
 
   public enableAutoCafeBgm(desired = true): void {

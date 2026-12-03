@@ -48,21 +48,24 @@ import {
   getDrinkBarTheme,
   type DrinkBarThemeConfig,
   type DrinkBarThemeId,
+  type ThemeCharacterHatVariant,
+  type ThemeCharacterNeckVariant,
+  type ThemeSurfaceCapVariant,
 } from '@shared/themes';
 import {
-  ambientSnowPool,
-  drawNoelCounterFrontDecor,
-  drawNoelFairyLights,
-  drawNoelMiniTree,
-  drawNoelPlaqueFrame,
-  drawNoelPoinsettiaPlant,
-  drawNoelScarf,
-  drawNoelWallGarland,
-  drawNoelWallWreath,
-  drawNoelWinterWindow,
-  drawSantaHat,
-  drawSnowCap,
-} from './drawThemeDecor';
+  drawThemeCharacterHat,
+  drawThemeCharacterNeck,
+  drawThemeCornerProp,
+  drawThemeCounterFront,
+  drawThemeForegroundLights,
+  drawThemePlaqueFrame,
+  drawThemeShelfAccent,
+  drawThemeSurfaceCap,
+  drawThemeWallRight,
+  drawThemeWallTop,
+  drawThemeWindowScene,
+  stepThemeAmbientParticles,
+} from './themeDecorRegistry';
 import { drawJuicerSplashFx } from './toolFx';
 
 const { WIDTH, HEIGHT, COUNTER_TOP_Y, COUNTER_END_Y } = STAGE_METRICS;
@@ -107,9 +110,11 @@ export const BAR_STATION_COORDS = {
   CACAO_TIN_X: 280,
   CACAO_TIN_Y: 266,
   BROWN_SUGAR_BOTTLE_X: 156,
-  FRIDGE_X: 620,
+  FRIDGE_X: 602,
   FRIDGE_TOP_Y: 376,
 } as const;
+
+const FRIDGE_WIDTH = 106;
 
 export interface SyrupBottlePosition {
   /** Bottle center x. */
@@ -123,7 +128,7 @@ export interface SyrupBottlePosition {
 }
 
 /** Fridge-top syrup row (slots 6–10): compact bottles lined up across the fridge roof. */
-const FRIDGE_TOP_SYRUP = { FIRST_X: 632, STEP_X: 16, SCALE: 0.74, STAND_X: 600 } as const;
+const FRIDGE_TOP_SYRUP = { FIRST_X: 621, STEP_X: 17, SCALE: 0.74, STAND_X: 590 } as const;
 
 function fridgeTopSyrup(index: number): SyrupBottlePosition {
   return {
@@ -328,7 +333,7 @@ function renderBackdropInternal(
   includeTwinkleSparkles: boolean
 ): void {
   const theme = getDrinkBarTheme(equip.themeId);
-  const { palette, decorations } = theme;
+  const { palette, slots } = theme;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -419,21 +424,15 @@ function renderBackdropInternal(
     }
   }
 
-  // 2.8 Seasonal Noel hero wall anchors (winter night window, mini tree, wall wreath — baked in offscreen cache)
-  if (decorations.winterWindow) {
-    drawNoelWinterWindow(ctx);
-  }
-  if (decorations.christmasTree) {
-    drawNoelMiniTree(ctx, 166, 638);
-    drawNoelWallWreath(ctx, 548, 486);
-  }
+  // 2.8 Theme hero wall anchors (baked in offscreen cache)
+  drawThemeWindowScene(ctx, slots.windowScene);
+  drawThemeCornerProp(ctx, slots.cornerProp, 166, 638);
+  drawThemeWallRight(ctx, slots.wallRight, 548, 486);
 
   // 3. Upper Decorative Cafe Shelf (y: 282, x: 222 -> 498): Cute cafe charm props + CACAO canister
   drawBackEquipmentShelf(ctx, 222, 282, 276, theme);
   drawUpperShelfDecor(ctx, 236, 282, equip.isTakingCacaoFromShelf, theme);
-  if (decorations.wallGarland) {
-    drawNoelWallGarland(ctx, 222, 282, 276);
-  }
+  drawThemeWallTop(ctx, slots.wallTop, 222, 282, 276);
 
   // 4. Lower Reachable Bar Equipment Shelf (y: 398, x: 158 -> 562):
   //    3 Tea Urns (TRÀ SỮA, THÁI XANH, TRÀ NỀN) + 5 Syrup Pump Bottles + Matcha Tin + Oatside Carton + Soda
@@ -541,9 +540,7 @@ function renderBackdropInternal(
     equip.isFetchingFlan,
     equip.isFlanTaken
   );
-  if (decorations.snowCaps) {
-    drawSnowCap(ctx, BAR_STATION_COORDS.FRIDGE_X, BAR_STATION_COORDS.FRIDGE_TOP_Y, 88, 10);
-  }
+  drawThemeSurfaceCap(ctx, slots.surfaceCap, BAR_STATION_COORDS.FRIDGE_X, BAR_STATION_COORDS.FRIDGE_TOP_Y, FRIDGE_WIDTH, 10);
   ctx.restore();
 }
 
@@ -612,27 +609,15 @@ export function drawBarBackdrop(
       if (equip.isLikePartyLights) {
         drawLikePartyWallLights(ctx, elapsedSec);
       }
-      if (theme.decorations.fairyLights) {
-        drawNoelFairyLights(ctx, elapsedSec);
-      }
-      if (theme.decorations.ambientParticles === 'snow') {
-        ambientSnowPool.stepAndDraw(ctx, dtSec, elapsedSec);
-      } else {
-        ambientSnowPool.reset();
-      }
+      drawThemeForegroundLights(ctx, theme.slots.foregroundLights, elapsedSec);
+      stepThemeAmbientParticles(ctx, theme.slots.ambientParticle, dtSec, elapsedSec);
       return;
     }
   }
 
   renderBackdropInternal(ctx, elapsedSec, equip, true);
-  if (theme.decorations.fairyLights) {
-    drawNoelFairyLights(ctx, elapsedSec);
-  }
-  if (theme.decorations.ambientParticles === 'snow') {
-    ambientSnowPool.stepAndDraw(ctx, dtSec, elapsedSec);
-  } else {
-    ambientSnowPool.reset();
-  }
+  drawThemeForegroundLights(ctx, theme.slots.foregroundLights, elapsedSec);
+  stepThemeAmbientParticles(ctx, theme.slots.ambientParticle, dtSec, elapsedSec);
 }
 
 // Café-menu styled VIP podium board (rank 2 | rank 1 | rank 3), tuned to the pastel bar palette
@@ -961,10 +946,8 @@ function drawUpperShelfDecor(
   ctx.lineWidth = 2.2;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
-  // 1. Mini potted trailing plant on left end (Poinsettia during Noel theme)
-  if (theme.decorations.poinsettiaPlant) {
-    drawNoelPoinsettiaPlant(ctx, x, shelfY);
-  } else {
+  // 1. Mini potted plant on left end (falls back to default pastel pot when slot is 'none')
+  if (!drawThemeShelfAccent(ctx, theme.slots.shelfAccent, x, shelfY)) {
     roundedRectPath(ctx, x, shelfY - 22, 22, 22, 5);
     ctx.fillStyle = '#F4A6BE';
     ctx.fill();
@@ -1017,11 +1000,9 @@ function drawUpperShelfDecor(
     ctx.fill();
   }
 
-  // 2. Cute pastel wooden café plaque in center (candy-cane Noel frame when Noel theme is active)
+  // 2. Cute pastel wooden café plaque in center (falls back to clean wood plaque when slot is 'none')
   const signX = 304;
-  if (theme.decorations.plaqueWreath) {
-    drawNoelPlaqueFrame(ctx, signX, shelfY - 30, 112, 28, theme.palette.plaqueInnerBg);
-  } else {
+  if (!drawThemePlaqueFrame(ctx, theme.slots.plaqueFrame, signX, shelfY - 30, 112, 28, theme.palette.plaqueInnerBg)) {
     roundedRectPath(ctx, signX, shelfY - 30, 112, 28, 8);
     ctx.fillStyle = '#FFFDF9';
     ctx.fill();
@@ -1724,10 +1705,8 @@ function renderCounterStructure(
   ctx.lineWidth = OUTLINE_MEDIUM;
   ctx.stroke();
 
-  // Festive counter front ornaments (stockings, pine swags, jingle bells, candy canes & mini gifts)
-  if (theme.decorations.counterFrontDecor) {
-    drawNoelCounterFrontDecor(ctx, bodyY, trimY, kickY);
-  }
+  // Counter front slot decorations (swags, garlands, banners)
+  drawThemeCounterFront(ctx, theme.slots.counterFront, bodyY, trimY, kickY);
 
   ctx.fillStyle = 'rgba(59, 40, 32, 0.16)';
   ctx.fillRect(0, bodyY, WIDTH, 12);
@@ -1763,7 +1742,7 @@ function renderCounterStructure(
   ctx.restore();
 }
 
-function renderRestingCounterProps(ctx: CanvasRenderingContext2D, hasSnowCaps: boolean): void {
+function renderRestingCounterProps(ctx: CanvasRenderingContext2D, surfaceCap: ThemeSurfaceCapVariant): void {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1790,9 +1769,7 @@ function renderRestingCounterProps(ctx: CanvasRenderingContext2D, hasSnowCaps: b
   );
   drawCupAndLidStacks(ctx, 486, COUNTER_TOP_Y + 16, false, false);
   drawCounterEspressoMachine(ctx, ESPRESSO_MACHINE_X, COUNTER_TOP_Y + 16, false, 0, 0);
-  if (hasSnowCaps) {
-    drawSnowCap(ctx, ESPRESSO_MACHINE_X, COUNTER_TOP_Y + 16 - ESPRESSO_MACHINE_H, ESPRESSO_MACHINE_W, 8.5);
-  }
+  drawThemeSurfaceCap(ctx, surfaceCap, ESPRESSO_MACHINE_X, COUNTER_TOP_Y + 16 - ESPRESSO_MACHINE_H, ESPRESSO_MACHINE_W, 8.5);
   drawFrotherStandAndPlant(ctx, 646, COUNTER_TOP_Y + 16, false);
   ctx.restore();
 }
@@ -1878,14 +1855,14 @@ export function drawBarCounter(
       const off = createOffscreenLayer();
       const offCtx = off?.getContext('2d');
       if (off && offCtx) {
-        renderRestingCounterProps(offCtx, theme.decorations.snowCaps);
+        renderRestingCounterProps(offCtx, theme.slots.surfaceCap);
         cachedRestingCounterPropsCanvas = off;
       }
     }
     if (cachedRestingCounterPropsCanvas) {
       ctx.drawImage(cachedRestingCounterPropsCanvas, 0, 0);
     } else {
-      renderRestingCounterProps(ctx, theme.decorations.snowCaps);
+      renderRestingCounterProps(ctx, theme.slots.surfaceCap);
     }
   } else {
     const shakerLiquidColor = counterRecipe
@@ -1933,9 +1910,7 @@ export function drawBarCounter(
       equip.stepProgress,
       elapsedSec
     );
-    if (theme.decorations.snowCaps) {
-      drawSnowCap(ctx, ESPRESSO_MACHINE_X, COUNTER_TOP_Y + 16 - ESPRESSO_MACHINE_H, ESPRESSO_MACHINE_W, 8.5);
-    }
+    drawThemeSurfaceCap(ctx, theme.slots.surfaceCap, ESPRESSO_MACHINE_X, COUNTER_TOP_Y + 16 - ESPRESSO_MACHINE_H, ESPRESSO_MACHINE_W, 8.5);
     drawFrotherStandAndPlant(ctx, 646, COUNTER_TOP_Y + 16, equip.isUsingFrother);
   }
 
@@ -1970,7 +1945,8 @@ export function drawBarCounter(
       shakePhase,
       equip.frogCheer,
       equip.frogCupidHit,
-      theme.decorations.hatType === 'santa'
+      theme.slots.characterHat,
+      theme.slots.characterNeck
     );
   }
 
@@ -1982,8 +1958,8 @@ export function drawBarCounter(
     equip.manekiExcitedProgress,
     equip.danceStyle,
     equip.danceBeatPulse,
-    theme.decorations.hatType === 'santa',
-    theme.decorations.scarves
+    theme.slots.characterHat,
+    theme.slots.characterNeck
   );
 
   // 4. Cozy pastel floor welcome mat beneath waiting customer lanes
@@ -2744,8 +2720,8 @@ function drawManekiNeko(
   excitedProgress: number,
   danceStyle: DanceStyle | null,
   danceBeatPulse: number,
-  hasSantaHat = false,
-  hasScarf = false
+  hatVariant: ThemeCharacterHatVariant = 'none',
+  neckVariant: ThemeCharacterNeckVariant = 'none'
 ): void {
   const isExcited = excitedProgress > 0.01;
   const isDancing = danceStyle !== null;
@@ -2871,10 +2847,8 @@ function drawManekiNeko(
   ctx.fill();
   ctx.stroke();
 
-  // 6. Red collar ribbon + small golden bell (plus cozy winter scarf during Noel)
-  if (hasScarf) {
-    drawNoelScarf(ctx, 0, -21, 0.56, elapsedSec * (isExcited ? 10 : 2.8));
-  } else {
+  // 6. Neck accessory slot (falls back to red collar ribbon when slot is 'none') + small golden bell
+  if (!drawThemeCharacterNeck(ctx, neckVariant, 'maneki', 0, 0, elapsedSec * (isExcited ? 10 : 2.8))) {
     ctx.beginPath();
     ctx.moveTo(-11.5, -21);
     ctx.quadraticCurveTo(0, -17.5, 11.5, -21);
@@ -2976,9 +2950,7 @@ function drawManekiNeko(
   ctx.lineTo(16.5, -28.5);
   ctx.stroke();
 
-  if (hasSantaHat) {
-    drawSantaHat(ctx, 0.5, -41.5, 0.44, 0.08, elapsedSec * (isExcited ? 10 : 3.2));
-  }
+  drawThemeCharacterHat(ctx, hatVariant, 'maneki', 0, 0, elapsedSec * (isExcited ? 10 : 3.2));
 
   ctx.restore();
 }
@@ -4165,7 +4137,7 @@ const FRIDGE_FRONT_FRUIT_SHELF: Readonly<Partial<Record<FruitGarnishType, 0 | 1 
   avocado: 2,
   guava: 2,
 };
-const FRIDGE_FRONT_FRUIT_REACH_X = 36;
+const FRIDGE_FRONT_FRUIT_REACH_X = 44;
 const FRIDGE_FRONT_FRUIT_LIFT_PX = 8;
 const reusableFridgeFruitSlot = { x: 0, y: 0 };
 
@@ -4197,7 +4169,7 @@ function drawBackCornerFridge(
   isFetchingFlan: boolean,
   isFlanTaken: boolean
 ): void {
-  const w = 88;
+  const w = FRIDGE_WIDTH;
   const h = COUNTER_TOP_Y + 4 - topY;
   const cx = x + w * 0.5;
   const activeFruit =
@@ -4492,8 +4464,8 @@ function drawBackCornerFridge(
 const FRIDGE_WINDOW_INSET_X = 7;
 const FRIDGE_WINDOW_OFFSET_Y = 30;
 const FRIDGE_CREAM_SHELF_OFFSET_Y = 26;
-const FRIDGE_CREAM_SLOT_START_X = 10;
-const FRIDGE_CREAM_SLOT_STEP_X = 18;
+const FRIDGE_CREAM_SLOT_START_X = 14;
+const FRIDGE_CREAM_SLOT_STEP_X = 21;
 
 const FRIDGE_CREAM_SLOTS: readonly { x: number; y: number }[] = [0, 1, 2, 3].map((slot) => ({
   x:
@@ -4504,8 +4476,8 @@ const FRIDGE_CREAM_SLOTS: readonly { x: number; y: number }[] = [0, 1, 2, 3].map
   y: BAR_STATION_COORDS.FRIDGE_TOP_Y + FRIDGE_WINDOW_OFFSET_Y + FRIDGE_CREAM_SHELF_OFFSET_Y,
 }));
 
-const FRIDGE_FLAN_BACK_X = 56;
-const FRIDGE_FLAN_FRONT_X = 65;
+const FRIDGE_FLAN_BACK_X = 70;
+const FRIDGE_FLAN_FRONT_X = 80;
 const FRIDGE_SHELF3_OFFSET_Y = 156;
 
 /** Stage position (cup center x, shelf top y) of the flan cup the barista takes from the fridge. */

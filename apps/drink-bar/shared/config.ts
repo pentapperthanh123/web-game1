@@ -599,8 +599,8 @@ export const GIFT_COMBO_RULES = {
  */
 export const GIFT_SPECTACLE_LADDER = [
   { kind: 'GOLDEN_HOUR', minCoins: 100, durationMs: 60_000 },
-  { kind: 'SHOP_PARTY', minCoins: 500, durationMs: 120_000 },
-  { kind: 'HONORARY_OWNER', minCoins: 1000, durationMs: 120_000 },
+  { kind: 'SHOP_PARTY', minCoins: 200, durationMs: 120_000 },
+  { kind: 'HONORARY_OWNER', minCoins: 500, durationMs: 120_000 },
 ] as const;
 
 export const GIFT_SPECTACLE_RULES = {

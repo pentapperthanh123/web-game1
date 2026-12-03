@@ -923,6 +923,8 @@ export class DrinkBarCanvasLoop {
     isWaving: boolean,
     isDancing: boolean
   ): void {
+    // Guard transform matrix every frame so no sub-renderer can leak a translation across frames
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     // Layer 1: Airy café wall, 2-tier pastel shelves (tea urns, syrup pumps, matcha tin, oatside), pendant lamps
     drawBarBackdrop(ctx, this.elapsedSec, this.equipmentState, this.lastStepDtSec);
     // Layer 1b: big-gift show light (golden hour / party) behind the barista

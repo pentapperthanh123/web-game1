@@ -96,8 +96,8 @@ const SPECTACLE_TEST_BUTTONS: readonly {
   className: string;
 }[] = [
   { coins: 100, labelKey: 'btnSpectacle100', className: 'bg-[#FFE799] hover:bg-[#FCDA6A]' },
-  { coins: 500, labelKey: 'btnSpectacle500', className: 'bg-[#FFD1E1] hover:bg-[#FDBBD1]' },
-  { coins: 1000, labelKey: 'btnSpectacle1000', className: 'bg-[#F3D5FF] hover:bg-[#E9B9FC]' },
+  { coins: 200, labelKey: 'btnSpectacle500', className: 'bg-[#FFD1E1] hover:bg-[#FDBBD1]' },
+  { coins: 500, labelKey: 'btnSpectacle1000', className: 'bg-[#F3D5FF] hover:bg-[#E9B9FC]' },
 ];
 
 const DANCE_BUTTON_CLASSES: Readonly<Record<DanceStyle, string>> = {

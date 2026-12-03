@@ -1,7 +1,19 @@
-export type DrinkBarThemeId = 'default' | 'noel';
+export type DrinkBarThemeId = 'default' | 'noel' | 'tet';
 
-export type ThemeHatType = 'none' | 'santa';
-export type ThemeAmbientParticleKind = 'none' | 'snow';
+export type ThemeWindowSceneVariant = 'none' | 'winter_snow' | 'tet_fireworks';
+export type ThemeWallTopVariant = 'none' | 'pine_garland' | 'tet_lanterns';
+export type ThemePlaqueFrameVariant = 'none' | 'holly_wreath' | 'tet_scroll';
+export type ThemeWallRightVariant = 'none' | 'pine_wreath' | 'tet_coin_wreath';
+export type ThemeCornerPropVariant = 'none' | 'mini_tree' | 'peach_blossom_tree';
+export type ThemeShelfAccentVariant = 'none' | 'poinsettia' | 'apricot_pot';
+export type ThemeCounterFrontVariant = 'none' | 'noel_swag' | 'tet_envelopes';
+export type ThemeSurfaceCapVariant = 'none' | 'snow' | 'tet_blossom';
+export type ThemeForegroundLightsVariant = 'none' | 'fairy_lights' | 'tet_lantern_string';
+export type ThemeCharacterHatVariant = 'none' | 'santa' | 'tet_headpiece';
+export type ThemeCharacterNeckVariant = 'none' | 'noel_scarf' | 'tet_silk_scarf';
+export type ThemeBoardCapVariant = 'none' | 'snow' | 'tet_blossom';
+export type ThemeAmbientParticleVariant = 'none' | 'snow' | 'tet_petals';
+export type ThemeBgmProfile = 'cafe' | 'noel' | 'tet';
 
 export interface DrinkBarThemePalette {
   /** Wall & panoramic arch alcove */
@@ -83,19 +95,21 @@ export interface DrinkBarThemePalette {
   danceHeaderTo: string;
 }
 
-export interface DrinkBarThemeDecorations {
-  hatType: ThemeHatType;
-  wallGarland: boolean;
-  plaqueWreath: boolean;
-  counterFrontDecor: boolean;
-  snowCaps: boolean;
-  winterWindow: boolean;
-  christmasTree: boolean;
-  fairyLights: boolean;
-  scarves: boolean;
-  poinsettiaPlant: boolean;
-  preferNoelBgm: boolean;
-  ambientParticles: ThemeAmbientParticleKind;
+export interface DrinkBarThemeSlots {
+  windowScene: ThemeWindowSceneVariant;
+  wallTop: ThemeWallTopVariant;
+  plaqueFrame: ThemePlaqueFrameVariant;
+  wallRight: ThemeWallRightVariant;
+  cornerProp: ThemeCornerPropVariant;
+  shelfAccent: ThemeShelfAccentVariant;
+  counterFront: ThemeCounterFrontVariant;
+  surfaceCap: ThemeSurfaceCapVariant;
+  foregroundLights: ThemeForegroundLightsVariant;
+  characterHat: ThemeCharacterHatVariant;
+  characterNeck: ThemeCharacterNeckVariant;
+  boardCap: ThemeBoardCapVariant;
+  ambientParticle: ThemeAmbientParticleVariant;
+  bgmProfile: ThemeBgmProfile;
 }
 
 export interface DrinkBarThemeConfig {
@@ -104,7 +118,7 @@ export interface DrinkBarThemeConfig {
   labelEn: string;
   badgeEmoji: string;
   palette: DrinkBarThemePalette;
-  decorations: DrinkBarThemeDecorations;
+  slots: DrinkBarThemeSlots;
 }
 
 export const DEFAULT_DRINK_BAR_THEME_ID: DrinkBarThemeId = 'default';
@@ -187,19 +201,21 @@ export const DRINK_BAR_THEMES: Readonly<Record<DrinkBarThemeId, DrinkBarThemeCon
       danceHeaderFrom: '#FFF1BF',
       danceHeaderTo: '#FAD878',
     },
-    decorations: {
-      hatType: 'none',
-      wallGarland: false,
-      plaqueWreath: false,
-      counterFrontDecor: false,
-      snowCaps: false,
-      winterWindow: false,
-      christmasTree: false,
-      fairyLights: false,
-      scarves: false,
-      poinsettiaPlant: false,
-      preferNoelBgm: false,
-      ambientParticles: 'none',
+    slots: {
+      windowScene: 'none',
+      wallTop: 'none',
+      plaqueFrame: 'none',
+      wallRight: 'none',
+      cornerProp: 'none',
+      shelfAccent: 'none',
+      counterFront: 'none',
+      surfaceCap: 'none',
+      foregroundLights: 'none',
+      characterHat: 'none',
+      characterNeck: 'none',
+      boardCap: 'none',
+      ambientParticle: 'none',
+      bgmProfile: 'cafe',
     },
   },
   noel: {
@@ -278,19 +294,114 @@ export const DRINK_BAR_THEMES: Readonly<Record<DrinkBarThemeId, DrinkBarThemeCon
       danceHeaderFrom: '#FFEBB0',
       danceHeaderTo: '#F4C967',
     },
-    decorations: {
-      hatType: 'santa',
-      wallGarland: true,
-      plaqueWreath: true,
-      counterFrontDecor: true,
-      snowCaps: true,
-      winterWindow: true,
-      christmasTree: true,
-      fairyLights: true,
-      scarves: true,
-      poinsettiaPlant: true,
-      preferNoelBgm: true,
-      ambientParticles: 'snow',
+    slots: {
+      windowScene: 'winter_snow',
+      wallTop: 'pine_garland',
+      plaqueFrame: 'holly_wreath',
+      wallRight: 'pine_wreath',
+      cornerProp: 'mini_tree',
+      shelfAccent: 'poinsettia',
+      counterFront: 'noel_swag',
+      surfaceCap: 'snow',
+      foregroundLights: 'fairy_lights',
+      characterHat: 'santa',
+      characterNeck: 'noel_scarf',
+      boardCap: 'snow',
+      ambientParticle: 'snow',
+      bgmProfile: 'noel',
+    },
+  },
+  tet: {
+    id: 'tet',
+    label: '🧧 Tết Hoa Đào',
+    labelEn: '🧧 Lunar New Year',
+    badgeEmoji: '🧧',
+    palette: {
+      wallTop: '#FFF7F2',
+      wallBottom: '#FDE4DA',
+      wallEdge: '#F5CBBF',
+      archTop: '#FFFBF7',
+      archMid: '#FDEEE6',
+      archBottom: '#F8D7CA',
+      archBorder: '#E59A8B',
+      archInnerRim: 'rgba(255, 250, 244, 0.92)',
+      wainscotTop: '#F9DDD1',
+      wainscotBottom: '#F1C5B4',
+      counterTop: '#E5B285',
+      counterHighlight: '#F1C79E',
+      counterFront: '#D8524E',
+      counterPanel: '#C63F3B',
+      counterStripeLight: 'rgba(255, 232, 186, 0.24)',
+      counterKickplate: '#9B302C',
+      counterScallopFill: '#FFF3DA',
+      counterScallopAccent: '#F6C85F',
+      counterMatTint: 'rgba(246, 200, 95, 0.34)',
+      lampShade: '#DF5550',
+      lampStripe: '#F6C85F',
+      lampTrim: '#F6C85F',
+      lampGlowInner: 'rgba(255, 236, 175, 0.50)',
+      lampGlowMid: 'rgba(255, 214, 130, 0.22)',
+      lampGlowOuter: 'rgba(255, 214, 130, 0)',
+      shelfBg: '#D89E68',
+      shelfBracket: '#B27A48',
+      shelfHighlight: 'rgba(255, 245, 224, 0.45)',
+      vipRibbonTop: '#DF5550',
+      vipRibbonBottom: '#C13B37',
+      vipRibbonTail: '#A32D29',
+      vipRibbonStroke: '#F6C85F',
+      vipDashBorder: '#F2B8A2',
+      bulletinDotBorder: 'rgba(223, 85, 80, 0.46)',
+      bulletinBadgeTop: '#DF5550',
+      bulletinBadgeBottom: '#C13B37',
+      bulletinBadgeText: '#FFF8EB',
+      bulletinBow: '#F6C85F',
+      bulletinHeart: '#DF5550',
+      matTop: '#FFFBF4',
+      matBottom: '#FAEBDD',
+      matStripeV: 'rgba(223, 85, 80, 0.16)',
+      matStripeH: 'rgba(246, 200, 95, 0.22)',
+      matRim: '#E58A7E',
+      matLaceStroke: 'rgba(229, 138, 126, 0.85)',
+      matCharmBottom: '#DF5550',
+      matPawTint: 'rgba(223, 85, 80, 0.26)',
+      apronFill: '#DF5550',
+      apronTrim: '#C13B37',
+      apronBow: '#F6C85F',
+      apronHasFurTrim: false,
+      plaqueInnerBg: '#FFF4DE',
+      plaqueText: '#8E2522',
+      headerBg: 'rgba(255, 247, 242, 0.96)',
+      headerAccent: '#DF5550',
+      headerBadgeBg: '#FCE6E2',
+      headerBadgeText: '#8E2522',
+      bannerAccent: '#F6C85F',
+      dockBg: 'rgba(255, 242, 236, 0.95)',
+      boardBodyFrom: '#FFFDF8',
+      boardBodyTo: '#FDF2EA',
+      boardDashedBorder: '#F2B8A2',
+      menuHeaderFrom: '#FFD8D4',
+      menuHeaderTo: '#F49D96',
+      menuIconColor: '#8E2522',
+      toppingHeaderFrom: '#FFF1C7',
+      toppingHeaderTo: '#F6D172',
+      danceHeaderFrom: '#FFE5B8',
+      danceHeaderTo: '#F5B95E',
+    },
+    slots: {
+      windowScene: 'tet_fireworks',
+      wallTop: 'tet_lanterns',
+      plaqueFrame: 'tet_scroll',
+      wallRight: 'tet_coin_wreath',
+      cornerProp: 'peach_blossom_tree',
+      shelfAccent: 'apricot_pot',
+      counterFront: 'tet_envelopes',
+      surfaceCap: 'tet_blossom',
+      foregroundLights: 'tet_lantern_string',
+      characterHat: 'tet_headpiece',
+      characterNeck: 'tet_silk_scarf',
+      boardCap: 'tet_blossom',
+      ambientParticle: 'tet_petals',
+      bgmProfile: 'tet',
     },
   },
 };
@@ -298,6 +409,7 @@ export const DRINK_BAR_THEMES: Readonly<Record<DrinkBarThemeId, DrinkBarThemeCon
 export const DRINK_BAR_THEME_LIST: readonly DrinkBarThemeConfig[] = [
   DRINK_BAR_THEMES.default,
   DRINK_BAR_THEMES.noel,
+  DRINK_BAR_THEMES.tet,
 ];
 
 export function isDrinkBarThemeId(value: unknown): value is DrinkBarThemeId {
