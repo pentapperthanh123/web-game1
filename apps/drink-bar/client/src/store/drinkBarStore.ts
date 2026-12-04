@@ -3,10 +3,20 @@ import {
   DEFAULT_MISHAP_RATE,
   DRINK_BAR_STORAGE_KEYS,
   GAMEPLAY_LIMITS,
+  IDLE_AUTO_ORDER_RULES,
+  MENU_TAB_MANUAL_HOLD_MS,
   MISHAP_RULES,
   ORDER_STORM,
   ROOM_JOIN_GREETING_RULES,
 } from '@shared/config';
+import {
+  buildBulletinOrderPair,
+  buildBulletinUnlockPair,
+  enqueueBulletinPriorityItem,
+  reconcileBulletinPriorityQueue,
+  type ActiveBulletinState,
+  type BulletinPriorityEntry,
+} from '@shared/bulletin';
 import {
   DEFAULT_DRINK_BAR_THEME_ID,
   isDrinkBarThemeId,
@@ -44,7 +54,12 @@ import {
   type PendingDancePlan,
   type QueueStepSideEffects,
 } from '@shared/queue';
-import { isHotDrinkOrder, RECIPE_MAP } from '@shared/recipes';
+import {
+  DRINK_CATEGORIES,
+  DRINK_CATEGORY_MAP,
+  isHotDrinkOrder,
+  RECIPE_MAP,
+} from '@shared/recipes';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import type {
   ActiveDrink,
@@ -52,6 +67,7 @@ import type {
   MishapKind,
   DanceStyle,
   DrinkBarLiveState,
+  DrinkCategoryId,
   DrinkOrder,
   GiftTier,
   Language,
@@ -77,6 +93,7 @@ const PENDING_DANCE_FALLBACK_MS = GAMEPLAY_LIMITS.TTS_WATCHDOG_MS + 1500;
 const TIER_PRIORITY: Record<GiftTier, number> = { SMALL: 1, MEDIUM: 2, LARGE: 3, SUPER: 4 };
 const MAX_ANNOUNCED_READY_IDS = 40;
 const EXTERNAL_READY_RECENT_WINDOW_MS = 2500;
+const TOPPING_BOARD_FLASH_MS = 1000;
 
 const announcedReadyOrderIds = new Set<string>();
 
@@ -521,6 +538,13 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   departingGuests: DepartingGuest[];
   /** Admin "Test Biểu Cảm" request (overlay-only, never relayed in live snapshots). */
   baristaExpressionTest: { expression: BaristaExpression; requestedAt: number } | null;
+  activeMenuCategory: DrinkCategoryId;
+  menuTabHoldUntil: number;
+  toppingBoardFlashUntil: number;
+  activeBulletinAlert: ActiveBulletinState | null;
+  bulletinPriorityQueue: BulletinPriorityEntry[];
+  setActiveMenuCategory: (category: DrinkCategoryId, isManual?: boolean) => void;
+  advanceMenuCategory: () => void;
   testBaristaExpression: (expression: BaristaExpression) => void;
   tick: (dtSec: number) => void;
   processChat: (user: ViewerProfile, text: string, isFollower?: boolean) => void;
@@ -752,6 +776,16 @@ function hasAnyKeys(obj: Record<string, unknown>): boolean {
 
 export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
   let activeBatchPeakByUserKey: Record<string, number> = {};
+  let knownBulletinOrderIds = new Set<string>(
+    [
+      initialBase.activeDrink,
+      ...(initialBase.activeSlots ?? []),
+      ...initialBase.vipQueue,
+      ...initialBase.normalQueue,
+    ]
+      .filter((order): order is ActiveDrink | DrinkOrder => Boolean(order))
+      .map((order) => order.orderId)
+  );
 
   const commitLiveState = (
     nextState: DrinkBarLiveState,
@@ -766,6 +800,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     if (
       !effects?.ttsHint &&
       !effects?.prewarmDonate &&
+      !prevStore.activeBulletinAlert &&
+      prevStore.bulletinPriorityQueue.length === 0 &&
       prevStore.activeDrink === null &&
       nextState.activeDrink === null &&
       prevStore.vipQueue.length === 0 &&
@@ -792,6 +828,56 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     }
 
     const now = Date.now();
+    if ((prevStore.resetEpoch ?? 0) !== (nextState.resetEpoch ?? 0)) {
+      knownBulletinOrderIds.clear();
+    }
+
+    const bulletinStep = reconcileBulletinPriorityQueue(
+      prevStore.activeBulletinAlert,
+      prevStore.bulletinPriorityQueue,
+      now
+    );
+    let nextBulletinActive = bulletinStep.active;
+    let nextBulletinQueue = bulletinStep.queue;
+    let bulletinChanged = bulletinStep.changed;
+
+    const currentOrders: Array<ActiveDrink | DrinkOrder> = [
+      nextState.activeDrink,
+      ...(nextState.activeSlots ?? []),
+      ...nextState.vipQueue,
+      ...nextState.normalQueue,
+    ].filter((order): order is ActiveDrink | DrinkOrder => Boolean(order));
+
+    const nextKnownOrderIds = new Set<string>();
+    for (const order of currentOrders) {
+      nextKnownOrderIds.add(order.orderId);
+      if (knownBulletinOrderIds.has(order.orderId)) continue;
+      if (order.user.id.startsWith(IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX)) continue;
+
+      const toppingsKey = order.toppings.join(',');
+      const dedupeKey = `order_${order.user.id.toLowerCase()}_${order.recipeId}_${toppingsKey}`;
+      const queued = enqueueBulletinPriorityItem(
+        nextBulletinActive,
+        nextBulletinQueue,
+        {
+          id: `order_${order.orderId}`,
+          dedupeKey,
+          kind: 'ORDER',
+          pair: buildBulletinOrderPair(
+            order.user.nickname,
+            order.recipeId,
+            order.toppings,
+            order.secretComboName
+          ),
+        },
+        now
+      );
+      nextBulletinActive = queued.active;
+      nextBulletinQueue = queued.queue;
+      bulletinChanged = true;
+    }
+    knownBulletinOrderIds = nextKnownOrderIds;
+
     drinkBarTts.setTurboActive(now < (nextState.turboUntil ?? 0));
     const shouldExciteManeki =
       effects?.ttsHint?.kind === 'order' ||
@@ -799,9 +885,10 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       Boolean(effects?.prewarmDonate);
 
     // Fast-path for pure brewing/showcase progress frames: when queues & active order identity/phase
-    // are unchanged and no departing/celebrating animations are active, skip lane/Set/Map allocations!
+    // are unchanged and no departing/celebrating/bulletin changes are active, skip lane/Set/Map allocations!
     if (
       !shouldExciteManeki &&
+      !bulletinChanged &&
       prevStore.vipQueue === nextState.vipQueue &&
       prevStore.normalQueue === nextState.normalQueue &&
       (prevStore.activeDrink?.orderId ?? null) === (nextState.activeDrink?.orderId ?? null) &&
@@ -1005,7 +1092,15 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     const departChanged = !areDepartingEqual(prevStore.departingGuests, nextDeparting);
 
     if (!lanesChanged && !celebChanged && !departChanged && nextManekiUntil === undefined) {
-      set(nextState);
+      set(
+        bulletinChanged
+          ? {
+              ...nextState,
+              activeBulletinAlert: nextBulletinActive,
+              bulletinPriorityQueue: nextBulletinQueue,
+            }
+          : nextState
+      );
       return;
     }
 
@@ -1017,6 +1112,12 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       ...(celebChanged ? { celebratingByOrderId: nextCelebrating } : {}),
       ...(departChanged ? { departingGuests: nextDeparting } : {}),
       ...(nextManekiUntil !== undefined ? { manekiExcitedUntil: nextManekiUntil } : {}),
+      ...(bulletinChanged
+        ? {
+            activeBulletinAlert: nextBulletinActive,
+            bulletinPriorityQueue: nextBulletinQueue,
+          }
+        : {}),
     });
   };
 
@@ -1035,6 +1136,29 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     departingGuests: [],
     seatedGuests: [],
     baristaExpressionTest: null,
+    activeMenuCategory: DRINK_CATEGORIES[0].id,
+    menuTabHoldUntil: 0,
+    toppingBoardFlashUntil: 0,
+    activeBulletinAlert: null,
+    bulletinPriorityQueue: [],
+
+    setActiveMenuCategory: (category, isManual = false) => {
+      if (!(category in DRINK_CATEGORY_MAP)) return;
+      set({
+        activeMenuCategory: category,
+        menuTabHoldUntil: isManual ? Date.now() + MENU_TAB_MANUAL_HOLD_MS : 0,
+      });
+    },
+
+    advanceMenuCategory: () => {
+      const currentCategory = get().activeMenuCategory;
+      const currentIdx = DRINK_CATEGORIES.findIndex((cat) => cat.id === currentCategory);
+      const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % DRINK_CATEGORIES.length : 0;
+      set({
+        activeMenuCategory: DRINK_CATEGORIES[nextIdx].id,
+        menuTabHoldUntil: 0,
+      });
+    },
 
     testBaristaExpression: (expression) => {
       set({ baristaExpressionTest: { expression, requestedAt: Date.now() } });
@@ -1343,6 +1467,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.setOrderStormActive(false);
       drinkBarTts.setTurboActive(false);
       drinkBarTts.stopAll();
+      knownBulletinOrderIds.clear();
       set({
         ...emptyState,
         manekiExcitedUntil: 0,
@@ -1350,6 +1475,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         guestLaneByOrderId: {},
         celebratingByOrderId: {},
         departingGuests: [],
+        activeBulletinAlert: null,
+        bulletinPriorityQueue: [],
       });
       drinkBarTts.updateShopIdleState(true, emptyState.config.language);
       drinkBarTts.triggerIdlePromptSoon(900);
@@ -1367,6 +1494,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.setOrderStormActive(false);
       drinkBarTts.setTurboActive(false);
       drinkBarTts.stopAll();
+      knownBulletinOrderIds.clear();
       set({
         ...emptyState,
         manekiExcitedUntil: 0,
@@ -1374,6 +1502,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         guestLaneByOrderId: {},
         celebratingByOrderId: {},
         departingGuests: [],
+        activeBulletinAlert: null,
+        bulletinPriorityQueue: [],
       });
       drinkBarTts.setBaristaDozing(true);
       drinkBarTts.updateShopIdleState(true, emptyState.config.language);
@@ -1401,10 +1531,30 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     },
 
     processSocial: (user, kind) => {
+      const now = Date.now();
       const currSnapshot = get().getSnapshot();
-      const { state, effects } = applySocialToState(currSnapshot, user, kind, Date.now());
+      const { state, effects } = applySocialToState(currSnapshot, user, kind, now);
       if (state === currSnapshot) return;
+      saveStoredUnlockedUsers(state.unlockedToppingUserIds);
       commitLiveState(state, effects);
+      const cleanUserId = normalizeUserId(user);
+      const afterCommit = get();
+      const queued = enqueueBulletinPriorityItem(
+        afterCommit.activeBulletinAlert,
+        afterCommit.bulletinPriorityQueue,
+        {
+          id: `unlock_${cleanUserId}_${now}`,
+          dedupeKey: `unlock_${cleanUserId}`,
+          kind: 'UNLOCK',
+          pair: buildBulletinUnlockPair(user.nickname),
+        },
+        now
+      );
+      set({
+        toppingBoardFlashUntil: now + TOPPING_BOARD_FLASH_MS,
+        activeBulletinAlert: queued.active,
+        bulletinPriorityQueue: queued.queue,
+      });
       runSideEffects(state, effects);
     },
 
@@ -1592,6 +1742,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     unlockUserToppings: (userId, unlocked = true) => {
       const clean = userId.trim().toLowerCase();
       if (!clean) return;
+      const now = Date.now();
       const curr = get();
       const prevList = curr.unlockedToppingUserIds ?? [];
       const wasUnlocked = prevList.includes(clean);
@@ -1600,6 +1751,23 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       commitLiveState(nextState);
 
       if (unlocked && !wasUnlocked) {
+        const afterCommit = get();
+        const queued = enqueueBulletinPriorityItem(
+          afterCommit.activeBulletinAlert,
+          afterCommit.bulletinPriorityQueue,
+          {
+            id: `unlock_${clean}_${now}`,
+            dedupeKey: `unlock_${clean}`,
+            kind: 'UNLOCK',
+            pair: buildBulletinUnlockPair(userId),
+          },
+          now
+        );
+        set({
+          toppingBoardFlashUntil: now + TOPPING_BOARD_FLASH_MS,
+          activeBulletinAlert: queued.active,
+          bulletinPriorityQueue: queued.queue,
+        });
         drinkBarTts.enqueueFollowWelcome(userId, curr.config.language);
       }
     },

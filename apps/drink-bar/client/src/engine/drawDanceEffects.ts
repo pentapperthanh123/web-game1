@@ -494,7 +494,7 @@ export function drawIdolEffects(ctx: CanvasRenderingContext2D, dance: DanceMotio
         IDOL_FX.STAR_COLORS[i]
       );
     }
-  } else if (count === Q.POINT_COUNT) {
+  } else if (isCount(Q.POINT_COUNTS, count)) {
     const dx = dance.rightHandX - cx;
     for (let i = 0; i < 4; i += 1) {
       const t = (dance.beatFrac + i * 0.25) % 1;
@@ -577,11 +577,11 @@ export function drawHorseRideEffects(
   if (isCount(Q.LASSO_COUNTS, count) && dance.countFrac > 0.15) {
     drawLasso(ctx, dance);
   }
-  if (count === Q.SHADES_COUNT && dance.countFrac > 0.35) {
+  if (isCount(Q.SHADES_COUNTS, count) && dance.countFrac > 0.35) {
     const glint = Math.sin(Math.min(1, (dance.countFrac - 0.35) / 0.4) * Math.PI);
     drawDanceSparkleStar(ctx, cx - 16, headY - 4, 2 + glint * 7, '#FFFFFF');
   }
-  if (count === Q.HEY_COUNT) {
+  if (isCount(Q.HEY_COUNTS, count)) {
     const pop = 1 - dance.beatFrac;
     ctx.save();
     ctx.globalAlpha *= Math.min(1, pop * 1.6);

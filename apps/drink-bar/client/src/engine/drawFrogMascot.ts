@@ -926,8 +926,8 @@ export function drawFrogMascot(
     return;
   }
 
-  // Body follows the shaker in phase; the head lags a little (inertia). Cheering hops on its own beat.
-  // While the barista dances the frog bounces on her beat; otherwise on its own hop rhythm
+  // Body follows the shaker in phase; the head lags a little (inertia). Cheering hops on beat while dancing.
+  const danceBeatPhase = cheer && cheer.beatPhase !== null ? cheer.beatPhase : null;
   const hopPulse =
     cheer && cheer.beatPulse !== null ? cheer.beatPulse : Math.abs(Math.sin(cheerSec * Math.PI * CHEER.HOP_HZ));
   const hop = cheerBlend * hopPulse * CHEER.HOP_PX;
@@ -936,10 +936,17 @@ export function drawFrogMascot(
   const headDy = isShaking ? Math.sin(shakePhase - SHAKING.HEAD_LAG_RAD) * SHAKING.HEAD_JOLT_PX * ampMult : 0;
   const headDx = isShaking
     ? Math.cos(shakePhase - SHAKING.HEAD_LAG_RAD) * SHAKING.HEAD_JOLT_PX * 0.5 * ampMult
-    : Math.sin(cheerSec * TAU * 1.1) * 2 * cheerBlend;
+    : (danceBeatPhase !== null ? Math.sin(danceBeatPhase * 0.5) * 2.5 : Math.sin(cheerSec * TAU * 1.1) * 2) * cheerBlend;
   const legSwing = isShaking
     ? Math.sin(shakePhase * 0.5) * SHAKING.LEG_SWING_PX * ampMult
-    : Math.sin(cheerSec * Math.PI * CHEER.HOP_HZ) * CHEER.LEG_KICK_PX * cheerBlend;
+    : (danceBeatPhase !== null ? Math.sin(danceBeatPhase) : Math.sin(cheerSec * Math.PI * CHEER.HOP_HZ)) *
+      CHEER.LEG_KICK_PX *
+      cheerBlend;
+  const frogHeadTiltRad = isShaking
+    ? Math.sin(shakePhase) * 0.08
+    : danceBeatPhase !== null
+      ? Math.sin(danceBeatPhase * 0.5) * 0.09 * cheerBlend
+      : 0;
   let petalSpin = 0;
   if (activeMode === 'FRANTIC') petalSpin = elapsedSec * FRANTIC.PETAL_SPIN_RAD_PER_SEC;
   else if (isShaking) petalSpin = Math.sin(shakePhase - SHAKING.HEAD_LAG_RAD) * SHAKING.PETAL_JITTER_RAD;
@@ -976,19 +983,25 @@ export function drawFrogMascot(
   ctx.lineWidth = OUTLINE_WIDTH;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
-  drawSunflowerHood(ctx, hx, hy, petalSpin);
-  const eyePulse = Math.abs(Math.sin(cheerSec * TAU * 1.6));
-  drawHead(ctx, hx, hy, activeMode, elapsedSec * 6, isBigCheer, eyePulse);
-  drawThemeCharacterNeck(ctx, neckVariant, 'frog_standing', bodyDx, L.BODY_Y + bodyDy - L.BODY_RY, elapsedSec * 3.4);
+  // Rotate the frog's sunflower hood, head & theme hat together around (hx, hy) so Noel Santa hat stays glued to the head
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.rotate(frogHeadTiltRad);
+  drawSunflowerHood(ctx, 0, 0, petalSpin);
+  const eyePulse = danceBeatPhase !== null ? Math.abs(Math.cos(danceBeatPhase)) : Math.abs(Math.sin(cheerSec * TAU * 1.6));
+  drawHead(ctx, 0, 0, activeMode, elapsedSec * 6, isBigCheer, eyePulse);
   drawThemeCharacterHat(
     ctx,
     hatVariant,
     'frog_standing',
-    hx,
-    hy,
-    elapsedSec * 3.8,
-    isShaking ? Math.sin(shakePhase) * 0.1 : null
+    0,
+    0,
+    danceBeatPhase !== null ? danceBeatPhase * 0.5 : elapsedSec * 3.8,
+    null,
+    danceBeatPhase !== null ? Math.sin(danceBeatPhase * 0.5) * 0.04 * cheerBlend : 0
   );
+  ctx.restore();
+  drawThemeCharacterNeck(ctx, neckVariant, 'frog_standing', bodyDx, L.BODY_Y + bodyDy - L.BODY_RY, elapsedSec * 3.4);
 
   if (isShaking) drawMotionArcs(ctx, bodyDx, bodyDy, shakePhase);
 
@@ -1000,7 +1013,8 @@ export function drawFrogMascot(
     let handX = gripX;
     let handY = gripY;
     if (cheerBlend > 0) {
-      const wave = cheerSec * TAU * CHEER.WAVE_HZ + (side > 0 ? Math.PI : 0);
+      const wavePhase = danceBeatPhase !== null ? danceBeatPhase : cheerSec * TAU * CHEER.WAVE_HZ;
+      const wave = wavePhase + (side > 0 ? Math.PI : 0);
       const raisedX = side * CHEER.HAND_RAISE_X + Math.sin(wave) * CHEER.WAVE_PX + bodyDx;
       const raisedY = CHEER.HAND_RAISE_Y + Math.cos(wave) * 2.5 + bodyDy;
       handX = gripX + (raisedX - gripX) * cheerBlend;

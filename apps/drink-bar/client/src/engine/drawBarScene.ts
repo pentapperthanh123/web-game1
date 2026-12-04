@@ -9,10 +9,11 @@ import {
 import type { FrogMascotTestMode } from '@shared/frogMascot';
 import {
   COUNTER_BULLETIN_LABEL,
-  COUNTER_BULLETIN_PAUSED_SUBLINE,
-  COUNTER_BULLETIN_SUBLINE,
-  COUNTER_BULLETIN_TICKER,
+  COUNTER_BULLETIN_PAUSED_PAIR,
   COUNTER_BULLETIN_TIMING,
+  getDefaultBulletinSlides,
+  resolveBulletinTextLines,
+  type BulletinPair,
 } from '@shared/bulletin';
 import { getMessages } from '@shared/i18n';
 import {
@@ -26,10 +27,11 @@ import {
   type SyrupSlot,
 } from '@shared/ingredients';
 import { getFruitArt } from '@shared/fruitArt';
-import { RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
+import { DRINK_CATEGORIES, RECIPE_MAP, type BrewPhaseAction } from '@shared/recipes';
 import { TOPPING_SWATCH } from '@shared/toppings';
 import type {
   DanceStyle,
+  DrinkCategoryId,
   FruitGarnishType,
   Language,
   RecipeId,
@@ -225,6 +227,7 @@ export interface BarEquipmentState {
   isOpeningFridge: boolean;
   danceStyle: DanceStyle | null;
   danceBeatPulse: number;
+  danceBeatPhase: number;
   manekiExcitedProgress: number;
   hasQueuedGuests: boolean;
   vipLeaderboard?: VipLeaderEntry[];
@@ -251,6 +254,10 @@ export interface BarEquipmentState {
   isMishapActive: boolean;
   /** Active visual concept theme (`default` | `noel`, extensible). */
   themeId: DrinkBarThemeId;
+  /** Currently visible MENU category tab for synced Slide 3 recommendations. */
+  activeMenuCategory: DrinkCategoryId;
+  /** High-priority bilingual bulletin override (unlock / new order), or null for default loop. */
+  activeBulletinPair: BulletinPair | null;
 }
 
 const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
@@ -279,6 +286,7 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   isOpeningFridge: false,
   danceStyle: null,
   danceBeatPulse: 0,
+  danceBeatPhase: 0,
   manekiExcitedProgress: 0,
   hasQueuedGuests: false,
   vipLeaderboard: [],
@@ -295,6 +303,8 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   frogCupidHit: null,
   isMishapActive: false,
   themeId: DEFAULT_DRINK_BAR_THEME_ID,
+  activeMenuCategory: DRINK_CATEGORIES[0].id,
+  activeBulletinPair: null,
 };
 
 export function roundedRectPath(
@@ -2206,7 +2216,15 @@ export function drawBarCounter(
   } else {
     renderCounterStructure(ctx, language, ordersPaused, theme);
   }
-  drawCounterBulletin(ctx, language, ordersPaused, elapsedSec, theme);
+  drawCounterBulletin(
+    ctx,
+    language,
+    ordersPaused,
+    elapsedSec,
+    theme,
+    equip.activeMenuCategory,
+    equip.activeBulletinPair
+  );
 
   // 3. Full-width Balanced Countertop Equipment (zero overlap with center cup/badge x=318..402)
   const counterRecipe = equip.activeRecipeId ? RECIPE_MAP[equip.activeRecipeId] : null;
@@ -2352,6 +2370,7 @@ export function drawBarCounter(
     equip.manekiExcitedProgress,
     equip.danceStyle,
     equip.danceBeatPulse,
+    equip.danceBeatPhase,
     theme.slots.characterHat,
     theme.slots.characterNeck
   );
@@ -3124,38 +3143,32 @@ function drawManekiNeko(
   excitedProgress: number,
   danceStyle: DanceStyle | null,
   danceBeatPulse: number,
+  danceBeatPhase: number,
   hatVariant: ThemeCharacterHatVariant = 'none',
   neckVariant: ThemeCharacterNeckVariant = 'none'
 ): void {
   const isExcited = excitedProgress > 0.01;
   const isDancing = danceStyle !== null;
 
-  // Smooth squash & bounce: excited bounce for ~1.5s on order/donate, gentle beat bounce during barista dance
+  // Smooth squash & bounce: dance BPM locks directly while dancing; otherwise regular excited/idle wave
   let bounceY = 0;
   let scaleX = 1;
   let scaleY = 1;
-  if (isExcited) {
+  if (isDancing) {
+    bounceY = -danceBeatPulse * 4.2;
+    scaleX = 1 + danceBeatPulse * 0.06;
+    scaleY = 1 - danceBeatPulse * 0.05;
+  } else if (isExcited) {
     const hop = Math.abs(Math.sin(elapsedSec * 14)) * excitedProgress;
     bounceY = -hop * 5.2;
     scaleX = 1 + hop * 0.08;
     scaleY = 1 - hop * 0.06;
-  } else if (isDancing) {
-    bounceY = -danceBeatPulse * 3.2;
-    scaleX = 1 + danceBeatPulse * 0.05;
-    scaleY = 1 - danceBeatPulse * 0.04;
   }
 
-  let waveSpeed = 3.6;
-  let waveAmp = 0.34;
-  if (isExcited) {
-    waveSpeed = 12.2;
-    waveAmp = 0.52;
-  } else if (isDancing) {
-    waveSpeed = 6.8;
-    waveAmp = 0.42;
-  }
-  const waveAngle = -0.35 + Math.sin(elapsedSec * waveSpeed) * waveAmp;
-  const isBlinking = !isExcited && elapsedSec % 4.4 > 4.22;
+  const waveAngle = isDancing
+    ? -0.35 + Math.sin(danceBeatPhase) * 0.46
+    : -0.35 + Math.sin(elapsedSec * (isExcited ? 12.2 : 3.6)) * (isExcited ? 0.52 : 0.34);
+  const isBlinking = !isExcited && !isDancing && elapsedSec % 4.4 > 4.22;
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -3173,7 +3186,7 @@ function drawManekiNeko(
   ctx.scale(scaleX, scaleY);
 
   // 2. Cute curved cream tail peeking from right side
-  const tailWag = Math.sin(elapsedSec * (isExcited ? 10 : 2.6)) * 2.2;
+  const tailWag = (isDancing ? Math.sin(danceBeatPhase * 0.5) : Math.sin(elapsedSec * (isExcited ? 10 : 2.6))) * 2.2;
   ctx.beginPath();
   ctx.moveTo(11, -5);
   ctx.quadraticCurveTo(21, -8 + tailWag, 19, -17 + tailWag);
@@ -3354,7 +3367,16 @@ function drawManekiNeko(
   ctx.lineTo(16.5, -28.5);
   ctx.stroke();
 
-  drawThemeCharacterHat(ctx, hatVariant, 'maneki', 0, 0, elapsedSec * (isExcited ? 10 : 3.2));
+  drawThemeCharacterHat(
+    ctx,
+    hatVariant,
+    'maneki',
+    0,
+    0,
+    isDancing ? danceBeatPhase * 0.5 : elapsedSec * (isExcited ? 10 : 3.2),
+    null,
+    isDancing ? Math.sin(danceBeatPhase * 0.5) * 0.06 : 0
+  );
 
   ctx.restore();
 }
@@ -3574,7 +3596,7 @@ const COUNTER_GUIDE_BADGE_W = 74;
 const COUNTER_GUIDE_BADGE_H = 18;
 // Nunito first: Fredoka has no Vietnamese glyphs, so accented letters would fall back glyph by glyph
 const COUNTER_GUIDE_TEXT_FONT = '800 11px "Nunito", "Fredoka", sans-serif';
-const COUNTER_GUIDE_SUBTEXT_FONT = '700 10.5px "Nunito", "Fredoka", sans-serif';
+const COUNTER_GUIDE_SUBTEXT_FONT = '700 9.6px "Nunito", "Fredoka", sans-serif';
 const COUNTER_GUIDE_BADGE_FONT = '900 9px "Nunito", "Fredoka", sans-serif';
 /** Two-line bulletin plaque: rotating line on top, fixed line in the other language below. */
 const COUNTER_BULLETIN_PLAQUE_H = 36;
@@ -3670,58 +3692,212 @@ function drawRibbonBow(ctx: CanvasRenderingContext2D, cx: number, cy: number, co
   ctx.restore();
 }
 
-interface CounterBulletinCache {
-  /** One plaque bitmap per ticker line (index = line). */
-  open: HTMLCanvasElement[];
-  paused: HTMLCanvasElement | null;
+const counterBulletinShellCache: Partial<Record<string, HTMLCanvasElement>> = {};
+const counterBulletinWidthByLang: Partial<Record<Language, number>> = {};
+
+interface BulletinTransitionState {
+  currKey: string;
+  currMainRaw: string;
+  currSubRaw: string;
+  currMainFit: string;
+  currSubFit: string;
+  prevMainFit: string;
+  prevSubFit: string;
+  lastWidth: number;
+  transitionStartMs: number;
 }
 
-const counterBulletinCache: Partial<Record<string, CounterBulletinCache>> = {};
+const bulletinTransition: BulletinTransitionState = {
+  currKey: '',
+  currMainRaw: '',
+  currSubRaw: '',
+  currMainFit: '',
+  currSubFit: '',
+  prevMainFit: '',
+  prevSubFit: '',
+  lastWidth: 0,
+  transitionStartMs: 0,
+};
+
+function fitBulletinLine(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  font: string,
+  maxWidth: number
+): string {
+  if (!text) return '';
+  ctx.font = font;
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = '…';
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = `${text.slice(0, mid).trimEnd()}${ellipsis}`;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo > 0 ? `${text.slice(0, lo).trimEnd()}${ellipsis}` : ellipsis;
+}
+
+function drawBulletinTextLines(
+  ctx: CanvasRenderingContext2D,
+  mainText: string,
+  subText: string,
+  textX: number,
+  midY: number,
+  mainColor: string,
+  alpha: number,
+  offsetY: number
+): void {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = COUNTER_GUIDE_TEXT_FONT;
+  ctx.fillStyle = mainColor;
+  ctx.fillText(mainText, textX, midY - COUNTER_BULLETIN_LINE_OFFSET_Y + 0.5 + offsetY);
+  ctx.font = COUNTER_GUIDE_SUBTEXT_FONT;
+  ctx.fillStyle = COUNTER_BULLETIN_SUB_TEXT;
+  ctx.fillText(subText, textX, midY + COUNTER_BULLETIN_LINE_OFFSET_Y + 0.5 + offsetY);
+  ctx.restore();
+}
 
 /**
- * "📢 BẢNG TIN" plaque on the counter rail: line 1 rotates through COUNTER_BULLETIN_TICKER every ROTATE_MS
- * (cross-fading), line 2 is the fixed line in the other language. Every variant is pre-rendered once, so a frame
- * only blits one or two bitmaps (no text layout per frame).
+ * "📢 BẢNG TIN" plaque on the counter rail: cached plaque shell per theme/language + clipped 2-line bilingual
+ * text supporting a high-priority queue (unlocks/new orders for 4.5s) and 7s rotating default slides.
  */
 function drawCounterBulletin(
   ctx: CanvasRenderingContext2D,
   language: Language,
   ordersPaused: boolean,
   elapsedSec: number,
-  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID),
+  activeMenuCategory: DrinkCategoryId = DRINK_CATEGORIES[0].id,
+  activeBulletinPair: BulletinPair | null = null
 ): void {
-  const cache = resolveCounterBulletinCache(language, theme);
-  if (!cache) {
-    const msg = getMessages(language);
-    drawCounterBulletinPlaque(
-      ctx,
-      language,
-      ordersPaused,
-      ordersPaused ? msg.counterOrderPausedText : COUNTER_BULLETIN_TICKER[language][0],
-      ordersPaused ? COUNTER_BULLETIN_PAUSED_SUBLINE[language] : COUNTER_BULLETIN_SUBLINE[language],
-      resolveCounterBulletinWidth(ctx, language),
-      theme
-    );
-    return;
+  const plaqueW = resolveCounterBulletinWidth(ctx, language);
+  const shellCanvas = resolveCounterBulletinShellCache(language, ordersPaused, theme, plaqueW);
+  if (shellCanvas) {
+    ctx.drawImage(shellCanvas, 0, COUNTER_BULLETIN_BAND_TOP);
+  } else {
+    drawCounterBulletinShell(ctx, language, ordersPaused, plaqueW, theme);
   }
-  if (ordersPaused) {
-    if (cache.paused) ctx.drawImage(cache.paused, 0, COUNTER_BULLETIN_BAND_TOP);
-    return;
-  }
-  const lineCount = cache.open.length;
+
   const elapsedMs = elapsedSec * 1000;
-  const lineIndex = Math.floor(elapsedMs / COUNTER_BULLETIN_TIMING.ROTATE_MS) % lineCount;
-  const phaseMs = elapsedMs % COUNTER_BULLETIN_TIMING.ROTATE_MS;
-  if (phaseMs < COUNTER_BULLETIN_TIMING.FADE_MS && elapsedMs >= COUNTER_BULLETIN_TIMING.ROTATE_MS) {
-    const prevIndex = (lineIndex + lineCount - 1) % lineCount;
-    ctx.drawImage(cache.open[prevIndex], 0, COUNTER_BULLETIN_BAND_TOP);
-    ctx.save();
-    ctx.globalAlpha = phaseMs / COUNTER_BULLETIN_TIMING.FADE_MS;
-    ctx.drawImage(cache.open[lineIndex], 0, COUNTER_BULLETIN_BAND_TOP);
-    ctx.restore();
-    return;
+  let pair: BulletinPair;
+  let slideKey: string;
+  if (ordersPaused) {
+    pair = COUNTER_BULLETIN_PAUSED_PAIR;
+    slideKey = `paused_${language}`;
+  } else if (activeBulletinPair) {
+    pair = activeBulletinPair;
+    slideKey = `priority_${language}_${pair.vi}_${pair.en}`;
+  } else {
+    const slides = getDefaultBulletinSlides(activeMenuCategory);
+    const slideIdx = Math.floor(elapsedMs / COUNTER_BULLETIN_TIMING.ROTATE_MS) % slides.length;
+    pair = slides[slideIdx];
+    slideKey = `default_${language}_${activeMenuCategory}_${slideIdx}`;
   }
-  ctx.drawImage(cache.open[lineIndex], 0, COUNTER_BULLETIN_BAND_TOP);
+
+  const { mainText, subText } = resolveBulletinTextLines(pair, language);
+  const plaqueX = Math.round(WIDTH * 0.5 - plaqueW * 0.5);
+  const plaqueH = COUNTER_BULLETIN_PLAQUE_H;
+  const plaqueY = Math.round(COUNTER_BULLETIN_TRIM_Y + COUNTER_BULLETIN_CENTER_OFFSET_Y - plaqueH * 0.5);
+  const midY = plaqueY + plaqueH * 0.5;
+  const textX = plaqueX + COUNTER_BULLETIN_PAD_X + COUNTER_GUIDE_BADGE_W + COUNTER_BULLETIN_TEXT_GAP;
+  const availableTextW =
+    plaqueW -
+    COUNTER_BULLETIN_PAD_X * 2 -
+    COUNTER_GUIDE_BADGE_W -
+    COUNTER_BULLETIN_TEXT_GAP -
+    COUNTER_BULLETIN_HEART_AREA_W;
+
+  if (
+    bulletinTransition.currKey !== slideKey ||
+    bulletinTransition.currMainRaw !== mainText ||
+    bulletinTransition.currSubRaw !== subText ||
+    bulletinTransition.lastWidth !== availableTextW
+  ) {
+    const isInitial = bulletinTransition.currKey === '';
+    if (!isInitial) {
+      bulletinTransition.prevMainFit = bulletinTransition.currMainFit;
+      bulletinTransition.prevSubFit = bulletinTransition.currSubFit;
+      bulletinTransition.transitionStartMs = elapsedMs;
+    } else {
+      bulletinTransition.prevMainFit = '';
+      bulletinTransition.prevSubFit = '';
+      bulletinTransition.transitionStartMs = -COUNTER_BULLETIN_TIMING.TRANSITION_MS;
+    }
+    bulletinTransition.currKey = slideKey;
+    bulletinTransition.currMainRaw = mainText;
+    bulletinTransition.currSubRaw = subText;
+    bulletinTransition.lastWidth = availableTextW;
+    ctx.save();
+    bulletinTransition.currMainFit = fitBulletinLine(
+      ctx,
+      mainText,
+      COUNTER_GUIDE_TEXT_FONT,
+      availableTextW
+    );
+    bulletinTransition.currSubFit = fitBulletinLine(
+      ctx,
+      subText,
+      COUNTER_GUIDE_SUBTEXT_FONT,
+      availableTextW
+    );
+    ctx.restore();
+  }
+
+  const rawProgress =
+    (elapsedMs - bulletinTransition.transitionStartMs) / COUNTER_BULLETIN_TIMING.TRANSITION_MS;
+  const clamped = clamp01(rawProgress);
+  const eased = 1 - Math.pow(1 - clamped, 3);
+  const mainColor = ordersPaused ? COUNTER_GUIDE_PAUSED.text : COUNTER_BULLETIN_MAIN_TEXT;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(textX - 1, plaqueY + 3, availableTextW + 2, plaqueH - 6);
+  ctx.clip();
+
+  if (eased < 1 && bulletinTransition.prevMainFit) {
+    drawBulletinTextLines(
+      ctx,
+      bulletinTransition.prevMainFit,
+      bulletinTransition.prevSubFit,
+      textX,
+      midY,
+      mainColor,
+      1 - eased,
+      -COUNTER_BULLETIN_TIMING.SLIDE_OFFSET_PX * eased
+    );
+    drawBulletinTextLines(
+      ctx,
+      bulletinTransition.currMainFit,
+      bulletinTransition.currSubFit,
+      textX,
+      midY,
+      mainColor,
+      eased,
+      COUNTER_BULLETIN_TIMING.SLIDE_OFFSET_PX * (1 - eased)
+    );
+  } else {
+    drawBulletinTextLines(
+      ctx,
+      bulletinTransition.currMainFit,
+      bulletinTransition.currSubFit,
+      textX,
+      midY,
+      mainColor,
+      1,
+      0
+    );
+  }
+  ctx.restore();
 }
 
 function createCounterBulletinBand(): { canvas: HTMLCanvasElement; bandCtx: CanvasRenderingContext2D } | null {
@@ -3734,72 +3910,54 @@ function createCounterBulletinBand(): { canvas: HTMLCanvasElement; bandCtx: Canv
   return { canvas, bandCtx };
 }
 
-function resolveCounterBulletinCache(
+function resolveCounterBulletinShellCache(
   language: Language,
-  theme: DrinkBarThemeConfig
-): CounterBulletinCache | null {
-  const cacheKey = `${language}_${theme.id}`;
-  const cached = counterBulletinCache[cacheKey];
+  ordersPaused: boolean,
+  theme: DrinkBarThemeConfig,
+  plaqueW: number
+): HTMLCanvasElement | null {
+  const cacheKey = `${language}_${theme.id}_${ordersPaused ? 'P' : 'O'}`;
+  const cached = counterBulletinShellCache[cacheKey];
   if (cached) return cached;
   if (typeof document === 'undefined') return null;
-  const measureBand = createCounterBulletinBand();
-  if (!measureBand) return null;
-  const plaqueW = resolveCounterBulletinWidth(measureBand.bandCtx, language);
-  const open: HTMLCanvasElement[] = [];
-  for (const line of COUNTER_BULLETIN_TICKER[language]) {
-    const band = createCounterBulletinBand();
-    if (!band) return null;
-    drawCounterBulletinPlaque(
-      band.bandCtx,
-      language,
-      false,
-      line,
-      COUNTER_BULLETIN_SUBLINE[language],
-      plaqueW,
-      theme
-    );
-    open.push(band.canvas);
-  }
-  const pausedBand = createCounterBulletinBand();
-  if (pausedBand) {
-    drawCounterBulletinPlaque(
-      pausedBand.bandCtx,
-      language,
-      true,
-      getMessages(language).counterOrderPausedText,
-      COUNTER_BULLETIN_PAUSED_SUBLINE[language],
-      plaqueW,
-      theme
-    );
-  }
-  const entry: CounterBulletinCache = { open, paused: pausedBand?.canvas ?? null };
-  counterBulletinCache[cacheKey] = entry;
-  return entry;
+  const band = createCounterBulletinBand();
+  if (!band) return null;
+  drawCounterBulletinShell(band.bandCtx, language, ordersPaused, plaqueW, theme);
+  counterBulletinShellCache[cacheKey] = band.canvas;
+  return band.canvas;
 }
 
 const COUNTER_BULLETIN_PAD_X = 6;
 const COUNTER_BULLETIN_TEXT_GAP = 10;
 const COUNTER_BULLETIN_HEART_AREA_W = 22;
 
-/** One width for every line of a language, so the plaque never jumps when the ticker rotates. */
+/** Fixed plaque width per language computed across all default slides so rotating tabs/slides never jump. */
 function resolveCounterBulletinWidth(ctx: CanvasRenderingContext2D, language: Language): number {
-  ctx.save();
-  ctx.font = COUNTER_GUIDE_TEXT_FONT;
-  let maxTextW = ctx.measureText(getMessages(language).counterOrderPausedText).width;
-  for (const line of COUNTER_BULLETIN_TICKER[language]) {
-    maxTextW = Math.max(maxTextW, ctx.measureText(line).width);
+  const cachedWidth = counterBulletinWidthByLang[language];
+  if (cachedWidth !== undefined) return cachedWidth;
+
+  const samplePairs: BulletinPair[] = [COUNTER_BULLETIN_PAUSED_PAIR];
+  for (const cat of DRINK_CATEGORIES) {
+    for (const slide of getDefaultBulletinSlides(cat.id)) {
+      samplePairs.push(slide);
+    }
   }
-  ctx.font = COUNTER_GUIDE_SUBTEXT_FONT;
-  maxTextW = Math.max(
-    maxTextW,
-    ctx.measureText(COUNTER_BULLETIN_SUBLINE[language]).width,
-    ctx.measureText(COUNTER_BULLETIN_PAUSED_SUBLINE[language]).width
-  );
+
+  ctx.save();
+  let maxTextW = 0;
+  for (const pair of samplePairs) {
+    const lines = resolveBulletinTextLines(pair, language);
+    ctx.font = COUNTER_GUIDE_TEXT_FONT;
+    maxTextW = Math.max(maxTextW, ctx.measureText(lines.mainText).width);
+    ctx.font = COUNTER_GUIDE_SUBTEXT_FONT;
+    maxTextW = Math.max(maxTextW, ctx.measureText(lines.subText).width);
+  }
   ctx.restore();
-  return Math.min(
-    WIDTH - 60,
+
+  const resolvedW = Math.min(
+    WIDTH - 64,
     Math.max(
-      330,
+      360,
       Math.ceil(
         COUNTER_BULLETIN_PAD_X * 2 +
           COUNTER_GUIDE_BADGE_W +
@@ -3809,14 +3967,14 @@ function resolveCounterBulletinWidth(ctx: CanvasRenderingContext2D, language: La
       )
     )
   );
+  counterBulletinWidthByLang[language] = resolvedW;
+  return resolvedW;
 }
 
-function drawCounterBulletinPlaque(
+function drawCounterBulletinShell(
   ctx: CanvasRenderingContext2D,
   language: Language,
   ordersPaused: boolean,
-  mainText: string,
-  subText: string,
   plaqueW: number,
   theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
 ): void {
@@ -3886,16 +4044,6 @@ function drawCounterBulletinPlaque(
     badgeX + COUNTER_GUIDE_BADGE_W * 0.5,
     midY + 0.6
   );
-
-  // Line 1 (rotating, bold) + line 2 (fixed, the other language)
-  const textX = badgeX + COUNTER_GUIDE_BADGE_W + COUNTER_BULLETIN_TEXT_GAP;
-  ctx.textAlign = 'left';
-  ctx.font = COUNTER_GUIDE_TEXT_FONT;
-  ctx.fillStyle = ordersPaused ? palette.text : COUNTER_BULLETIN_MAIN_TEXT;
-  ctx.fillText(mainText, textX, midY - COUNTER_BULLETIN_LINE_OFFSET_Y + 0.5);
-  ctx.font = COUNTER_GUIDE_SUBTEXT_FONT;
-  ctx.fillStyle = COUNTER_BULLETIN_SUB_TEXT;
-  ctx.fillText(subText, textX, midY + COUNTER_BULLETIN_LINE_OFFSET_Y + 0.5);
 
   // Tiny heart at the right end
   ctx.beginPath();

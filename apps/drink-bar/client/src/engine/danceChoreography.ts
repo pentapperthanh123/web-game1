@@ -177,40 +177,91 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     styled(pose(-62, -72, 62, -72, 16, 0, 0, 0, 1, 'punch'), FISTS),
     styled(pose(-46, 58, 60, -56, 7, 0.4, 0.5, 0.12, 0.5, 'point'), { rightHand: 'v_sign', face: 'wink' }),
   ],
-  // Idol: star-eye V wink (2 counts), finger heart at the camera, hands to cheeks, wotagei light sticks (sweeps then
-  // circles), spin, light stick held high, heart crown finale
+  // Vũ Đạo Idol (YOASOBI "Idol"): 24 unique counts (48 beats = 18s), zero repeated loops!
   super_spin: [
     IDOL_V_WINK,
-    styled(IDOL_V_WINK, { hipLean: -0.4, tilt: 0.2 }),
+    styled(pose(-46, -16, 40, 56, 6, 0.6, -0.5, -0.14, 0.4), { leftHand: 'v_sign', face: 'idol' }),
     styled(pose(-40, 56, 52, -8, 7, 0.5, 0.5, 0.08, 0.5, 'point'), { rightHand: 'finger_heart', face: 'wink' }),
     styled(pose(-40, -16, 40, -16, 5, 0.8, 0, 0.12, 0.3, 'cheeks'), {
       leftHand: 'palm', rightHand: 'palm', face: 'blush',
     }),
     IDOL_WOTA_SWEEP,
-    IDOL_WOTA_SWEEP,
+    styled(pose(-56, -70, 56, -70, 10, 0.4, 0, 0.06, 0.8, 'pump'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'idol',
+    }),
     IDOL_WOTA_CIRCLE,
-    IDOL_WOTA_CIRCLE,
+    styled(pose(-14, 18, 14, 28, 7, 0.3, 0, 0, 0.6, 'stack'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'wink',
+    }),
     styled(pose(-62, -12, 62, -12, 4, 0, 0, 0, 0.6, 'spin'), {
       leftHand: 'lightstick', rightHand: 'lightstick', face: 'idol',
     }),
     styled(pose(-40, 56, 50, -72, 12, 0.5, 0.5, 0.1, 1, 'pump'), { rightHand: 'lightstick', face: 'wink' }),
     styled(CUPID_OVERHEAD_HEART, { face: 'idol', bounce: 10 }),
-    styled(CUPID_OVERHEAD_HEART, { face: 'idol', bounce: 12, hipLean: 0.5, tilt: 0.12 }),
+    styled(pose(-48, -68, 48, -68, 13, 0, 0, 0, 1, 'punch'), {
+      leftHand: 'v_sign', rightHand: 'v_sign', face: 'happy',
+    }),
+    // Encore Concert Act 2 (counts 12..23 — completely new moves!)
+    styled(pose(-30, -82, 30, -82, 7, 0.8, 0, 0, 0.5, 'shake'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'blush',
+    }),
+    styled(pose(-44, 54, 44, -22, 5, 1, 0, 0.1, 0.4, 'wag', true), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'wink',
+    }),
+    styled(pose(-18, 26, 18, 26, 5, 0.7, 0, 0, 0.4, 'roll'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'happy',
+    }),
+    styled(pose(-42, 54, 54, -56, 6, 0.6, 0.7, 0.12, 0.5, 'wag'), {
+      rightHand: 'lightstick', face: 'wink',
+    }),
+    styled(pose(-54, -56, 42, 54, 6, 0.6, -0.7, -0.12, 0.5, 'wag'), {
+      leftHand: 'lightstick', face: 'idol',
+    }),
+    styled(pose(-26, -72, 26, -72, 8, 0.5, 0, 0, 0.6, 'clap'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'happy',
+    }),
+    styled(pose(-46, 38, 46, 38, 4, 0.4, 0, -0.06, 0.3, 'shimmy', false, 8), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'blush',
+    }),
+    styled(IDOL_WOTA_SWEEP, { bounce: 12, face: 'idol' }),
+    styled(pose(-64, -14, 64, -14, 6, 0, 0, 0, 0.8, 'spin'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'idol',
+    }),
+    styled(pose(-34, 24, 34, 24, 7, 0.6, 0, 0, 0.5, 'flick'), {
+      leftHand: 'finger_heart', rightHand: 'finger_heart', face: 'wink',
+    }),
+    styled(pose(-50, -72, 40, 56, 12, 0.5, -0.5, -0.1, 1, 'pump'), {
+      leftHand: 'lightstick', face: 'wink',
+    }),
+    styled(CUPID_OVERHEAD_HEART, { face: 'idol', bounce: 14, hipLean: 0.4, tilt: 0.1 }),
   ],
-  // Cưỡi Ngựa: crossed-wrist reins trot (2 counts), lasso (2 counts), sunglasses on, reins with shades,
-  // lasso with shades, both fists up "HEY!"
+  // Cưỡi Ngựa (Gangnam Style): 20 unique counts (40 beats = 18.2s), zero repeated loops!
   cuoi_ngua: [
     HORSE_REINS,
-    HORSE_REINS,
+    styled(HORSE_REINS, { hipLean: 0.45, tilt: 0.08 }),
     HORSE_LASSO,
-    HORSE_LASSO,
+    styled(HORSE_REINS, { hipLean: -0.45, tilt: -0.08 }),
     styled(pose(-42, 56, 30, -26, 4, 0.6, 0.5, 0.08, 0.3), { rightHand: 'fist', face: 'shades' }),
     styled(HORSE_REINS, { face: 'shades' }),
     styled(HORSE_LASSO, { face: 'shades' }),
     styled(pose(-58, -68, 58, -68, 14, 0, 0, 0, 1, 'punch'), { ...FISTS, face: 'shades' }),
+    // Club / Runway / Elevator Section (counts 8..19 — completely fresh moves!)
+    styled(pose(-42, 56, 56, 4, 6, 0.6, 0.6, 0.14, 0.7, 'wag'), { face: 'shades' }),
+    styled(pose(-56, 4, 42, 56, 6, 0.6, -0.6, -0.14, 0.7, 'wag'), { face: 'shades' }),
+    styled(pose(14, 52, -14, 56, 8, 0.4, 0, 0, 0.9, 'gallop', false, 9), { ...FISTS, face: 'happy' }),
+    styled(pose(-14, 34, 14, 34, 5, 0.9, 0, 0.06, 0.4, 'shimmy'), { ...FISTS, face: 'shades' }),
+    styled(pose(-42, 56, 42, 56, 5, 1, 0, 0, 0.4, 'none', true), { ...FISTS, face: 'wink' }),
+    styled(pose(-52, 8, 52, 8, 6, 0, 0, 0, 0.8, 'spin'), { ...FISTS, face: 'shades' }),
+    styled(pose(22, 34, -22, 46, 7, 0.5, 0.3, 0.06, 1, 'gallop'), { ...FISTS, face: 'shades' }),
+    styled(pose(-26, -80, 8, 42, 7, 0.3, -0.3, 0.06, 1, 'lasso'), { ...FISTS, face: 'wink' }),
+    styled(pose(-50, -10, 50, -10, 6, 0.5, 0, 0, 0.5, 'point'), {
+      leftHand: 'v_sign', rightHand: 'v_sign', face: 'shades',
+    }),
+    styled(HORSE_REINS, { bounce: 11, face: 'shades' }),
+    styled(HORSE_LASSO, { bounce: 10, face: 'shades' }),
+    styled(pose(-62, -74, 62, -74, 16, 0, 0, 0, 1, 'punch'), { ...FISTS, face: 'shades' }),
   ],
-  // Chồng Tay APT: fists stack up (2 counts), "APT!" fists up, head shake, arms crossed, point at the camera;
-  // second round ends with both hands pointing up
+  // Chống Tay APT: 24 unique counts (48 beats = 19.5s), zero repeated loops!
   apt: [
     APT_STACK_LOW,
     APT_STACK_HIGH,
@@ -218,12 +269,35 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     APT_HEAD_SHAKE,
     APT_CROSS,
     APT_POINT,
-    APT_STACK_LOW,
-    APT_STACK_HIGH,
-    APT_SHOUT,
-    APT_HEAD_SHAKE,
+    // Chorus Party Groove (counts 6..11 — fresh moves!)
+    styled(pose(-18, -58, 42, -58, 7, 0.7, 0.5, 0.1, 0.6, 'clap'), { face: 'wink' }),
+    styled(pose(-16, 28, 16, 28, 5, 0.8, 0, 0, 0.5, 'roll'), { ...FISTS, face: 'happy' }),
+    styled(HANDS_ON_HIPS_BACK, { bounce: 6, face: 'wink' }),
+    styled(pose(-54, -10, 54, -10, 6, 0, 0, 0, 0.7, 'spin'), { ...FISTS, face: 'happy' }),
+    styled(pose(-36, -64, 36, 34, 8, 0.5, -0.4, -0.08, 0.6, 'punch'), { ...FISTS, face: 'blush' }),
+    styled(pose(-32, 26, 32, 26, 6, 0.7, 0, 0, 0.5, 'flick'), {
+      leftHand: 'finger_heart', rightHand: 'finger_heart', face: 'wink',
+    }),
+    // Second Verse Climber & Crowd Sway (counts 12..17)
+    styled(pose(3, 52, -3, 36, 6, 0.5, -0.3, 0, 0.6, 'stack'), FISTS),
+    styled(pose(3, 20, -3, 4, 9, 0.5, 0.3, 0, 0.7, 'stack'), FISTS),
+    styled(APT_SHOUT, { bounce: 15, face: 'happy' }),
+    styled(pose(-40, -64, 40, -64, 6, 0.9, 0, 0, 0.5, 'wiper'), {
+      leftHand: 'palm', rightHand: 'palm', face: 'happy',
+    }),
+    styled(pose(-26, 28, 26, 32, 6, 0.4, -0.3, -0.08, 0.5), FISTS),
+    styled(pose(-52, -8, 52, -8, 7, 0.5, 0, 0, 0.6, 'point'), {
+      leftHand: 'v_sign', rightHand: 'v_sign', face: 'blush',
+    }),
+    // Grand Finale Bridge (counts 18..23)
+    styled(pose(-24, 36, 24, 36, 5, 0.9, 0, 0, 0.4, 'shimmy', false, 6), { ...FISTS, face: 'wink' }),
+    styled(pose(-26, -72, 26, -72, 8, 0.6, 0, 0, 0.6, 'clap'), {
+      leftHand: 'palm', rightHand: 'palm', face: 'happy',
+    }),
+    styled(APT_SHOUT, { bounce: 16, face: 'wink' }),
+    styled(APT_HEAD_SHAKE, { bounce: 6, hipLean: 0.4 }),
     APT_CROSS,
-    styled(pose(-40, -76, 40, -76, 12, 0.3, 0, 0, 1, 'pump'), {
+    styled(pose(-44, -76, 44, -76, 14, 0.3, 0, 0, 1, 'pump'), {
       leftHand: 'palm', rightHand: 'palm', face: 'wink',
     }),
   ],

@@ -145,6 +145,35 @@ export const LIKE_MILESTONES: readonly LikeMilestoneSpec[] = [
   { kind: 'LIKE_DANCE_2', threshold: LIKE_CYCLE_MAX, danceStyle: 'hay_hay' },
 ];
 
+export interface LikeDanceWeightSpec {
+  style: DanceStyle;
+  weight: number;
+}
+
+/**
+ * Weighted random dance pools for 500 & 1,000 heart milestones covering all active dance effects.
+ */
+export const LIKE_DANCE_RANDOM_POOLS: Readonly<
+  Record<'LIKE_DANCE_1' | 'LIKE_DANCE_2', readonly LikeDanceWeightSpec[]>
+> = {
+  LIKE_DANCE_1: [
+    { style: 'heart_sway', weight: 30 },
+    { style: 'hay_hay', weight: 20 },
+    { style: 'lang_la', weight: 15 },
+    { style: 'apt', weight: 15 },
+    { style: 'cuoi_ngua', weight: 10 },
+    { style: 'super_spin', weight: 10 },
+  ],
+  LIKE_DANCE_2: [
+    { style: 'super_spin', weight: 25 },
+    { style: 'hay_hay', weight: 20 },
+    { style: 'lang_la', weight: 20 },
+    { style: 'apt', weight: 15 },
+    { style: 'cuoi_ngua', weight: 15 },
+    { style: 'heart_sway', weight: 5 },
+  ],
+};
+
 /** Admin test buttons (+100 Tim / +500 Tim) for stepping through the like milestones. */
 export const LIKE_TEST_BATCHES = { SMALL: 100, LARGE: 500 } as const;
 
@@ -466,14 +495,8 @@ export const GAMEPLAY_LIMITS = {
     '/audio/kpop-seoul-skyline.mp3',
     '/audio/kpop-sweet-escape.mp3',
   ],
-  // Dedicated Christmas BGM rotation auto-prioritized when the Noel concept is active
-  NOEL_BGM_PLAYLIST: [
-    '/audio/cafe-bgm.mp3',
-    '/audio/noel-2.mp3',
-    '/audio/noel-3.mp3',
-    '/audio/noel-4.mp3',
-    '/audio/noel-angels.mp3',
-  ],
+  // Dedicated Christmas medley auto-prioritized when the Noel concept is active
+  NOEL_BGM_PLAYLIST: ['/audio/noel-theme-full.mp3'],
   CAFE_BGM_BASE_GAIN: 0.42,
   CAFE_BGM_DANCE_DUCK_GAIN: 0,
   MANEKI_NEKO_EXCITED_MS: 1500,
@@ -898,22 +921,22 @@ export const SHAKER_MACHINE_MOTION = {
  * bouncing to the bass.
  */
 export const LANG_LA_DANCE = {
-  SEAL_END: 0.3,
+  SEAL_END: 0.22,
   /** End of phase 2: the run stops here and the "+" shadow-clone seal is held until RUN_END (the poof). */
-  CLONE_SEAL_START: 0.5,
-  RUN_END: 0.6,
+  CLONE_SEAL_START: 0.4,
+  RUN_END: 0.5,
   /** Smoke poof length at the start of phase 3. */
   POOF_SEC: 0.25,
   /** Smoke keeps drifting off this long after the poof. */
   POOF_LINGER_SEC: 0.45,
   // Phase 1: hand seals
   SEAL_HAND_Y: 30,
-  SEAL_CROSS_PX: 8,
+  SEAL_CROSS_PX: 9,
   SEAL_CROUCH_PX: 7,
-  SEAL_BOUNCE_PX: 5,
-  SEAL_KNEE_PX: 4,
-  // Phase 2: ninja run (~26 deg forward lean pivoting at the counter top, both arms straight back, fast legs)
-  RUN_LEAN_RAD: 0.45,
+  SEAL_BOUNCE_PX: 6,
+  SEAL_KNEE_PX: 5,
+  // Phase 2: ninja run (~27 deg forward lean pivoting at the counter top, both arms straight back, fast legs)
+  RUN_LEAN_RAD: 0.48,
   /** Lean pivot height above the counter top (the body tips as one piece, feet stay planted). */
   RUN_LEAN_PIVOT_ABOVE_COUNTER_PX: 6,
   /** Trailing hands, relative to the body center / torso top (negative x = behind the runner). */
@@ -1097,3 +1120,5 @@ export const MANUAL_TTS_PRESET_PHRASES_EN: readonly string[] = [
 
 /** MENU board on the live overlay: the 6 category tabs auto-flip at this pace. */
 export const MENU_TAB_CYCLE_MS = 3800;
+/** Hold duration after a host/controller switches MENU category manually before resuming auto-cycle. */
+export const MENU_TAB_MANUAL_HOLD_MS = 8000;

@@ -6,6 +6,7 @@ import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import { getUserBatchCupsCount, normalizeUserId } from '@shared/queue';
 import {
+  DRINK_CATEGORIES,
   drinkUsesShaker,
   getBrewStep,
   isHotDrinkOrder,
@@ -33,7 +34,7 @@ import {
 import { drinkBarTts } from '../services/ttsEngine';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 import { IdleAutoOrderDirector, type IdleAutoOrderContext } from './idleAutoOrder';
-import { IDLE_DIRECTOR_RULES, LIKE_MILESTONES } from '@shared/config';
+import { IDLE_DIRECTOR_RULES } from '@shared/config';
 import { isFlanFetching, resolveCupPearls, resolveFlanFetchT } from '@shared/toppings';
 import { getRecipeCreamSpec } from '@shared/ingredients';
 import {
@@ -118,7 +119,7 @@ import { drawGiftComboBadge } from './drawGiftCombo';
 import { drawGiftSpectacleBackdrop, drawGiftSpectacleConfetti, isPartySpectacleActive } from './drawGiftSpectacle';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
-const LIKE_PARTY_DANCE_STYLE = LIKE_MILESTONES.find((m) => m.kind === 'LIKE_DANCE_2')?.danceStyle ?? null;
+const SOFT_LIKE_DANCE_STYLE = 'heart_sway' as const;
 
 const PIPELINE_STEP2_PREP_SFX_MAP: Record<RecipePipelineType, SfxKind> = {
   matcha: 'chasen',
@@ -263,7 +264,7 @@ function resolveSubstepKey(drink: ActiveDrink, stepNumber: number): string {
 }
 
 /** Barista dance handed to the frog mascot each frame (mutated in place, no per-frame allocation). */
-const frogDanceInput: FrogDanceInput = { startedAt: 0, until: 0, tier: 'SMALL', beatPulse: 0 };
+const frogDanceInput: FrogDanceInput = { startedAt: 0, until: 0, tier: 'SMALL', beatPulse: 0, beatPhase: 0 };
 
 const DANCE_HEART_COLORS: readonly string[] = ['#F0788C', '#FF5E7E', '#FF8FA3'];
 const DANCE_IDOL_CONFETTI_COLORS: readonly string[] = ['#FFD166', '#FF7EB6', '#70D6FF', '#FF99C8', '#A0E7E5'];
@@ -361,6 +362,7 @@ export class DrinkBarCanvasLoop {
     isOpeningFridge: false,
     danceStyle: null,
     danceBeatPulse: 0,
+    danceBeatPhase: 0,
     manekiExcitedProgress: 0,
     hasQueuedGuests: false,
     showVipLeaderboard: true,
@@ -376,6 +378,8 @@ export class DrinkBarCanvasLoop {
     frogCupidHit: null,
     isMishapActive: false,
     themeId: DEFAULT_DRINK_BAR_THEME_ID,
+    activeMenuCategory: DRINK_CATEGORIES[0].id,
+    activeBulletinPair: null,
   };
 
   constructor(canvas: HTMLCanvasElement, backdropCanvas: HTMLCanvasElement | null = null) {
@@ -694,7 +698,9 @@ export class DrinkBarCanvasLoop {
     this.equipmentState.vipLeaderboard = state.vipLeaderboard;
     this.equipmentState.showVipLeaderboard = state.config.showVipLeaderboard ?? true;
     this.equipmentState.isLikePartyLights =
-      isDancing && state.danceSource === 'like' && state.danceStyle === LIKE_PARTY_DANCE_STYLE;
+      isDancing &&
+      state.danceSource === 'like' &&
+      state.danceStyle !== SOFT_LIKE_DANCE_STYLE;
     this.equipmentState.language = state.config.language;
     if (state.config.language !== this.danceShoutLanguage) {
       this.danceShoutLanguage = state.config.language;
@@ -703,17 +709,21 @@ export class DrinkBarCanvasLoop {
     }
     this.equipmentState.danceStyle = isDancing ? state.danceStyle : null;
     this.equipmentState.danceBeatPulse = isDancing ? danceMotion.beatPulse : 0;
+    this.equipmentState.danceBeatPhase = isDancing ? danceMotion.beatPhase : 0;
     const excitedRemainingMs = Math.max(0, state.manekiExcitedUntil - nowEpoch);
     const isPettingNeko = currentIdlePhase === 'PET_NEKO';
-    const nekoProgress = isPettingNeko
+    const baseExcited = isPettingNeko
       ? 0.75 + Math.sin(this.idleDirector.frame.phaseElapsed * 6.0) * 0.25
       : clamp01(excitedRemainingMs / GAMEPLAY_LIMITS.MANEKI_NEKO_EXCITED_MS);
-    this.equipmentState.manekiExcitedProgress = nekoProgress;
+    this.equipmentState.manekiExcitedProgress = isDancing
+      ? Math.max(baseExcited, 0.55 + danceMotion.beatPulse * 0.45)
+      : baseExcited;
     this.equipmentState.frogTestMode = getActiveFrogMascotTest(nowEpoch);
     frogDanceInput.startedAt = state.danceStartedAt;
     frogDanceInput.until = isDancing ? state.danceUntil : 0;
     frogDanceInput.tier = state.danceTier;
     frogDanceInput.beatPulse = this.equipmentState.danceBeatPulse;
+    frogDanceInput.beatPhase = this.equipmentState.danceBeatPhase;
     this.equipmentState.frogCheer = resolveFrogCheer(
       nowEpoch,
       state.giftCheerAt,
@@ -723,6 +733,11 @@ export class DrinkBarCanvasLoop {
     this.equipmentState.frogCupidHit = resolveFrogCupidHit(nowEpoch);
     this.equipmentState.isMishapActive = this.baristaFx.mishapKind !== null;
     this.equipmentState.themeId = state.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID;
+    this.equipmentState.activeMenuCategory = state.activeMenuCategory ?? DRINK_CATEGORIES[0].id;
+    this.equipmentState.activeBulletinPair =
+      state.activeBulletinAlert && state.activeBulletinAlert.expiresAt > nowEpoch
+        ? state.activeBulletinAlert.pair
+        : null;
 
     if (primary && primary.phase === 'BREWING') {
       if (primary.progress >= GAMEPLAY_LIMITS.TTS_READY_PREWARM_PROGRESS) {

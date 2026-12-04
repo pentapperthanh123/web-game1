@@ -27,6 +27,7 @@ import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import type {
   BaristaExpression,
   DanceStyle,
+  DrinkCategoryId,
   MishapKind,
   DrinkBarAdminActionName,
   DrinkBarAdminActionPayload,
@@ -834,6 +835,10 @@ export function triggerJumpBrewStep(progress: number): void {
   drinkBarAdminBridge.emitAdminAction('SET_BREW_PROGRESS', {
     progress,
   });
+}
+
+export function triggerMenuCategorySwitch(category: DrinkCategoryId): void {
+  drinkBarAdminBridge.emitAdminAction('SET_MENU_CATEGORY', { category });
 }
 
 export function triggerSpeakCustomText(

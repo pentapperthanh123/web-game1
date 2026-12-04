@@ -194,7 +194,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Cà Phê Đen',
     shortNameEn: 'Black Coffee',
     shortNameVi: 'Cà phê đen',
-    menuCommand: 'cf đen',
+    menuCommand: 'cà phê đen',
     botKeyword: 'cà phê đen',
     baseColor: '#3B2216',
     secondaryColor: '#6E452F',
@@ -261,7 +261,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Cà Phê Sữa',
     shortNameEn: 'Milk Coffee',
     shortNameVi: 'Cà phê sữa',
-    menuCommand: 'cf sữa',
+    menuCommand: 'cà phê sữa',
     botKeyword: 'cà phê sữa',
     baseColor: '#7A4C32',
     secondaryColor: '#F5DFC2',
@@ -375,7 +375,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Cà Phê Muối',
     shortNameEn: 'Salted Coffee',
     shortNameVi: 'Cà phê muối',
-    menuCommand: 'cf muối',
+    menuCommand: 'cà phê muối',
     botKeyword: 'cà phê muối',
     baseColor: '#613820',
     secondaryColor: '#FFF6E8',
@@ -479,7 +479,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Cà Phê Dừa',
     shortNameEn: 'Coconut Coffee',
     shortNameVi: 'Cà phê dừa',
-    menuCommand: 'cf dừa',
+    menuCommand: 'cà phê dừa',
     botKeyword: 'cà phê dừa',
     baseColor: '#5B331E',
     secondaryColor: '#FFF9F0',
@@ -711,7 +711,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Sữa Tươi TC Đường Đen',
     shortNameEn: 'Brown Sugar',
     shortNameVi: 'Sữa tươi đường đen',
-    menuCommand: 'st đường đen',
+    menuCommand: 'sữa tươi đường đen',
     botKeyword: 'st đường đen',
     baseColor: '#D69F6A',
     secondaryColor: '#FFFDF7',
@@ -787,7 +787,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Trà Sữa Dâu Tây',
     shortNameEn: 'Strawberry Boba',
     shortNameVi: 'Trà sữa dâu tây',
-    menuCommand: 'ts dâu',
+    menuCommand: 'trà sữa dâu',
     botKeyword: 'trà sữa dâu',
     baseColor: '#F9B8CB',
     secondaryColor: '#FFF5F8',
@@ -1090,7 +1090,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Soda Việt Quất',
     shortNameEn: 'Blueberry Soda',
     shortNameVi: 'Soda việt quất',
-    menuCommand: 'soda v.quất',
+    menuCommand: 'soda việt quất',
     botKeyword: 'soda việt quất',
     baseColor: '#6E8CE8',
     secondaryColor: '#EAEEFF',
@@ -1138,7 +1138,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Soda Chanh Dây',
     shortNameEn: 'Passion Soda',
     shortNameVi: 'Soda chanh dây',
-    menuCommand: 'soda ch.dây',
+    menuCommand: 'soda chanh dây',
     botKeyword: 'soda chanh dây',
     baseColor: '#F7C948',
     secondaryColor: '#FFF9DF',
@@ -1445,7 +1445,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Sinh Tố Bơ',
     shortNameEn: 'Avocado',
     shortNameVi: 'Sinh tố bơ',
-    menuCommand: 'st bơ',
+    menuCommand: 'sinh tố bơ',
     botKeyword: 'sinh tố bơ',
     baseColor: '#98C964',
     secondaryColor: '#ECF7DF',
@@ -1485,7 +1485,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Sinh Tố Dâu',
     shortNameEn: 'Strawberry',
     shortNameVi: 'Sinh tố dâu',
-    menuCommand: 'st dâu',
+    menuCommand: 'sinh tố dâu',
     botKeyword: 'sinh tố dâu',
     baseColor: '#F48CA3',
     secondaryColor: '#FFEBF0',
@@ -1528,7 +1528,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Sinh Tố Xoài',
     shortNameEn: 'Mango',
     shortNameVi: 'Sinh tố xoài',
-    menuCommand: 'st xoài',
+    menuCommand: 'sinh tố xoài',
     botKeyword: 'sinh tố xoài',
     baseColor: '#FFB838',
     secondaryColor: '#FFF5D6',
@@ -1576,7 +1576,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Sinh Tố Mãng Cầu',
     shortNameEn: 'Soursop',
     shortNameVi: 'Sinh tố mãng cầu',
-    menuCommand: 'st mãng cầu',
+    menuCommand: 'sinh tố mãng cầu',
     botKeyword: 'sinh tố mãng cầu',
     baseColor: '#F4EEDC',
     secondaryColor: '#FFFDF4',
@@ -1616,7 +1616,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Sinh Tố Dừa',
     shortNameEn: 'Coconut',
     shortNameVi: 'Sinh tố dừa',
-    menuCommand: 'st dừa',
+    menuCommand: 'sinh tố dừa',
     botKeyword: 'sinh tố dừa',
     baseColor: '#FBF8EF',
     secondaryColor: '#FFFFFF',
@@ -1655,7 +1655,7 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     nameVi: 'Sinh Tố Sapoche',
     shortNameEn: 'Sapodilla',
     shortNameVi: 'Sinh tố sapoche',
-    menuCommand: 'st sapoche',
+    menuCommand: 'sinh tố sapoche',
     botKeyword: 'sinh tố sapoche',
     baseColor: '#D6A877',
     secondaryColor: '#FBEBD8',
@@ -1904,6 +1904,43 @@ export const MENU_RECIPE_LIST: readonly DrinkRecipe[] = RECIPE_LIST;
 
 export function getRecipesByCategory(category: DrinkCategoryId): readonly DrinkRecipe[] {
   return MENU_RECIPE_LIST.filter((recipe) => recipe.category === category);
+}
+
+/** Curated 3 featured drink suggestions shown in the Waiting Lobby CTA for each MENU category tab. */
+export const CATEGORY_SUGGESTED_RECIPES: Readonly<
+  Record<DrinkCategoryId, readonly [RecipeId, RecipeId, RecipeId]>
+> = {
+  coffee: ['coffee_milk', 'coffee_salt', 'bac_xiu'],
+  milktea: ['matcha', 'thai_tea', 'brown_sugar_milk'],
+  fruit_tea: ['peach_tea', 'strawberry_tea', 'lychee_tea'],
+  soda: ['passion_soda', 'berry_soda', 'mint_soda'],
+  smoothie: ['avocado_smoothie', 'mango_smoothie', 'strawberry_smoothie'],
+  juice: ['blue_citrus', 'watermelon_juice', 'guava_juice'],
+};
+
+export function getSuggestedRecipeIdsForCategory(
+  category: DrinkCategoryId
+): readonly [RecipeId, RecipeId, RecipeId] {
+  return CATEGORY_SUGGESTED_RECIPES[category] ?? CATEGORY_SUGGESTED_RECIPES.coffee;
+}
+
+/** Formats the top-bar quick order hint using the first 2 drinks of the active MENU category tab. */
+export function formatCategoryTopBarHint(
+  category: DrinkCategoryId,
+  language: Language
+): string {
+  const recipes = getRecipesByCategory(category);
+  const first = recipes[0];
+  const second = recipes[1];
+  if (!first || !second) {
+    return language === 'EN'
+      ? 'Type matcha / peach tea...'
+      : 'Gõ matcha / trà đào...';
+  }
+  if (language === 'EN') {
+    return `Type ${first.shortNameEn.toLowerCase()} / ${second.shortNameEn.toLowerCase()}...`;
+  }
+  return `Gõ ${first.menuCommand} / ${second.menuCommand}...`;
 }
 
 /** Recipes whose sweetness comes from the counter sugar button (15–20% of the brew). */

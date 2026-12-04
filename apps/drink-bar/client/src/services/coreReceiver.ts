@@ -18,6 +18,7 @@ import {
   ROOM_JOIN_GREETING_RULES,
 } from '@shared/config';
 import { normalizeUserId } from '@shared/queue';
+import { DRINK_CATEGORY_MAP } from '@shared/recipes';
 import type { DrinkBarSyncMessage, NormalizedLiveEvent, ViewerProfile } from '@shared/types';
 import { requestBaristaForceSleep } from '../engine/drinkBarLoop';
 import { drinkBarTts } from './ttsEngine';
@@ -396,6 +397,11 @@ export class DrinkBarCoreReceiver {
     switch (msg.action) {
       case 'SET_LANGUAGE':
         if (payload.language) store.setLanguage(payload.language);
+        break;
+      case 'SET_MENU_CATEGORY':
+        if (payload.category && payload.category in DRINK_CATEGORY_MAP) {
+          store.setActiveMenuCategory(payload.category, true);
+        }
         break;
       case 'SET_BREW_DURATION':
         if (typeof payload.brewDurationSec === 'number') {

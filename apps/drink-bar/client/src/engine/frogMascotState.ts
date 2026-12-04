@@ -32,9 +32,11 @@ export interface FrogCheerFrame {
   durationMs: number;
   /** Barista dance beat (0..1, one bounce per beat) while dancing; null = the frog hops on its own rhythm. */
   beatPulse: number | null;
+  /** Audio-locked dance beat phase (rad) while dancing; null otherwise. */
+  beatPhase: number | null;
 }
 
-const cheerFrame: FrogCheerFrame = { tier: 'SMALL', elapsedMs: 0, durationMs: 0, beatPulse: null };
+const cheerFrame: FrogCheerFrame = { tier: 'SMALL', elapsedMs: 0, durationMs: 0, beatPulse: null, beatPhase: null };
 
 const GIFT_TIER_ORDER: readonly GiftTier[] = ['SMALL', 'MEDIUM', 'LARGE', 'SUPER'];
 
@@ -48,6 +50,7 @@ export interface FrogDanceInput {
   until: number;
   tier: GiftTier;
   beatPulse: number;
+  beatPhase: number;
 }
 
 export function isFrogMascotEnabled(): boolean {
@@ -93,7 +96,8 @@ function fillCheerFrame(
   startedAt: number,
   endsAt: number,
   nowEpoch: number,
-  beatPulse: number | null
+  beatPulse: number | null,
+  beatPhase: number | null
 ): FrogCheerFrame | null {
   const elapsedMs = nowEpoch - startedAt;
   const durationMs = endsAt - startedAt;
@@ -102,6 +106,7 @@ function fillCheerFrame(
   cheerFrame.elapsedMs = elapsedMs;
   cheerFrame.durationMs = durationMs;
   cheerFrame.beatPulse = beatPulse;
+  cheerFrame.beatPhase = beatPhase;
   return cheerFrame;
 }
 
@@ -120,7 +125,7 @@ export function resolveFrogCheer(
   if (getActiveFrogMascotTest(nowEpoch) === 'CHEER') {
     const tier = FROG_MASCOT.CHEER.TEST_TIER;
     const endsAt = frogState.testStartedAt + FROG_MASCOT.CHEER.DURATION_MS[tier];
-    return fillCheerFrame(tier, frogState.testStartedAt, endsAt, nowEpoch, null);
+    return fillCheerFrame(tier, frogState.testStartedAt, endsAt, nowEpoch, null, null);
   }
 
   let tier: GiftTier | null = null;
@@ -141,7 +146,14 @@ export function resolveFrogCheer(
     endsAt = Math.max(endsAt, dance.until);
   }
   if (!tier) return null;
-  return fillCheerFrame(tier, startedAt, endsAt, nowEpoch, isDancing ? dance.beatPulse : null);
+  return fillCheerFrame(
+    tier,
+    startedAt,
+    endsAt,
+    nowEpoch,
+    isDancing ? dance.beatPulse : null,
+    isDancing ? dance.beatPhase : null
+  );
 }
 
 /**

@@ -603,6 +603,7 @@ export interface DrinkBarLiveState {
 
 export type DrinkBarAdminActionName =
   | 'SET_LANGUAGE'
+  | 'SET_MENU_CATEGORY'
   | 'SET_BREW_DURATION'
   | 'SET_SFX_ENABLED'
   | 'SET_MUSIC_ENABLED'
@@ -644,6 +645,7 @@ export type DrinkBarAdminActionName =
 
 export interface DrinkBarAdminActionPayload {
   language?: Language;
+  category?: DrinkCategoryId;
   brewDurationSec?: number;
   sfxEnabled?: boolean;
   sfxMusicEnabled?: boolean;

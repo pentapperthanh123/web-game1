@@ -1,11 +1,15 @@
-import { LOBBY_IDLE_SUBLINE } from '@shared/bulletin';
 import { HOUSE_PICK_BADGE } from '@shared/quickOrder';
 import React, { useState } from 'react';
 import { Crown, Heart, Sparkles } from 'lucide-react';
 import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { normalizeUserId } from '@shared/queue';
-import { getRecipeLabel } from '@shared/recipes';
+import {
+  DRINK_CATEGORY_MAP,
+  getRecipeLabel,
+  getSuggestedRecipeIdsForCategory,
+  MENU_RECIPE_LIST,
+} from '@shared/recipes';
 import { getDrinkBarTheme } from '@shared/themes';
 import type { DrinkOrder, FinishedDrink, Language, RecipeId } from '@shared/types';
 import { MiniDrinkSvg } from './MiniDrinkSvg';
@@ -66,9 +70,6 @@ function buildLaneSlots(mirror: boolean): Omit<FloorSlotCoord, 'zIndex'>[] {
 const LEFT_LANE_SLOTS = buildLaneSlots(false);
 const RIGHT_LANE_SLOTS = buildLaneSlots(true);
 
-/** Suggested drinks shown as chips on the empty-lobby card. */
-const LOBBY_SUGGESTED_RECIPES: readonly RecipeId[] = ['matcha', 'peach_tea', 'coffee_milk'];
-
 function buildSampleDrink(recipeId: RecipeId): FinishedDrink {
   return {
     orderId: `lobby_sample_${recipeId}`,
@@ -82,7 +83,7 @@ function buildSampleDrink(recipeId: RecipeId): FinishedDrink {
 }
 
 const LOBBY_SAMPLE_DRINKS: Readonly<Record<RecipeId, FinishedDrink>> = Object.fromEntries(
-  LOBBY_SUGGESTED_RECIPES.map((id) => [id, buildSampleDrink(id)])
+  MENU_RECIPE_LIST.map((recipe) => [recipe.id, buildSampleDrink(recipe.id)])
 ) as Record<RecipeId, FinishedDrink>;
 /** Overflow chip shows this many stacked avatars before the "+N" count. */
 const OVERFLOW_CHIP_AVATARS = 3;
@@ -879,6 +880,8 @@ interface GuestCharacterViewProps {
   isSignature: boolean;
   /** Quick random order: "🎲 Quán chọn giúp" tag above the name. */
   housePickLabel?: string;
+  /** Unlocked regular customer badge shown on orders once toppings are unlocked. */
+  regularGuestLabel?: string;
   isHeadOfQueue?: boolean;
   cupCount?: number;
   isHappy?: boolean;
@@ -903,6 +906,7 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
   hasFollowerBadge = false,
   isSignature,
   housePickLabel,
+  regularGuestLabel,
   isHeadOfQueue = false,
   cupCount = 1,
   isHappy = false,
@@ -971,10 +975,19 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
         />
       </div>
 
-      {housePickLabel && (
-        <span className="-mt-[6px] mb-[2px] z-10 rounded-full border-[1.8px] border-[#3B2820] bg-[#E6EEFF] px-2 py-[1.5px] text-[10px] font-black leading-none text-[#2F4A8A] whitespace-nowrap shadow-[0_1.5px_0_#3B2820]">
-          {housePickLabel}
-        </span>
+      {(housePickLabel || (!isVip && !hasVipBadge && hasFollowerBadge && regularGuestLabel)) && (
+        <div className="-mt-[6px] mb-[2px] z-10 flex items-center justify-center gap-1 flex-wrap">
+          {housePickLabel && (
+            <span className="rounded-full border-[1.8px] border-[#3B2820] bg-[#E6EEFF] px-2 py-[1.5px] text-[10px] font-black leading-none text-[#2F4A8A] whitespace-nowrap shadow-[0_1.5px_0_#3B2820]">
+              {housePickLabel}
+            </span>
+          )}
+          {!isVip && !hasVipBadge && hasFollowerBadge && regularGuestLabel && (
+            <span className="rounded-full border-[1.6px] border-[#3B2820] bg-[#FFE6EF] px-1.5 py-[1.5px] text-[9px] font-black leading-none text-[#B02A52] whitespace-nowrap shadow-[0_1.5px_0_#3B2820]">
+              ★ {regularGuestLabel}
+            </span>
+          )}
+        </div>
       )}
       <div
         className={`-mt-[4px] px-2.5 py-[3px] rounded-full border-[2.4px] border-[#3B2820] shadow-[0_2px_0_#3B2820] max-w-[162px] flex items-center justify-center gap-1 ${
@@ -1064,14 +1077,23 @@ const PAUSED_LOBBY_COLORS = {
   HEADLINE: '#881337',
 } as const;
 
+const QUEUED_SYNTAX_BAR_TOP_Y = STAGE_METRICS.LOBBY_MAT_BOTTOM_Y - 12;
+
 /** Cozy chibi café signboard CTA shown on the lobby mat while nobody is queuing. */
 const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = ({
   language,
   ordersPaused,
 }) => {
   const themeId = useDrinkBarStore((s) => s.config.themeId);
+  const activeMenuCategory = useDrinkBarStore((s) => s.activeMenuCategory);
   const theme = getDrinkBarTheme(themeId);
   const msg = getMessages(language);
+
+  const suggestedIds = getSuggestedRecipeIdsForCategory(activeMenuCategory);
+  const activeCategoryMeta = DRINK_CATEGORY_MAP[activeMenuCategory];
+  const categoryBadgeLabel =
+    language === 'EN' ? activeCategoryMeta.slideTitleEn : activeCategoryMeta.slideTitleVi;
+  const featuredRecipeId = ordersPaused ? 'matcha' : suggestedIds[0];
 
   const badgeBgColor = ordersPaused ? PAUSED_LOBBY_COLORS.BADGE_BG : theme.palette.bannerAccent;
   const cardFrom = ordersPaused ? PAUSED_LOBBY_COLORS.CARD_FROM : theme.palette.boardBodyFrom;
@@ -1098,11 +1120,11 @@ const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = 
       }}
       aria-label="Empty lobby order guide"
     >
-      <div className="relative mt-[6px] animate-lobby-card-float">
+      <div className="relative mt-[6px] w-[592px] max-w-[calc(100%-48px)] animate-lobby-card-float">
         {/* Centered floating signboard ribbon pill along the top border */}
-        <div className="absolute -top-[12px] left-1/2 -translate-x-1/2 z-20">
+        <div className="absolute -top-[11px] left-1/2 -translate-x-1/2 z-20">
           <span
-            className="relative inline-flex items-center gap-1.5 rounded-full border-[2px] border-[#3B2820] px-3.5 py-[2.5px] text-[10px] font-black uppercase tracking-[0.06em] text-white shadow-[0_2px_0_#3B2820] whitespace-nowrap transition-colors duration-300"
+            className="relative inline-flex items-center gap-1.5 rounded-full border-[2px] border-[#3B2820] px-3.5 py-[2px] text-[10px] font-black uppercase tracking-[0.06em] text-white shadow-[0_2px_0_#3B2820] whitespace-nowrap transition-colors duration-300"
             style={{ backgroundColor: badgeBgColor }}
           >
             <span className="pointer-events-none absolute inset-x-3 top-[1.5px] h-[2px] rounded-full bg-white/35" />
@@ -1114,76 +1136,126 @@ const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = 
 
         {/* Double-framed chibi café card with stitched inner dashed border */}
         <div
-          className="relative flex items-center gap-3.5 rounded-[20px] border-[2.5px] border-[#3B2820] pt-[16px] pb-[10px] pl-[13px] pr-[18px] shadow-[0_4px_0_#3B2820,0_8px_16px_rgba(59,40,32,0.14)] transition-colors duration-300"
+          className="relative rounded-[18px] border-[2.5px] border-[#3B2820] pt-[10px] pb-[5px] px-[10px] shadow-[0_4px_0_#3B2820,0_8px_16px_rgba(59,40,32,0.14)] transition-colors duration-300"
           style={{ backgroundImage: `linear-gradient(180deg, ${cardFrom}, ${cardTo})` }}
         >
           {/* Stitched inner dashed frame matching MENU / DANCE café boards */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-[4px] rounded-[15px] border-[1.3px] border-dashed transition-colors duration-300"
+            className="pointer-events-none absolute inset-[3.5px] rounded-[14px] border-[1.3px] border-dashed transition-colors duration-300"
             style={{ borderColor: dashedBorder }}
           />
 
-          {/* Left framed drink medallion */}
-          <div className="relative shrink-0">
-            <div
-              className="relative w-[58px] h-[58px] rounded-[16px] border-[2.2px] border-[#3B2820] shadow-[0_2.5px_0_#3B2820] flex items-center justify-center transition-colors duration-300"
-              style={{ backgroundImage: `linear-gradient(180deg, ${medallionFrom}, ${medallionTo})` }}
-            >
+          {/* Top Row: Drink Medallion + Active Menu Tab Pills (or Paused Text) */}
+          <div className="relative z-10 flex items-center gap-2">
+            <div className="relative shrink-0">
+              <div
+                className="relative w-[40px] h-[40px] rounded-[12px] border-[2px] border-[#3B2820] shadow-[0_2px_0_#3B2820] flex items-center justify-center transition-colors duration-300"
+                style={{ backgroundImage: `linear-gradient(180deg, ${medallionFrom}, ${medallionTo})` }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-[2px] rounded-[8px] bg-white/50"
+                />
+                <MiniDrinkSvg
+                  drink={LOBBY_SAMPLE_DRINKS[featuredRecipeId]}
+                  sizeClassName="relative z-10 w-[30px] h-[32px]"
+                />
+              </div>
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-[3px] rounded-[11px] bg-white/50"
-              />
-              <MiniDrinkSvg
-                drink={LOBBY_SAMPLE_DRINKS.matcha}
-                sizeClassName="relative z-10 w-[44px] h-[46px]"
-              />
+                className="absolute -top-[5px] -right-[5px] w-[16px] h-[16px] rounded-full bg-[#FCE397] border-[1.6px] border-[#3B2820] flex items-center justify-center shadow-[0_1px_0_#3B2820] text-[9px] leading-none"
+              >
+                {ordersPaused ? '⏸️' : activeCategoryMeta.icon}
+              </span>
             </div>
-            <span
-              aria-hidden="true"
-              className="absolute -top-[5px] -right-[5px] w-[17px] h-[17px] rounded-full bg-[#FCE397] border-[1.8px] border-[#3B2820] flex items-center justify-center shadow-[0_1px_0_#3B2820]"
-            >
-              <Sparkles className="w-2.5 h-2.5 text-[#3B2820]" strokeWidth={2.8} />
-            </span>
-          </div>
 
-          {/* Right call-to-action copy & drink command pills */}
-          <div className="relative z-10 flex flex-col items-start gap-[5px]">
-            <p
-              className="text-[14.5px] font-black leading-[1.15] tracking-tight"
-              style={{ color: headlineColor }}
-            >
-              {ordersPaused ? msg.ordersPausedLobbyHint : msg.lobbyIdleHint}
-            </p>
-            {!ordersPaused && (
-              <p className="-mt-[2px] text-[10.5px] font-bold leading-none text-[#7A5C50]">
-                {LOBBY_IDLE_SUBLINE[language]}
-              </p>
-            )}
-            {!ordersPaused && (
-              <div className="flex items-center gap-1.5 pt-[1px]">
-                {LOBBY_SUGGESTED_RECIPES.map((recipeId) => (
+            {ordersPaused ? (
+              <div className="flex-1 min-w-0 flex flex-col items-start gap-1">
+                <p
+                  className="text-[14px] font-black leading-[1.2] tracking-tight"
+                  style={{ color: headlineColor }}
+                >
+                  {msg.ordersPausedLobbyHint}
+                </p>
+              </div>
+            ) : (
+              <div className="flex-1 min-w-0 flex flex-col items-start gap-[4px]">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span
-                    key={recipeId}
-                    className="inline-flex items-center gap-1 rounded-full border-[1.8px] border-[#3B2820]/70 bg-[#FFFDF9] pl-[3px] pr-2.5 py-[2px] shadow-[0_1.5px_0_rgba(59,40,32,0.2)] transition-colors duration-300"
+                    className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#3B2820] px-2 py-[2px] text-[9.5px] font-black text-[#3B2820] leading-none shrink-0"
+                    style={{ backgroundColor: activeCategoryMeta.headerBg }}
                   >
-                    <span
-                      className="w-[19px] h-[19px] rounded-full flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: theme.palette.headerBadgeBg }}
-                    >
-                      <MiniDrinkSvg
-                        drink={LOBBY_SAMPLE_DRINKS[recipeId]}
-                        sizeClassName="w-[15px] h-[16px]"
-                      />
-                    </span>
-                    <span className="text-[10.5px] font-black text-[#3B2820] leading-none whitespace-nowrap">
-                      {getRecipeLabel(recipeId, language, true)}
-                    </span>
+                    <span aria-hidden="true">{activeCategoryMeta.icon}</span>
+                    <span>{categoryBadgeLabel}</span>
                   </span>
-                ))}
+                  <div
+                    key={activeMenuCategory}
+                    className="flex items-center gap-1.5 animate-order-slide"
+                  >
+                    {suggestedIds.map((recipeId) => (
+                      <span
+                        key={recipeId}
+                        className="inline-flex items-center gap-1 rounded-full border-[1.7px] border-[#3B2820]/75 bg-[#FFFDF9] pl-[2.5px] pr-2.5 py-[2px] shadow-[0_1.5px_0_rgba(59,40,32,0.2)] transition-colors duration-300"
+                      >
+                        <span
+                          className="w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: theme.palette.headerBadgeBg }}
+                        >
+                          <MiniDrinkSvg
+                            drink={LOBBY_SAMPLE_DRINKS[recipeId]}
+                            sizeClassName="w-[14px] h-[15px]"
+                          />
+                        </span>
+                        <span className="text-[10.5px] font-black text-[#3B2820] leading-none whitespace-nowrap">
+                          {getRecipeLabel(recipeId, language, true)}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>
+
+          {/* Bottom High-Contrast Bilingual 2-Step Order Syntax Guide */}
+          {!ordersPaused && (
+            <div
+              className="relative z-10 mt-[3px] rounded-[9px] border-[1.4px] bg-[#FFFDF9]/92 px-2 py-[3px] flex flex-col gap-[2px] transition-colors duration-300"
+              style={{ borderColor: dashedBorder }}
+            >
+              <div className="flex flex-col">
+                <p className="text-[9.5px] leading-[1.15] text-[#3B2820] truncate">
+                  <span aria-hidden="true" className="mr-1">💬</span>
+                  <span className="font-black">{msg.lobbySyntaxOrderLead}</span>{' '}
+                  <span
+                    className="font-extrabold"
+                    style={{ color: theme.palette.headerBadgeText }}
+                  >
+                    {msg.lobbySyntaxOrderExample}
+                  </span>
+                </p>
+                <p className="pl-[15px] text-[8.2px] leading-[1.1] font-bold text-[#6E5045] truncate">
+                  {msg.lobbySyntaxOrderEn}
+                </p>
+              </div>
+              <div className="flex flex-col">
+                <p className="text-[9.5px] leading-[1.15] text-[#3B2820] truncate">
+                  <span aria-hidden="true" className="mr-1">🧋</span>
+                  <span className="font-black">{msg.lobbySyntaxToppingLead}</span>{' '}
+                  <span
+                    className="font-extrabold"
+                    style={{ color: theme.palette.headerBadgeText }}
+                  >
+                    {msg.lobbySyntaxToppingExample}
+                  </span>
+                </p>
+                <p className="pl-[15px] text-[8.2px] leading-[1.1] font-bold text-[#6E5045] truncate">
+                  {msg.lobbySyntaxToppingEn}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Corner floating charms kept neatly inside mat bounds */}
@@ -1200,6 +1272,32 @@ const EmptyLobbyCard: React.FC<{ language: Language; ordersPaused: boolean }> = 
     </section>
   );
 };
+
+/** Compact 1-line order syntax reminder docked cleanly at the bottom edge when customers are queuing. */
+const CompactQueuedSyntaxReminder: React.FC<{ language: Language }> = React.memo(({ language }) => {
+  const themeId = useDrinkBarStore((s) => s.config.themeId);
+  const theme = getDrinkBarTheme(themeId);
+  const msg = getMessages(language);
+
+  return (
+    <div
+      className="absolute left-1/2 -translate-x-1/2 z-30 pointer-events-none"
+      style={{ top: QUEUED_SYNTAX_BAR_TOP_Y }}
+      aria-label="Order syntax quick reminder"
+    >
+      <div
+        className="rounded-full border-[1.8px] border-[#3B2820] px-3 py-[2px] shadow-[0_1.5px_0_#3B2820] transition-colors duration-300"
+        style={{
+          backgroundImage: `linear-gradient(180deg, ${theme.palette.boardBodyFrom}, ${theme.palette.boardBodyTo})`,
+        }}
+      >
+        <p className="text-[9.8px] font-black text-[#3B2820] leading-none whitespace-nowrap">
+          {msg.lobbyCompactReminder}
+        </p>
+      </div>
+    </div>
+  );
+});
 
 /** Waiting viewers beyond the standing slots: a few stacked avatars + "+N", parked mid-mat between the lanes. */
 const OverflowGuestsChip: React.FC<{ groups: readonly GroupedWaitingOrder[] }> = ({ groups }) => {
@@ -1282,6 +1380,8 @@ export const WaitingGuestsStrip: React.FC = () => {
   );
   const visibleWaiting = groupedWaiting.slice(0, GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
   const overflowWaiting = groupedWaiting.slice(GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
+
+  const regularGuestBadge = getMessages(language).regularGuestBadge;
 
   if (!hasActiveCounterCustomer && visibleWaiting.length === 0 && departingGuests.length === 0) {
     return <EmptyLobbyCard language={language} ordersPaused={ordersPaused} />;
@@ -1387,6 +1487,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                 hasFollowerBadge={activeBrewingGuest.hasFollowerBadge}
                 isSignature={activeBrewingGuest.isSignature}
                 housePickLabel={activeBrewingGuest.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
+                regularGuestLabel={regularGuestBadge}
                 cupCount={activeBrewingGuest.cupCount}
               />
             </div>
@@ -1429,6 +1530,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                   hasFollowerBadge={guest.hasFollowerBadge}
                   isSignature={guest.isSignature}
                   housePickLabel={guest.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
+                  regularGuestLabel={regularGuestBadge}
                   isHeadOfQueue={guest.isHeadOfQueue}
                   cupCount={guest.cupCount}
                   isHappy={guest.isHappy}
@@ -1504,6 +1606,9 @@ export const WaitingGuestsStrip: React.FC = () => {
 
       {/* Viewers beyond the standing slots: compact chip between the lanes (above the chat zone) */}
       {overflowWaiting.length > 0 && <OverflowGuestsChip groups={overflowWaiting} />}
+
+      {/* Compact 1-line order syntax reminder at the bottom edge of the waiting lobby */}
+      {!ordersPaused && <CompactQueuedSyntaxReminder language={language} />}
     </section>
   );
 };
