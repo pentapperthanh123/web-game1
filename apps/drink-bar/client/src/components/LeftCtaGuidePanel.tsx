@@ -152,6 +152,8 @@ interface CafeBoardProps {
   size?: 'sm' | 'md';
   /** Tight body: thinner padding and no stitched inner border (for boards whose rows carry their own outline). */
   isCompactBody?: boolean;
+  /** Temporary golden border flash when a viewer unlocks full toppings. */
+  isHighlighted?: boolean;
   children: React.ReactNode;
 }
 
@@ -169,15 +171,19 @@ const CafeBoard: React.FC<CafeBoardProps> = ({
   boardCap = 'none',
   size = 'md',
   isCompactBody = false,
+  isHighlighted = false,
   children,
 }) => {
   const isSmall = size === 'sm';
   const BoardCapOverlay = BOARD_CAP_COMPONENTS[boardCap];
+  const frameHighlightClass = isHighlighted
+    ? 'ring-[3px] ring-[#F7C95B] shadow-[0_0_16px_rgba(247,201,91,0.95),0_3px_0_#3B2820]'
+    : 'shadow-[0_3px_0_#3B2820,0_8px_14px_rgba(181,115,120,0.22)]';
   return (
     <div className="relative z-10">
       {BoardCapOverlay && <BoardCapOverlay />}
       <div
-        className="relative rounded-[14px] border-[2.2px] border-[#3B2820] shadow-[0_3px_0_#3B2820,0_8px_14px_rgba(181,115,120,0.22)] overflow-hidden"
+        className={`relative rounded-[14px] border-[2.2px] border-[#3B2820] overflow-hidden transition-shadow duration-300 ${frameHighlightClass}`}
         style={{ backgroundImage: `linear-gradient(180deg, ${bodyFrom}, ${bodyTo})` }}
       >
         <div
@@ -224,19 +230,41 @@ const CafeBoard: React.FC<CafeBoardProps> = ({
 export const LeftCtaGuidePanel: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
   const themeId = useDrinkBarStore((s) => s.config.themeId);
-  const [slideIndex, setSlideIndex] = useState<number>(0);
+  const activeMenuCategory = useDrinkBarStore((s) => s.activeMenuCategory);
+  const menuTabHoldUntil = useDrinkBarStore((s) => s.menuTabHoldUntil);
+  const toppingBoardFlashUntil = useDrinkBarStore((s) => s.toppingBoardFlashUntil);
+  const advanceMenuCategory = useDrinkBarStore((s) => s.advanceMenuCategory);
+  const [isToppingFlashing, setIsToppingFlashing] = useState(false);
   const msg = getMessages(language);
   const theme = getDrinkBarTheme(themeId);
   const boardCap = theme.slots.boardCap;
 
-  // Auto-flip through the tabs (orders never move the board)
   useEffect(() => {
+    const remainingFlashMs = toppingBoardFlashUntil - Date.now();
+    if (remainingFlashMs <= 0) {
+      setIsToppingFlashing(false);
+      return undefined;
+    }
+    setIsToppingFlashing(true);
     const timerId = window.setTimeout(() => {
-      setSlideIndex((prev) => (prev + 1) % DRINK_CATEGORIES.length);
-    }, MENU_TAB_CYCLE_MS);
+      setIsToppingFlashing(false);
+    }, remainingFlashMs);
     return () => window.clearTimeout(timerId);
-  }, [slideIndex]);
+  }, [toppingBoardFlashUntil]);
 
+  // Auto-flip through the tabs while keeping any controller-selected category visible for the hold window
+  useEffect(() => {
+    const remainingHoldMs = menuTabHoldUntil - Date.now();
+    const delayMs =
+      remainingHoldMs > MENU_TAB_CYCLE_MS ? remainingHoldMs : MENU_TAB_CYCLE_MS;
+    const timerId = window.setTimeout(() => {
+      advanceMenuCategory();
+    }, delayMs);
+    return () => window.clearTimeout(timerId);
+  }, [activeMenuCategory, menuTabHoldUntil, advanceMenuCategory]);
+
+  const foundIndex = DRINK_CATEGORIES.findIndex((cat) => cat.id === activeMenuCategory);
+  const slideIndex = foundIndex >= 0 ? foundIndex : 0;
   const activeCategory = DRINK_CATEGORIES[slideIndex] ?? DRINK_CATEGORIES[0];
   const categoryRecipes = getRecipesByCategory(activeCategory.id);
   const slideTitle = language === 'EN' ? activeCategory.slideTitleEn : activeCategory.slideTitleVi;
@@ -288,21 +316,29 @@ export const LeftCtaGuidePanel: React.FC = () => {
 
               {/* Auto-sliding 2-column drink pills */}
               <div key={activeCategory.id} className="grid grid-cols-2 gap-[4px] animate-order-slide">
-                {categoryRecipes.map((recipe) => (
-                  <div
-                    key={recipe.id}
-                    className="flex items-center justify-start gap-1 px-1 rounded-[8px] overflow-hidden h-[36px] border border-[#3B2820]/15"
-                    style={{ backgroundColor: activeCategory.pillBg }}
-                  >
-                    <span className="w-[22px] h-[32px] shrink-0 flex items-center justify-center">
-                      <DrinkProductThumb recipeId={recipe.id} alt={recipe.menuCommand} tight />
-                    </span>
-                    {/* Nunito: Fredoka has no Vietnamese glyphs, so accented names would lose their marks */}
-                    <span className="font-black text-[11px] tracking-tight text-[#3B2820] leading-[1.15] break-words line-clamp-2 min-w-0">
-                      {recipe.menuCommand}
-                    </span>
-                  </div>
-                ))}
+                {categoryRecipes.map((recipe) => {
+                  const displayLabel =
+                    language === 'EN' ? recipe.shortNameEn : recipe.menuCommand;
+                  const labelSizeClass =
+                    displayLabel.length > 13 ? 'text-[9.5px]' : 'text-[10.8px]';
+                  return (
+                    <div
+                      key={recipe.id}
+                      className="flex items-center justify-start gap-1 px-1 rounded-[8px] overflow-hidden h-[36px] border border-[#3B2820]/15"
+                      style={{ backgroundColor: activeCategory.pillBg }}
+                    >
+                      <span className="w-[22px] h-[32px] shrink-0 flex items-center justify-center">
+                        <DrinkProductThumb recipeId={recipe.id} alt={displayLabel} tight />
+                      </span>
+                      {/* Nunito: Fredoka has no Vietnamese glyphs, so accented names would lose their marks */}
+                      <span
+                        className={`font-black ${labelSizeClass} tracking-tight text-[#3B2820] leading-[1.15] break-words line-clamp-2 min-w-0`}
+                      >
+                        {displayLabel}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </CafeBoard>
@@ -321,6 +357,7 @@ export const LeftCtaGuidePanel: React.FC = () => {
             bodyTo={theme.palette.boardBodyTo}
             dashedBorderColor={theme.palette.boardDashedBorder}
             size="sm"
+            isHighlighted={isToppingFlashing}
           >
             <div className="space-y-1">
               {/* Thumb + name (max 2 lines) so viewers know what to type */}
@@ -340,8 +377,25 @@ export const LeftCtaGuidePanel: React.FC = () => {
                 })}
               </div>
 
-              <div className="rounded-[7px] bg-[#FFF2F6] border-[1.2px] border-dashed border-[#E84A6F]/55 px-1 py-[3px] text-center">
-                <p className="text-[7.8px] font-black text-[#9E3A5A] leading-tight">{msg.ctaToppingUnlockHint}</p>
+              <div
+                className="rounded-[7px] border-[1.2px] border-dashed px-1.5 py-[2.5px] text-center transition-colors duration-300"
+                style={{
+                  backgroundColor: theme.palette.headerBadgeBg,
+                  borderColor: theme.palette.boardDashedBorder,
+                }}
+              >
+                <p
+                  className="text-[7.5px] font-black leading-[1.15]"
+                  style={{ color: theme.palette.headerBadgeText }}
+                >
+                  {msg.ctaToppingUnlockHint}
+                </p>
+                <p
+                  className="text-[6.7px] font-bold leading-[1.1] opacity-85 mt-[1px]"
+                  style={{ color: theme.palette.headerBadgeText }}
+                >
+                  {msg.ctaToppingUnlockSubHint}
+                </p>
               </div>
             </div>
           </CafeBoard>

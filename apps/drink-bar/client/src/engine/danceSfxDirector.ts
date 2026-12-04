@@ -114,7 +114,7 @@ export class DanceSfxDirector {
 
     if (
       dance.style === 'cuoi_ngua' &&
-      count === DANCE_CUES.HORSE.SHADES_COUNT &&
+      includesCount(DANCE_CUES.HORSE.SHADES_COUNTS, count) &&
       dance.countFrac >= SHADES_GLINT_AT &&
       this.lastShadesGlintCount !== absCount
     ) {
@@ -223,11 +223,11 @@ export class DanceSfxDirector {
 
   private onIdolBeat(count: number, beatInCount: number, playSfx: PlaySfxFn): void {
     const Q = DANCE_CUES.IDOL;
-    if (includesCount(Q.V_WINK_COUNTS, count) && beatInCount === 0) {
+    if (includesCount(DANCE_CUES.IDOL.V_WINK_COUNTS, count) && beatInCount === 0) {
       playSfx('dance_shutter', count === 0 ? 1 : 1.08);
       return;
     }
-    if (count === Q.POINT_COUNT) {
+    if (includesCount(Q.POINT_COUNTS, count)) {
       playSfx('dance_heart_pop', beatInCount === 0 ? 1.08 : 1.22);
       return;
     }
@@ -239,7 +239,7 @@ export class DanceSfxDirector {
       playSfx('dance_swish', beatInCount === 0 ? 0.96 : 1.16);
       return;
     }
-    if (count === Q.SPIN_COUNT && beatInCount === 0) {
+    if (includesCount(Q.SPIN_COUNTS, count) && beatInCount === 0) {
       playSfx('dance_spin_magic', 1);
       return;
     }
@@ -270,7 +270,11 @@ export class DanceSfxDirector {
       }
       return;
     }
-    if (count === Q.HEY_COUNT && beatInCount === 0) {
+    if (count === Q.SPIN_COUNT && beatInCount === 0) {
+      playSfx('dance_spin_magic', 1.06);
+      return;
+    }
+    if (includesCount(Q.HEY_COUNTS, count) && beatInCount === 0) {
       playSfx('dance_confetti_pop', 1);
     }
   }

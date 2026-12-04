@@ -232,6 +232,8 @@ export class WebAudioSoundEngine {
   private samplesPreloadStarted = false;
   /** Optional dance tracks dropped in as admin/public/audio/dance-<style>.mp3 (decoded once; missing = synth track). */
   private readonly danceTrackBuffers = new Map<DanceStyle, AudioBuffer>();
+  private activeDanceMusicStyle: DanceStyle | null = null;
+  private danceMusicStartCtxSec = 0;
   private activeMusicNodes: AudioNode[] = [];
   private activeSfxNodes: AudioNode[] = [];
   private unlockBound = false;
@@ -1696,6 +1698,16 @@ export class WebAudioSoundEngine {
     this.stopActiveDanceMusic();
   }
 
+  /**
+   * Elapsed playback time (seconds) anchored directly to AudioContext.currentTime so dance
+   * beat phases stay sample-locked to the real music track instead of drifting with wall-clock jitter.
+   */
+  public getDanceAudioCurrentTimeSec(style?: DanceStyle): number | null {
+    if (!this.ctx || !this.isDanceMusicPlaying || this.danceMusicStartCtxSec <= 0) return null;
+    if (style && this.activeDanceMusicStyle !== style) return null;
+    return Math.max(0, this.ctx.currentTime - this.danceMusicStartCtxSec);
+  }
+
   private playDanceJingle(tier: GiftTier, style: DanceStyle): boolean {
     const ctx = this.ensureRunningContext();
     if (!ctx || !this.masterGain || !this.musicGain) return false;
@@ -1717,6 +1729,8 @@ export class WebAudioSoundEngine {
     const beatSec = 60 / entry.bpm;
 
     this.isDanceMusicPlaying = true;
+    this.activeDanceMusicStyle = style;
+    this.danceMusicStartCtxSec = now;
     this.syncBgmGain();
     if (this.danceDuckEndTimer) {
       clearTimeout(this.danceDuckEndTimer);
@@ -1724,6 +1738,8 @@ export class WebAudioSoundEngine {
     this.danceDuckEndTimer = setTimeout(() => {
       this.danceDuckEndTimer = null;
       this.isDanceMusicPlaying = false;
+      this.activeDanceMusicStyle = null;
+      this.danceMusicStartCtxSec = 0;
       this.syncBgmGain();
     }, Math.ceil((totalSec + 0.1) * 1000));
 
@@ -2355,13 +2371,13 @@ export class WebAudioSoundEngine {
         this.scheduleMusicTone(ctx, t, 2093.0, 'sine', 0.1, 0.25);
         this.scheduleMusicTone(ctx, t + 0.07, 2637.02, 'sine', 0.09, 0.3);
       }
-      if (count === Q.POINT_COUNT) {
+      if ((Q.POINT_COUNTS as readonly number[]).includes(count)) {
         this.schedulePopChirp(ctx, t, 1800, 900, 0.09, 0.12);
       }
       if ((Q.WOTA_COUNTS as readonly number[]).includes(count)) {
         this.scheduleVocalHey(ctx, t + 0.005, b % 2 === 0 ? 293.66 : 329.63);
       }
-      if (count === Q.SPIN_COUNT && isCountStart) {
+      if ((Q.SPIN_COUNTS as readonly number[]).includes(count) && isCountStart) {
         this.scheduleRiser(ctx, t, beatSec * B);
       }
       if ((Q.FINALE_COUNTS as readonly number[]).includes(count)) {
@@ -2410,11 +2426,11 @@ export class WebAudioSoundEngine {
       if ((Q.LASSO_COUNTS as readonly number[]).includes(count)) {
         this.schedulePopChirp(ctx, t, 400, 900, 0.05, beatSec * 0.8);
       }
-      if (count === Q.SHADES_COUNT && b % B === 0) {
+      if ((Q.SHADES_COUNTS as readonly number[]).includes(count) && b % B === 0) {
         this.scheduleMusicTone(ctx, t + beatSec * 0.4, 2637.02, 'sine', 0.1, 0.3);
         this.scheduleMusicTone(ctx, t + beatSec * 0.4 + 0.06, 3135.96, 'sine', 0.08, 0.35);
       }
-      if (count === Q.HEY_COUNT) {
+      if ((Q.HEY_COUNTS as readonly number[]).includes(count)) {
         if (b % B === 0) this.scheduleMusicPercussion(ctx, t, 3800, 0.2, 0.25);
         this.scheduleVocalHey(ctx, t + 0.005, b % B === 0 ? 220.0 : 246.94);
       }
@@ -2683,6 +2699,8 @@ export class WebAudioSoundEngine {
       this.danceDuckEndTimer = null;
     }
     this.isDanceMusicPlaying = false;
+    this.activeDanceMusicStyle = null;
+    this.danceMusicStartCtxSec = 0;
     this.syncBgmGain();
     if (this.activeTrackGain && this.ctx) {
       try {

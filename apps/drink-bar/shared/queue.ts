@@ -17,15 +17,18 @@ import {
   FLAN_FETCH,
   IDLE_AUTO_ORDER_RULES,
   LIKE_CYCLE_MAX,
+  LIKE_DANCE_RANDOM_POOLS,
   LIKE_MILESTONES,
   MISHAP_KINDS,
   MISHAP_SFX,
   MISHAP_TEST_ORDERS,
+  type LikeDanceWeightSpec,
   type LikeMilestoneSpec,
 } from './config';
 import { pickBonusTopping, rollMishapForOrder } from './mishaps';
 import {
   formatDrinkOrderLabel,
+  formatLikeMilestoneDanceSpeech,
   formatToppingFollowAddHint,
   formatBrewingActiveReminderSpeech,
   formatFatigueSpeechBubble,
@@ -1407,11 +1410,11 @@ export function applyChatToState(
           )
         : null;
       const orderSpeech = {
-        // Locked viewer: confirm the cup they get AND name the toppings Follow/Share would add
+        // Locked viewer: confirm the main cup they get AND show the bilingual unlock nudge
         text:
           housePickSpeech ??
           (hadFollowHint
-            ? `${speechText} ${formatToppingFollowAddHint(lockedOrderToppings, nextState.config.language)}`
+            ? `${speechText} ${formatToppingFollowAddHint(lockedOrderToppings, nextState.config.language, user.nickname)}`
             : speechText),
         expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
       };
@@ -1522,7 +1525,7 @@ export function applyChatToState(
           state: {
             ...nextState,
             bartenderSpeech: {
-              text: `${user.nickname}: ${formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language)}`,
+              text: formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language, user.nickname),
               expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
             },
           },
@@ -1634,7 +1637,7 @@ export function applyChatToState(
         nextSecretComboName
       );
       const modifierBubbleText = resolved.requestedLockedTopping
-        ? `${modifierSpeech} ${formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language)}`
+        ? `${modifierSpeech} ${formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language, user.nickname)}`
         : modifierSpeech;
       nextState = {
         ...nextState,
@@ -1767,9 +1770,9 @@ export function applyChatToState(
           : `Đổi món lần 2 nè ${user.nickname}! 🍹`;
     }
     if (resolved.requestedLockedTopping) {
-      // Close the plain "Đổi món: X" line before the hint ("Đổi món: X! Follow hoặc Share...")
+      // Close the plain "Đổi món: X" line before the bilingual unlock nudge
       const closedText = /[\p{L}\p{N}]$/u.test(switchBubbleText) ? `${switchBubbleText}!` : switchBubbleText;
-      switchBubbleText = `${closedText} ${formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language)}`;
+      switchBubbleText = `${closedText} ${formatToppingFollowAddHint(resolved.lockedToppings, nextState.config.language, user.nickname)}`;
     }
 
     nextState = {
@@ -1833,20 +1836,58 @@ function activateTurboOnState(state: DrinkBarLiveState, now: number): DrinkBarLi
   };
 }
 
+/**
+ * Picks a random dance style from a weighted probability pool.
+ */
+function pickWeightedLikeDanceStyle(
+  pool: readonly LikeDanceWeightSpec[],
+  fallbackStyle: DanceStyle
+): DanceStyle {
+  let totalWeight = 0;
+  for (const item of pool) {
+    totalWeight += Math.max(0, item.weight);
+  }
+  if (totalWeight <= 0) return fallbackStyle;
+
+  let cursor = Math.random() * totalWeight;
+  for (const item of pool) {
+    const w = Math.max(0, item.weight);
+    if (cursor < w) return item.style;
+    cursor -= w;
+  }
+  return pool[pool.length - 1]?.style ?? fallbackStyle;
+}
+
+/**
+ * Picks the dance style & bilingual speech for a 500 / 1,000 like milestone across all active dances.
+ */
+function resolveLikeMilestoneDance(
+  state: DrinkBarLiveState,
+  milestone: LikeMilestoneSpec
+): { style: DanceStyle; speechText: string } {
+  const poolKey = milestone.kind === 'LIKE_DANCE_2' ? 'LIKE_DANCE_2' : 'LIKE_DANCE_1';
+  const fallbackStyle = milestone.danceStyle ?? 'heart_sway';
+  const style = pickWeightedLikeDanceStyle(LIKE_DANCE_RANDOM_POOLS[poolKey], fallbackStyle);
+  const speechText = formatLikeMilestoneDanceSpeech(
+    milestone.threshold,
+    style,
+    state.config.language
+  );
+  return { style, speechText };
+}
+
 /** Short thank-you dance for a like milestone: no donor name, no spotlight, brewing resumes when it ends. */
 function startLikeDanceOnState(
   state: DrinkBarLiveState,
   milestone: LikeMilestoneSpec,
   now: number
 ): DrinkBarLiveState {
-  const style = milestone.danceStyle ?? 'heart_sway';
+  const { style, speechText } = resolveLikeMilestoneDance(state, milestone);
   const danceUntil = now + getDanceDurationMs(style);
-  const msg = getMessages(state.config.language);
-  const text = milestone.kind === 'LIKE_DANCE_2' ? msg.likeMilestoneDance2Speech : msg.likeMilestoneDance1Speech;
   return {
     ...state,
     bartenderMood: 'TIKTOK_DANCE',
-    bartenderSpeech: { text, expiresAt: danceUntil },
+    bartenderSpeech: { text: speechText, expiresAt: danceUntil },
     waveUntil: danceUntil,
     danceUntil,
     danceStartedAt: now,
@@ -3100,8 +3141,10 @@ export function applySocialToState(
     kind === 'FOLLOW' && !prevFollowers.includes(userId)
       ? [...prevFollowers, userId].slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED)
       : prevFollowers;
+  // Both Follow & Share unlock full toppings for the active session
+  const unlockedState = unlockUserToppingsInState(state, userId, true);
   const nextState: DrinkBarLiveState = {
-    ...state,
+    ...unlockedState,
     followedUserIds: nextFollowedUserIds,
     socialThanks: batch,
     socialThanksLog: log,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Crown, Sparkles } from 'lucide-react';
 import { getMessages } from '@shared/i18n';
-import { getRecipeLabel, RECIPE_MAP } from '@shared/recipes';
+import { formatCategoryTopBarHint, getRecipeLabel, RECIPE_MAP } from '@shared/recipes';
 import { getDrinkBarTheme } from '@shared/themes';
 import type { DrinkOrder, Language, RecipeId } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
@@ -123,6 +123,7 @@ const NextQueueStrip: React.FC<{
 export const LeftGiftAndQueuePanel: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
   const themeId = useDrinkBarStore((s) => s.config.themeId);
+  const activeMenuCategory = useDrinkBarStore((s) => s.activeMenuCategory);
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
   const hasActiveDrink = useDrinkBarStore((s) => s.activeDrink !== null);
   const activeNickname = useDrinkBarStore((s) => s.activeDrink?.user.nickname ?? '');
@@ -145,6 +146,9 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
 
   const msg = getMessages(language);
   const theme = getDrinkBarTheme(themeId);
+  const emptyHint = ordersPaused
+    ? msg.ordersPausedQueueEmptyHint
+    : formatCategoryTopBarHint(activeMenuCategory, language);
 
   return (
     <section
@@ -193,7 +197,7 @@ export const LeftGiftAndQueuePanel: React.FC = () => {
         <NextQueueStrip
           vipQueue={vipQueue}
           normalQueue={normalQueue}
-          emptyHint={ordersPaused ? msg.ordersPausedQueueEmptyHint : msg.queueEmptyHint}
+          emptyHint={emptyHint}
           nextLabel={msg.nextUpLabel}
         />
       </div>

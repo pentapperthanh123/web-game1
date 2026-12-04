@@ -1,6 +1,7 @@
 import { LANG_LA_DANCE } from '@shared/config';
 import { drinkParticles } from './particlePool';
 import { DANCE_CATALOG, DANCE_CUES, getDanceRoutineMs } from '@shared/danceCatalog';
+import { sharedSoundEngine } from '@shared/soundEngine';
 import type { TtsSubtitleFrame } from '@shared/tts/baristaTtsPlayer';
 import { DREAM_BUBBLE_TIMING, DRINK_BAR_PALETTE, GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import {
@@ -130,6 +131,14 @@ import {
   type DanceFace,
   type DanceMotion,
 } from './danceChoreography';
+import {
+  applySignatureMoveMotion,
+  evaluateLangLaChoreography,
+  resolveDanceBeatClock,
+  type DanceBeatClock,
+  type LangLaFrameOutput,
+  type SignatureMoveMutableState,
+} from './danceProfiles';
 import {
   drawChibiHand,
   drawDanceHand,
@@ -1231,120 +1240,76 @@ function setElbowBias(outX: number, downY: number): void {
   reusableTargetMotion.rightElbowBiasY = downY;
 }
 
+const reusableLangLaOut: LangLaFrameOutput = {
+  ninjaPhase: 0,
+  ninjaCloneSeal: 0,
+  ninjaPoof: 0,
+  ninjaPhase3Sec: 0,
+  leftHandShape: 'round',
+  rightHandShape: 'round',
+  turnScaleX: 1,
+  spinProgress: -1,
+  bodyLeanRad: 0,
+  swayX: 0,
+  bounceY: 0,
+  headTiltRad: 0,
+  hipShakeX: 0,
+  hipTiltRad: 0,
+  legBeatOffset: 0,
+  leftHandX: 0,
+  leftHandY: 0,
+  rightHandX: 0,
+  rightHandY: 0,
+  elbowOutX: 12,
+  elbowDownY: 14,
+};
+
+const reusableMoveState: SignatureMoveMutableState = {
+  lx: 0,
+  ly: 0,
+  rx: 0,
+  ry: 0,
+  headTilt: 0,
+  swayExtra: 0,
+  hipLean: 0,
+  leftHandPop: 0,
+  rightHandPop: 0,
+  customLegWave: null,
+  customBobPulse: null,
+};
+
 /**
- * "Vũ Điệu Làng Lá": phase 1 hand seals (crossing at the chest on every beat, knees bouncing), phase 2 ninja
- * run (forward lean, arms straight back, fast legs), phase 3 smoke poof -> bass bounce with shoulder shimmy
- * and alternating arm swings (headband + clones are drawn from ninjaPhase / ninjaPoof).
+ * "Vũ Điệu Làng Lá": delegates to modular BPM-locked choreography in danceProfiles.ts.
  */
 function populateLangLaTargets(
-  danceLocalSec: number,
-  beatPhase: number,
-  halfBeatSin: number,
-  beatSin: number,
+  clock: DanceBeatClock,
   amp: number
 ): void {
-  const L = LANG_LA_DANCE;
-  const routineSec = getDanceRoutineMs('lang_la') / 1000;
-  const progress = clamp01(danceLocalSec / routineSec);
-  const absBeat = Math.abs(beatSin);
-  const beatPos = beatPhase / Math.PI;
+  evaluateLangLaChoreography(clock, BARISTA_CENTER_X, BARISTA_TORSO_Y, amp, reusableLangLaOut);
   reusableDanceMotion.showCenterHeart = false;
-  reusableTargetMotion.turnScaleX = 1;
+  reusableDanceMotion.ninjaPhase = reusableLangLaOut.ninjaPhase;
+  reusableDanceMotion.ninjaCloneSeal = reusableLangLaOut.ninjaCloneSeal;
+  reusableDanceMotion.ninjaPoof = reusableLangLaOut.ninjaPoof;
+  reusableDanceMotion.ninjaPhase3Sec = reusableLangLaOut.ninjaPhase3Sec;
+  reusableDanceMotion.leftHandShape = reusableLangLaOut.leftHandShape;
+  reusableDanceMotion.rightHandShape = reusableLangLaOut.rightHandShape;
+  reusableDanceMotion.spinProgress = reusableLangLaOut.spinProgress;
+  reusableTargetMotion.turnScaleX = reusableLangLaOut.turnScaleX;
   reusableTargetMotion.peekDir = 0;
-  setElbowBias(12, 14);
-
-  if (progress < L.SEAL_END) {
-    reusableDanceMotion.ninjaPhase = 1;
-    reusableTargetMotion.bodyLeanRad = 0;
-    reusableTargetMotion.swayX = halfBeatSin * 3 * amp;
-    reusableTargetMotion.bounceY = (L.SEAL_CROUCH_PX - absBeat * L.SEAL_BOUNCE_PX) * amp;
-    reusableTargetMotion.headTiltRad = 0;
-    reusableTargetMotion.hipShakeX = 0;
-    reusableTargetMotion.hipTiltRad = 0;
-    reusableTargetMotion.legBeatOffset = beatSin * L.SEAL_KNEE_PX * amp;
-    const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
-    const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
-    // Hands cross over each other at the chest, swapping on every beat (a new seal each count)
-    const flip = Math.floor(beatPos) % 2 === 0 ? 1 : -1;
-    const sealY = torsoY + L.SEAL_HAND_Y;
-    setHandTargets(
-      cx + flip * L.SEAL_CROSS_PX,
-      sealY - (flip > 0 ? 5 : 0),
-      cx - flip * L.SEAL_CROSS_PX,
-      sealY - (flip < 0 ? 5 : 0)
-    );
-    setElbowBias(18, 8);
-    return;
-  }
-
-  if (progress >= L.CLONE_SEAL_START && progress < L.RUN_END) {
-    // Stop running, stand up and hold the "+" shadow-clone seal while the riser builds into the poof
-    reusableDanceMotion.ninjaPhase = 2;
-    reusableDanceMotion.ninjaCloneSeal = clamp01((progress - L.CLONE_SEAL_START) / (L.RUN_END - L.CLONE_SEAL_START));
-    reusableDanceMotion.leftHandShape = 'clone_seal';
-    reusableDanceMotion.rightHandShape = 'clone_seal';
-    reusableTargetMotion.bodyLeanRad = 0;
-    reusableTargetMotion.swayX = 0;
-    reusableTargetMotion.bounceY = L.SEAL_CROUCH_PX * amp;
-    reusableTargetMotion.headTiltRad = 0;
-    reusableTargetMotion.hipShakeX = 0;
-    reusableTargetMotion.hipTiltRad = 0;
-    reusableTargetMotion.legBeatOffset = 0;
-    const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
-    setHandTargets(
-      BARISTA_CENTER_X - L.CLONE_SEAL_HAND_DX,
-      torsoY + L.CLONE_SEAL_HAND_Y,
-      BARISTA_CENTER_X + L.CLONE_SEAL_HAND_DX,
-      torsoY + L.CLONE_SEAL_HAND_Y
-    );
-    setElbowBias(20, 10);
-    return;
-  }
-
-  if (progress < L.RUN_END) {
-    reusableDanceMotion.ninjaPhase = 2;
-    const stepPhase = beatPhase * L.RUN_STEPS_PER_BEAT;
-    reusableTargetMotion.bodyLeanRad = L.RUN_LEAN_RAD;
-    reusableTargetMotion.swayX = 0;
-    reusableTargetMotion.bounceY = -Math.abs(Math.sin(stepPhase)) * L.RUN_BOB_PX * amp;
-    reusableTargetMotion.headTiltRad = -0.08;
-    reusableTargetMotion.hipShakeX = 0;
-    reusableTargetMotion.hipTiltRad = 0;
-    reusableTargetMotion.legBeatOffset = Math.sin(stepPhase) * L.RUN_LEG_KICK_PX * amp;
-    const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
-    // Both arms stream straight back (to the left, away from the run direction) with a small flutter
-    const flutter = Math.sin(stepPhase) * 3;
-    setHandTargets(
-      BARISTA_CENTER_X + L.RUN_BACK_HAND_FAR_X,
-      torsoY + L.RUN_BACK_HAND_FAR_Y + flutter,
-      BARISTA_CENTER_X + L.RUN_BACK_HAND_NEAR_X,
-      torsoY + L.RUN_BACK_HAND_NEAR_Y - flutter
-    );
-    setElbowBias(4, 2);
-    return;
-  }
-
-  const phase3Sec = danceLocalSec - L.RUN_END * routineSec;
-  reusableDanceMotion.ninjaPhase = 3;
-  reusableDanceMotion.ninjaPhase3Sec = phase3Sec;
-  reusableDanceMotion.ninjaPoof = clamp01(phase3Sec / L.POOF_SEC);
-  reusableTargetMotion.bodyLeanRad = 0;
-  reusableTargetMotion.swayX = Math.sin(beatPhase * 2) * L.BASS_SHOULDER_PX * amp;
-  reusableTargetMotion.bounceY = -absBeat * L.BASS_BOUNCE_PX * amp;
-  reusableTargetMotion.headTiltRad = beatSin * 0.08 * amp;
-  reusableTargetMotion.hipShakeX = halfBeatSin * L.BASS_HIP_PX * amp;
-  reusableTargetMotion.hipTiltRad = halfBeatSin * 0.1 * amp;
-  reusableTargetMotion.legBeatOffset = beatSin * L.BASS_LEG_PX * amp;
-  const cx = BARISTA_CENTER_X + reusableTargetMotion.swayX;
-  const torsoY = BARISTA_TORSO_Y + reusableTargetMotion.bounceY;
-  // Fists swing up in turn on the bass while the shoulders shimmy
+  reusableTargetMotion.bodyLeanRad = reusableLangLaOut.bodyLeanRad;
+  reusableTargetMotion.swayX = reusableLangLaOut.swayX;
+  reusableTargetMotion.bounceY = reusableLangLaOut.bounceY;
+  reusableTargetMotion.headTiltRad = reusableLangLaOut.headTiltRad;
+  reusableTargetMotion.hipShakeX = reusableLangLaOut.hipShakeX;
+  reusableTargetMotion.hipTiltRad = reusableLangLaOut.hipTiltRad;
+  reusableTargetMotion.legBeatOffset = reusableLangLaOut.legBeatOffset;
   setHandTargets(
-    cx - L.BASS_ARM_X,
-    torsoY + L.BASS_ARM_Y - Math.max(0, beatSin) * L.BASS_ARM_SWING_PX,
-    cx + L.BASS_ARM_X,
-    torsoY + L.BASS_ARM_Y - Math.max(0, -beatSin) * L.BASS_ARM_SWING_PX
+    reusableLangLaOut.leftHandX,
+    reusableLangLaOut.leftHandY,
+    reusableLangLaOut.rightHandX,
+    reusableLangLaOut.rightHandY
   );
-  setElbowBias(16, 12);
+  setElbowBias(reusableLangLaOut.elbowOutX, reusableLangLaOut.elbowDownY);
 }
 
 /** Rotates the canvas around the hips by the dance's forward lean (shared by the body and arm layers). */
@@ -1368,9 +1333,7 @@ function lerpNum(a: number, b: number, t: number): number {
  */
 function populatePatternDanceTargets(
   style: DanceStyle,
-  beatPhase: number,
-  halfBeatSin: number,
-  beatSin: number,
+  clock: DanceBeatClock,
   amp: number
 ): void {
   const poses = DANCE_KEY_POSES[style];
@@ -1379,7 +1342,7 @@ function populatePatternDanceTargets(
   const M = DANCE_MOVE_TUNING;
   const motion = reusableDanceMotion;
   const target = reusableTargetMotion;
-  const beatPos = beatPhase / Math.PI;
+  const { beatPhase, halfBeatSin, beatSin, beatPos, doubleSin, doubleCos } = clock;
   const countPos = beatPos / T.BEATS_PER_COUNT;
   const count = Math.floor(countPos);
   const countFrac = countPos - count;
@@ -1390,8 +1353,6 @@ function populatePatternDanceTargets(
   const glide = clamp01(countFrac / T.GLIDE_SHARE);
   const g = glide * glide * (3 - 2 * glide);
   const absBeat = Math.abs(beatSin);
-  const doubleSin = Math.sin(beatPhase * 2);
-  const doubleCos = Math.cos(beatPhase * 2);
 
   motion.poseCount = poseCount;
   motion.countFrac = countFrac;
@@ -1402,17 +1363,16 @@ function populatePatternDanceTargets(
   const archMix = lerpNum(prev.arch ? 1 : 0, cur.arch ? 1 : 0, g);
   motion.heartArchCubic.enabled = archMix >= 0.5;
   motion.showCenterHeart = archMix >= 0.9;
-  motion.heartPulseScale = 1.05 + absBeat * 0.28;
+  motion.heartPulseScale = 1.05 + clock.beatPulse * 0.28;
 
   const bounce = lerpNum(prev.bounce, cur.bounce, g);
   const hipSway = lerpNum(prev.hipSway, cur.hipSway, g);
   let hipLean = lerpNum(prev.hipLean, cur.hipLean, g);
   const kick = lerpNum(prev.kick, cur.kick, g);
   const crouch = lerpNum(prev.crouch, cur.crouch, g);
-  // A ninja run / horse trot bobs and steps twice per beat
   const isDoubleTime = cur.move === 'run' || cur.move === 'gallop' || cur.move === 'lasso';
-  const stepWave = isDoubleTime ? doubleSin : beatSin;
-  const bobPulse = isDoubleTime ? Math.abs(doubleSin) : absBeat;
+  let stepWave = isDoubleTime ? doubleSin : beatSin;
+  let bobPulse = isDoubleTime ? Math.abs(doubleSin) : clock.downbeatSnap;
 
   let turnScaleX = cur.back ? -1 : 1;
   let spinHop = 0;
@@ -1431,192 +1391,155 @@ function populatePatternDanceTargets(
   let headTilt = lerpNum(prev.tilt, cur.tilt, g) + halfBeatSin * 0.05 * amp;
   let swayExtra = 0;
 
-  // Signature on-beat move of the held pose (fades in with the glide)
   const m = g;
-  const isLeftHigher = ly < ry;
-  switch (cur.move) {
-    case 'punch':
-      // Raised fist(s) punch up on every beat; a fist at the chest pulls in as the other one fires
-      if (ly < 0) {
-        ly -= absBeat * 12 * m;
-        lx -= absBeat * 4 * m;
-      } else {
-        lx += absBeat * 5 * m;
+  reusableMoveState.lx = lx;
+  reusableMoveState.ly = ly;
+  reusableMoveState.rx = rx;
+  reusableMoveState.ry = ry;
+  reusableMoveState.headTilt = headTilt;
+  reusableMoveState.swayExtra = swayExtra;
+  reusableMoveState.hipLean = hipLean;
+  reusableMoveState.leftHandPop = 0;
+  reusableMoveState.rightHandPop = 0;
+  reusableMoveState.customLegWave = null;
+  reusableMoveState.customBobPulse = null;
+
+  const handledSignature = applySignatureMoveMotion(
+    cur.move,
+    clock,
+    beatInCount,
+    amp,
+    m,
+    reusableMoveState
+  );
+
+  if (handledSignature) {
+    lx = reusableMoveState.lx;
+    ly = reusableMoveState.ly;
+    rx = reusableMoveState.rx;
+    ry = reusableMoveState.ry;
+    headTilt = reusableMoveState.headTilt;
+    swayExtra = reusableMoveState.swayExtra;
+    hipLean = reusableMoveState.hipLean;
+    if (reusableMoveState.leftHandPop > 0) motion.leftHandPop = reusableMoveState.leftHandPop;
+    if (reusableMoveState.rightHandPop > 0) motion.rightHandPop = reusableMoveState.rightHandPop;
+    if (reusableMoveState.customLegWave !== null) stepWave = reusableMoveState.customLegWave;
+    if (reusableMoveState.customBobPulse !== null) bobPulse = reusableMoveState.customBobPulse;
+  } else {
+    const isLeftHigher = ly < ry;
+    switch (cur.move) {
+      case 'wiper': {
+        const sweep = Math.sin(beatPhase) * 26 * m;
+        const lift = Math.abs(Math.cos(beatPhase)) * 6 * m;
+        lx += sweep;
+        rx += sweep;
+        ly -= lift;
+        ry -= lift;
+        headTilt += Math.sin(beatPhase) * 0.1 * m;
+        break;
       }
-      if (ry < 0) {
-        ry -= absBeat * 12 * m;
-        rx += absBeat * 4 * m;
-      } else {
-        rx -= absBeat * 5 * m;
+      case 'run':
+        lx += doubleSin * 3 * m;
+        rx -= doubleSin * 3 * m;
+        break;
+      case 'seal': {
+        const flip = (Math.floor(beatPos) % 2 === 0 ? 1 : -1) * 6 * m;
+        ly += flip;
+        ry -= flip;
+        break;
       }
-      break;
-    case 'wiper': {
-      // Both arms sweep side to side overhead together (one sweep per 2 beats)
-      const sweep = Math.sin(beatPhase) * 26 * m;
-      const lift = Math.abs(Math.cos(beatPhase)) * 6 * m;
-      lx += sweep;
-      rx += sweep;
-      ly -= lift;
-      ry -= lift;
-      headTilt += Math.sin(beatPhase) * 0.1 * m;
-      break;
-    }
-    case 'run':
-      lx += doubleSin * 3 * m;
-      rx -= doubleSin * 3 * m;
-      break;
-    case 'seal': {
-      // Snap to a new seal on every beat
-      const flip = (Math.floor(beatPos) % 2 === 0 ? 1 : -1) * 6 * m;
-      ly += flip;
-      ry -= flip;
-      break;
-    }
-    case 'pump':
-      if (ly < 0) ly -= absBeat * 8 * m;
-      if (ry < 0) ry -= absBeat * 8 * m;
-      break;
-    case 'clap':
-      lx += absBeat * 9 * m;
-      rx -= absBeat * 9 * m;
-      break;
-    case 'rub':
-      lx += doubleCos * 6 * m;
-      ly += doubleSin * 5 * m;
-      rx -= doubleCos * 6 * m;
-      ry -= doubleSin * 5 * m;
-      break;
-    case 'scrub':
-      lx += doubleSin * 9 * m;
-      rx -= doubleSin * 9 * m;
-      break;
-    case 'chop':
-      // The higher hand chops down onto the flat palm on every beat
-      if (isLeftHigher) ly += (1 - absBeat) * 30 * m;
-      else ry += (1 - absBeat) * 30 * m;
-      break;
-    case 'wag':
-      if (isLeftHigher) lx += doubleSin * 8 * m;
-      else rx += doubleSin * 8 * m;
-      break;
-    case 'shake': {
-      const shake = Math.sin(beatPhase * 4) * 4 * m;
-      lx += shake;
-      ly -= shake;
-      rx += shake;
-      ry += shake;
-      break;
-    }
-    case 'roll':
-      lx += Math.cos(beatPhase) * 9 * m;
-      ly += Math.sin(beatPhase) * 7 * m;
-      rx -= Math.cos(beatPhase) * 9 * m;
-      ry -= Math.sin(beatPhase) * 7 * m;
-      break;
-    case 'shimmy':
-      swayExtra += Math.sin(beatPhase * 4) * 3 * m;
-      break;
-    case 'pikki': {
-      // Raised thumb and low thumb swap sides on every beat; the hips follow the raised arm
-      if (beatInCount % 2 === 1) {
-        const highX = rx;
-        const highY = ry;
-        rx = -lx;
-        ry = ly;
-        lx = -highX;
-        ly = highY;
+      case 'pump':
+        if (ly < 0) ly -= clock.downbeatSnap * 9 * m;
+        if (ry < 0) ry -= clock.downbeatSnap * 9 * m;
+        break;
+      case 'clap':
+        lx += absBeat * 9 * m;
+        rx -= absBeat * 9 * m;
+        break;
+      case 'rub':
+        lx += doubleCos * 6 * m;
+        ly += doubleSin * 5 * m;
+        rx -= doubleCos * 6 * m;
+        ry -= doubleSin * 5 * m;
+        break;
+      case 'scrub':
+        lx += doubleSin * 9 * m;
+        rx -= doubleSin * 9 * m;
+        break;
+      case 'chop':
+        if (isLeftHigher) ly += (1 - absBeat) * 30 * m;
+        else ry += (1 - absBeat) * 30 * m;
+        break;
+      case 'wag':
+        if (isLeftHigher) lx += doubleSin * 8 * m;
+        else rx += doubleSin * 8 * m;
+        break;
+      case 'shake': {
+        const shake = Math.sin(beatPhase * 4) * 4 * m;
+        lx += shake;
+        ly -= shake;
+        rx += shake;
+        ry += shake;
+        break;
       }
-      const isRightRaised = ry < ly;
-      const pump = absBeat * M.PIKKI_PUMP_PX * m;
-      if (isRightRaised) {
-        ry -= pump;
-        motion.rightHandPop = absBeat;
-      } else {
-        ly -= pump;
-        motion.leftHandPop = absBeat;
+      case 'roll':
+        lx += Math.cos(beatPhase) * 9 * m;
+        ly += Math.sin(beatPhase) * 7 * m;
+        rx -= Math.cos(beatPhase) * 9 * m;
+        ry -= Math.sin(beatPhase) * 7 * m;
+        break;
+      case 'shimmy':
+        swayExtra += Math.sin(beatPhase * 4) * 3 * m;
+        break;
+      case 'pikki': {
+        if (beatInCount % 2 === 1) {
+          const highX = rx;
+          const highY = ry;
+          rx = -lx;
+          ry = ly;
+          lx = -highX;
+          ly = highY;
+        }
+        const isRightRaised = ry < ly;
+        const pump = clock.downbeatSnap * M.PIKKI_PUMP_PX * m;
+        if (isRightRaised) {
+          ry -= pump;
+          motion.rightHandPop = clock.downbeatSnap;
+        } else {
+          ly -= pump;
+          motion.leftHandPop = clock.downbeatSnap;
+        }
+        hipLean = (isRightRaised ? 1 : -1) * M.PIKKI_HIP_LEAN * m;
+        break;
       }
-      hipLean = (isRightRaised ? 1 : -1) * M.PIKKI_HIP_LEAN * m;
-      break;
-    }
-    case 'stack':
-      // The lower fist jumps on top of the other one on the second beat of the count
-      if (beatInCount === 1) {
-        if (ly > ry) ly = ry - M.STACK_STEP_PX;
-        else ry = ly - M.STACK_STEP_PX;
+      case 'draw':
+        rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX * m;
+        break;
+      case 'release':
+        if (countFrac >= DANCE_CUES.CUPID.RELEASE_AT) {
+          rx += M.RELEASE_SNAP_PX;
+          ry -= M.RELEASE_SNAP_PX * 0.4;
+        } else {
+          rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX;
+        }
+        break;
+      case 'flick': {
+        const leftPop = beatSin > 0 ? beatSin * beatSin : 0;
+        const rightPop = beatSin < 0 ? beatSin * beatSin : 0;
+        motion.leftHandPop = leftPop;
+        motion.rightHandPop = rightPop;
+        ly -= leftPop * M.FLICK_PX * m;
+        ry -= rightPop * M.FLICK_PX * m;
+        headTilt += (rightPop - leftPop) * 0.12 * amp;
+        break;
       }
-      ly += (1 - absBeat) * 3 * m;
-      ry += (1 - absBeat) * 3 * m;
-      break;
-    case 'head_shake':
-      headTilt += Math.sin(beatPhase * 4) * M.HEAD_SHAKE_RAD * m;
-      break;
-    case 'lasso':
-      rx += Math.cos(beatPhase * 2) * M.LASSO_RX * m;
-      ry += Math.sin(beatPhase * 2) * M.LASSO_RY * m;
-      ly += Math.abs(doubleSin) * M.GALLOP_REIN_PX * m;
-      break;
-    case 'gallop': {
-      const rein = Math.abs(doubleSin) * M.GALLOP_REIN_PX * m;
-      ly += rein;
-      ry += rein;
-      break;
+      case 'hug':
+        headTilt += halfBeatSin * 0.1 * m;
+        swayExtra += halfBeatSin * 4 * m;
+        break;
+      default:
+        break;
     }
-    case 'wota': {
-      const sweep = Math.sin(beatPhase) * M.WOTA_SWEEP_PX * m;
-      const lift = Math.abs(Math.cos(beatPhase)) * 8 * m;
-      lx += sweep;
-      rx += sweep;
-      ly -= lift;
-      ry -= lift;
-      headTilt += Math.sin(beatPhase) * 0.08 * m;
-      break;
-    }
-    case 'wota_circle':
-      lx += Math.cos(beatPhase) * M.WOTA_CIRCLE_RX * m;
-      ly += Math.sin(beatPhase) * M.WOTA_CIRCLE_RY * m;
-      rx -= Math.cos(beatPhase) * M.WOTA_CIRCLE_RX * m;
-      ry += Math.sin(beatPhase) * M.WOTA_CIRCLE_RY * m;
-      break;
-    case 'draw':
-      rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX * m;
-      break;
-    case 'release':
-      if (countFrac >= DANCE_CUES.CUPID.RELEASE_AT) {
-        rx += M.RELEASE_SNAP_PX;
-        ry -= M.RELEASE_SNAP_PX * 0.4;
-      } else {
-        rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX;
-      }
-      break;
-    case 'flick': {
-      // Finger hearts pop alternately on the beat; the head leans toward the popping hand
-      const leftPop = beatSin > 0 ? beatSin * beatSin : 0;
-      const rightPop = beatSin < 0 ? beatSin * beatSin : 0;
-      motion.leftHandPop = leftPop;
-      motion.rightHandPop = rightPop;
-      ly -= leftPop * M.FLICK_PX * m;
-      ry -= rightPop * M.FLICK_PX * m;
-      headTilt += (rightPop - leftPop) * 0.12 * amp;
-      break;
-    }
-    case 'point':
-      // Featured gesture hand(s) jab outward on the beat
-      if (shapePose.rightHand !== 'round') rx += Math.sign(rx || 1) * absBeat * M.POINT_JAB_PX * m;
-      if (shapePose.leftHand !== 'round') lx += Math.sign(lx || -1) * absBeat * M.POINT_JAB_PX * m;
-      motion.leftHandPop = absBeat;
-      motion.rightHandPop = absBeat;
-      break;
-    case 'cheeks':
-      lx += absBeat * 3 * m;
-      rx -= absBeat * 3 * m;
-      headTilt += halfBeatSin * 0.1 * m;
-      break;
-    case 'hug':
-      headTilt += halfBeatSin * 0.1 * m;
-      swayExtra += halfBeatSin * 4 * m;
-      break;
-    default:
-      break;
   }
 
   target.bounceY = (-bobPulse * bounce + crouch - spinHop) * amp;
@@ -1627,7 +1550,7 @@ function populatePatternDanceTargets(
   target.hipShakeX = (hipLean * T.HIP_LEAN_PX + hipWave * hipSway) * amp;
   target.hipTiltRad = (target.hipShakeX / T.BOOTY_SHAKE_PX) * 0.16;
   target.legBeatOffset = stepWave * kick * T.LEG_KICK_PX * amp;
-  target.peekDir = 0;
+  target.peekDir = cur.back ? (halfBeatSin >= 0 ? 1 : -1) : 0;
 
   const cx = BARISTA_CENTER_X + target.swayX;
   const torsoY = BARISTA_TORSO_Y + target.bounceY;
@@ -1711,21 +1634,17 @@ export function stepDanceKinematics(
       ? clamp01((Date.now() - danceStartedAt) / GAMEPLAY_LIMITS.DANCE_TRANSITION_MS)
       : 1;
 
-  const omega = DANCE_BPM_OMEGA[danceStyle];
   const amp = DANCE_AMP_MAP[danceStyle] * blend;
-  const danceLocalSec = danceStartedAt > 0 ? Math.max(0, (Date.now() - danceStartedAt) / 1000) : elapsedSec;
-  const beatPhase = danceLocalSec * omega;
-  const halfBeatSin = Math.sin(beatPhase * 0.5);
-  const beatSin = Math.sin(beatPhase);
-  const beatCos = Math.cos(beatPhase);
-  const beatPos = beatPhase / Math.PI;
+  const audioCurrentTimeSec = sharedSoundEngine.getDanceAudioCurrentTimeSec(danceStyle);
+  const clock = resolveDanceBeatClock(danceStyle, audioCurrentTimeSec, danceStartedAt, elapsedSec);
+  const { danceLocalSec, beatPhase, halfBeatSin, beatSin, beatCos } = clock;
 
   motion.isDancing = true;
   motion.blend = blend;
   motion.beatPhase = beatPhase;
-  motion.beatPulse = Math.pow(Math.abs(beatSin), 1.4);
-  motion.beatIndex = Math.floor(beatPos);
-  motion.beatFrac = beatPos - Math.floor(beatPos);
+  motion.beatPulse = clock.beatPulse;
+  motion.beatIndex = clock.beatIndex;
+  motion.beatFrac = clock.beatFrac;
   reusableTargetMotion.bodyLeanRad = 0;
 
   if (danceStyle === 'groove_wave') {
@@ -1757,16 +1676,19 @@ export function stepDanceKinematics(
     reusableTargetMotion.legBeatOffset = 0;
     reusableTargetMotion.peekDir = 0;
   } else if (danceStyle === 'lang_la') {
-    populateLangLaTargets(danceLocalSec, beatPhase, halfBeatSin, beatSin, amp);
+    populateLangLaTargets(clock, amp);
   } else if (danceStyle === 'party_hype') {
     // 138 BPM EDM/Phonk: crisp beat-locked front pumps + spin turn + back hip/booty shake
     populatePartyHypeTargets(danceLocalSec, beatPhase, halfBeatSin, beatSin, beatCos, amp);
   } else {
-    populatePatternDanceTargets(danceStyle, beatPhase, halfBeatSin, beatSin, amp);
+    populatePatternDanceTargets(danceStyle, clock, amp);
   }
 
   // Clamp wrist targets strictly within anatomical shoulder reach & counter boundary
-  const isTurnScaled = danceStyle === 'party_hype' || DANCE_KEY_POSES[danceStyle] !== undefined;
+  const isTurnScaled =
+    danceStyle === 'party_hype' ||
+    danceStyle === 'lang_la' ||
+    DANCE_KEY_POSES[danceStyle] !== undefined;
   const shoulderSpan = 36 * (isTurnScaled ? reusableTargetMotion.turnScaleX : 1);
   const targetLeftShoulderX = BARISTA_CENTER_X + reusableTargetMotion.swayX - shoulderSpan;
   const targetRightShoulderX = BARISTA_CENTER_X + reusableTargetMotion.swayX + shoulderSpan;
@@ -2574,9 +2496,9 @@ function drawBackTurnedPartyHypeBarista(
       'barista_dance',
       0,
       0,
-      dance.hipTiltRad * 6,
+      dance.beatPhase * 0.5,
       null,
-      dance.hipTiltRad * 0.25
+      dance.hipTiltRad * 0.25 + Math.sin(dance.beatPhase) * 0.04
     );
   } else {
     // Subtle visor side edge hints
@@ -2900,7 +2822,17 @@ function drawCentralBaristaTorsoAndHead(
     ctx.lineWidth = OUTLINE_W;
     ctx.stroke();
 
-    drawThemeCharacterHat(ctx, getBaristaHatVariant(), 'barista_pose', 0, 0, elapsedSec * 3.2);
+    const isActivelyDancing = Boolean(dance && dance.isDancing);
+    drawThemeCharacterHat(
+      ctx,
+      getBaristaHatVariant(),
+      isActivelyDancing ? 'barista_dance' : 'barista_pose',
+      0,
+      0,
+      isActivelyDancing ? dance!.beatPhase * 0.5 : elapsedSec * 3.2,
+      null,
+      isActivelyDancing ? dance!.headTiltRad * 0.16 + Math.sin(dance!.beatPhase) * 0.04 : 0
+    );
     if (baristaOutfit.isParty) drawPartyCrown(ctx);
   } else {
     // Barista Cap crown

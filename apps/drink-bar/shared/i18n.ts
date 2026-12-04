@@ -36,10 +36,13 @@ export interface DrinkBarMessages {
   ctaDanceLarge?: string;
   ctaToppingTitle: string;
   ctaToppingUnlockHint: string;
+  ctaToppingUnlockSubHint: string;
   toppingFollowHintSpeech: string;
-  /** Locked viewer asked for toppings: {toppings} = the topping names they did not get. */
+  /** Locked viewer asked for toppings: {name} = nickname, {toppings} = topping names. */
   toppingFollowAddHint: string;
   toppingFollowWelcomeSpeech: string;
+  bulletinUnlockToast: string;
+  regularGuestBadge: string;
   btnTestJoin: string;
   btnTestFollowerJoin: string;
   btnTestFollow: string;
@@ -52,6 +55,13 @@ export interface DrinkBarMessages {
   /** Empty-lobby card: small tag + one guide line (open / orders paused). */
   lobbyIdleBadge: string;
   lobbyIdleHint: string;
+  lobbySyntaxOrderLead: string;
+  lobbySyntaxOrderExample: string;
+  lobbySyntaxOrderEn: string;
+  lobbySyntaxToppingLead: string;
+  lobbySyntaxToppingExample: string;
+  lobbySyntaxToppingEn: string;
+  lobbyCompactReminder: string;
   ordersPausedLobbyBadge: string;
   ordersPausedLobbyHint: string;
   counterOrderBadge: string;
@@ -295,14 +305,17 @@ const EN_MESSAGES: DrinkBarMessages = {
   ctaDanceMedium: 'VIP + Groove Wave',
   ctaDanceLarge: 'Top 1 + Party Hype',
   ctaToppingTitle: '+ TOPPING',
-  ctaToppingUnlockHint: '✨ Special Topping Menu ✨',
-  toppingFollowHintSpeech: 'Join the bar crew or invite a friend to the live to unlock toppings!',
-  toppingFollowAddHint: 'Join the bar crew or invite a friend to the live to add {toppings}!',
-  toppingFollowWelcomeSpeech: 'Thanks for joining the bar crew! Free toppings unlocked!',
+  ctaToppingUnlockHint: '🔒 Tap (+) top-right to unlock',
+  ctaToppingUnlockSubHint: 'Bấm (+) góc trên mở Topping',
+  toppingFollowHintSpeech: '💡 Tap (+) top-right or ↗ for toppings! (Bấm (+) góc trên hoặc ↗ để mở Topping)',
+  toppingFollowAddHint: '💡 {name}, tap (+) top-right or ↗ for toppings! (Bấm (+) góc trên hoặc ↗ để mở {toppings})',
+  toppingFollowWelcomeSpeech: '🎉 Welcome Regular Guest! Full Topping unlocked!',
+  bulletinUnlockToast: '🎉 Chào mừng Khách Quen {name}! Full Topping unlocked!',
+  regularGuestBadge: 'Regular Guest',
   btnTestJoin: '+ Join',
-  btnTestFollowerJoin: '+ Follower Join',
-  btnTestFollow: '+ Follow',
-  btnTestShare: '+ Share',
+  btnTestFollowerJoin: '+ Regular Join',
+  btnTestFollow: 'Sim Follow',
+  btnTestShare: 'Sim Share',
   btnUnlockToppings: 'Unlock Toppings',
   queueCardTitle: 'ORDER QUEUE',
   nowLabel: 'NOW',
@@ -310,6 +323,13 @@ const EN_MESSAGES: DrinkBarMessages = {
   queueEmptyHint: 'Type matcha / tradao / cafe...',
   lobbyIdleBadge: 'LOBBY IS OPEN',
   lobbyIdleHint: 'Type a drink name in chat to join the queue!',
+  lobbySyntaxOrderLead: 'Type a drink in chat to order',
+  lobbySyntaxOrderExample: '(e.g. peach tea, avocado)',
+  lobbySyntaxOrderEn: 'Gõ tên món vào chat để đặt (vd: trà đào, sinh tố bơ)',
+  lobbySyntaxToppingLead: 'Toppings: tap (+) top-right or ↗,',
+  lobbySyntaxToppingExample: 'then type drink + topping',
+  lobbySyntaxToppingEn: 'Thêm topping: bấm (+) góc trên hoặc ↗ rồi gõ tên món + topping',
+  lobbyCompactReminder: '💬 Type drink name in chat / Gõ tên món để đặt',
   ordersPausedLobbyBadge: 'ORDERS PAUSED',
   ordersPausedLobbyHint: 'Finishing the last cups before we wrap up the live!',
   counterOrderBadge: 'ORDER',
@@ -438,7 +458,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnIdleAutoOrderTitle: 'Auto-spawn 1 virtual guest order after 10–15s when the bar is empty',
   btnJoinGreetingOn: 'Join Greet: ON',
   btnJoinGreetingOff: 'Join Greet: OFF',
-  btnJoinGreetingTitle: 'Greet newly joined viewers (<= 15 viewers, <= 1 waiting) & returning followers (<= 30 viewers, <= 2 waiting) when TTS is idle',
+  btnJoinGreetingTitle: 'Greet newly joined viewers (<= 15 viewers, <= 1 waiting) & returning Regular Guests (<= 30 viewers, <= 2 waiting) when TTS is idle',
   ordersPausedBadge: 'Last Orders Closed',
   ordersPausedIdleShort: 'Orders closed · Finishing up before ending live!',
   ordersPausedQueueEmptyHint: 'New orders paused',
@@ -564,14 +584,17 @@ const VI_MESSAGES: DrinkBarMessages = {
   ctaDanceMedium: 'VIP + Nhảy Sóng Tay',
   ctaDanceLarge: 'Top 1 + Quẩy Nhiệt',
   ctaToppingTitle: '+ TOPPING',
-  ctaToppingUnlockHint: '✨ Menu Topping Đặc Biệt ✨',
-  toppingFollowHintSpeech: 'Theo dõi kênh hoặc chia sẻ live để nhận topping nhé!',
-  toppingFollowAddHint: 'Theo dõi kênh hoặc chia sẻ live để được thêm {toppings} nhé!',
-  toppingFollowWelcomeSpeech: 'Cảm ơn bạn đã theo dõi kênh nha! Đã mở khóa topping rồi nè!',
+  ctaToppingUnlockHint: '🔒 Bấm (+) góc trên mở Topping',
+  ctaToppingUnlockSubHint: 'Tap (+) top-right to unlock',
+  toppingFollowHintSpeech: '💡 Bấm (+) góc trên hoặc ↗ để mở Topping! (Tap (+) top-right or ↗ for toppings)',
+  toppingFollowAddHint: '💡 {name} ơi, bấm (+) góc trên hoặc ↗ để mở Topping! (Tap (+) top-right or ↗ for toppings)',
+  toppingFollowWelcomeSpeech: '🎉 Chào mừng Khách Quen! Full Topping unlocked!',
+  bulletinUnlockToast: '🎉 Chào mừng Khách Quen {name}! Full Topping unlocked!',
+  regularGuestBadge: 'Khách Quen',
   btnTestJoin: '+ Khách vào',
-  btnTestFollowerJoin: '+ Follower vào',
-  btnTestFollow: '+ Follow',
-  btnTestShare: '+ Share',
+  btnTestFollowerJoin: '+ Khách Quen vào',
+  btnTestFollow: 'Sim Follow',
+  btnTestShare: 'Sim Share',
   btnUnlockToppings: 'Mở Khóa Topping',
   queueCardTitle: 'HÀNG CHỜ PHA',
   nowLabel: 'NOW',
@@ -579,6 +602,13 @@ const VI_MESSAGES: DrinkBarMessages = {
   queueEmptyHint: 'Gõ matcha / trà đào / cà phê...',
   lobbyIdleBadge: 'SẢNH CHỜ ĐANG MỞ',
   lobbyIdleHint: 'Gõ tên món vào chat để xếp hàng nha!',
+  lobbySyntaxOrderLead: 'Gõ tên món vào chat để đặt',
+  lobbySyntaxOrderExample: '(vd: trà đào, sinh tố bơ)',
+  lobbySyntaxOrderEn: 'Type a drink in chat to order (e.g. peach tea, avocado)',
+  lobbySyntaxToppingLead: 'Thêm topping: bấm (+) góc trên hoặc ↗',
+  lobbySyntaxToppingExample: 'rồi gõ tên món + topping',
+  lobbySyntaxToppingEn: 'Toppings: tap (+) top-right or ↗, then type drink + topping',
+  lobbyCompactReminder: '💬 Gõ tên món để đặt / Type drink name in chat',
   ordersPausedLobbyBadge: 'QUÁN NGƯNG ORDER',
   ordersPausedLobbyHint: 'Làm nốt ly đang chờ rồi nghỉ live nha cả nhà!',
   counterOrderBadge: 'GỌI MÓN',
@@ -604,7 +634,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   testChatTextPlaceholder: 'Nhập comment (VD: cho e order 1 matcha, 1 cà phê, 1 cf cà phê)...',
   btnSendTestChat: 'Gửi Comment',
   btnRandomViewer: 'Đổi tên',
-  donateDanceTitle: 'Tặng Quà & Nhảy TikTok (4 Điệu Hot)',
+  donateDanceTitle: 'Nhảy TikTok VIP (4 Điệu Hot)',
   soldOutBadge: 'Hết hàng',
   soldOutSpeech: 'Tạm hết món này nha!',
   station1Label: 'NV1',
@@ -626,7 +656,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   adminTitle: 'Drink Bar — Bảng Điều Khiển',
   adminSubtitle: 'Tương tác TikTok LIVE · 720×1080 @ 30 FPS',
   autoBotTitle: 'Auto-Bot Bar',
-  autoBotSubtitle: 'Tự gõ từ khóa Menu & tặng quà nhảy TikTok',
+  autoBotSubtitle: 'Tự gõ từ khóa Menu & gọi điệu nhảy TikTok',
   autoBotOn: 'Đang chạy',
   autoBotOff: 'Đang tắt',
   paceLabel: 'Nhịp độ',
@@ -707,7 +737,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnIdleAutoOrderTitle: 'Tự gọi 1 món khi quầy trống hẳn 10–15 giây (tôn trọng nút Ngưng đơn)',
   btnJoinGreetingOn: 'Chào khách: BẬT',
   btnJoinGreetingOff: 'Chào khách: TẮT',
-  btnJoinGreetingTitle: 'Tự chào khách mới (<= 15 mắt, <= 1 đơn chờ) & follower cũ quay lại (<= 30 mắt, <= 2 đơn chờ) khi giọng rảnh',
+  btnJoinGreetingTitle: 'Tự chào khách mới (<= 15 mắt, <= 1 đơn chờ) & Khách Quen quay lại (<= 30 mắt, <= 2 đơn chờ) khi giọng rảnh',
   ordersPausedBadge: 'Ngưng nhận đơn',
   ordersPausedIdleShort: 'Đang ngưng nhận đơn · Chờ nghỉ live!',
   ordersPausedQueueEmptyHint: 'Đã khóa order mới',
@@ -756,7 +786,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   micModeLabel: 'micMode',
   micModeHint: 'Giảm âm lượng SFX khi Host nói',
   vipBoardLabel: 'Bảng VIP',
-  vipBoardHint: 'Hiện bảng Khách hàng VIP (chỉ hiện khi đã có người tặng quà)',
+  vipBoardHint: 'Hiện bảng Khách hàng VIP (chỉ hiện khi đã có Khách VIP)',
   vipBoardTitle: 'KHÁCH HÀNG VIP',
   vipBoardWaiting: 'Đang chờ…',
   vipBoardFallbackName: 'Khách VIP',
@@ -886,6 +916,20 @@ export function getDanceDisplayName(style: DanceStyle, language: Language): stri
 export function getDanceSpokenName(style: DanceStyle, language: Language): string {
   if (style === 'apt') return getMessages(language).danceNameAptSpoken;
   return getDanceDisplayName(style, language);
+}
+
+/** Speech banner shown when a 500 / 1,000 heart milestone triggers any random dance style. */
+export function formatLikeMilestoneDanceSpeech(
+  threshold: number,
+  style: DanceStyle,
+  language: Language
+): string {
+  const danceName = getDanceDisplayName(style, language);
+  const heartsLabel = threshold.toLocaleString(language === 'EN' ? 'en-US' : 'vi-VN');
+  if (language === 'EN') {
+    return `🎉 ${heartsLabel} hearts! ${danceName} dance for everyone!`;
+  }
+  return `🎉 Đạt ${heartsLabel} Tim! Tặng cả nhà ${danceName}!`;
 }
 
 const lastVariantIndexBySlot = new Map<string, number>();
@@ -1637,8 +1681,8 @@ export function formatTtsOrderMessage(
       ]);
     }
     return pickRandomVariant([
-      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Theo dõi kênh hoặc chia sẻ live là mở khóa topping cho ly của bạn luôn nha!`,
-      `${cleanName} thèm nhiều topping hả? Theo dõi kênh hoặc chia sẻ live một cái là quán thêm topping ngập ly cho bạn liền nè!`,
+      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Bấm (+) góc trên hoặc ↗ là mở khóa topping cho ly của bạn luôn nha!`,
+      `${cleanName} thèm nhiều topping hả? Bấm (+) góc trên hoặc ↗ một cái là quán thêm topping ngập ly cho bạn liền nè!`,
     ]);
   }
 
@@ -1814,12 +1858,21 @@ export function ensureTtsMentionsCupLabel(text: string, cupLabel: string, langua
   return language === 'EN' ? `${text} That's ${cupLabel}!` : `${text} Ly ${cupLabel} nha!`;
 }
 
-/** "Follow hoặc Share để được thêm bánh plan nhé!" for the toppings a locked viewer asked for. */
-export function formatToppingFollowAddHint(lockedToppings: readonly ToppingId[], language: Language): string {
-  return getMessages(language).toppingFollowAddHint.replace(
-    '{toppings}',
-    formatToppingNameList(lockedToppings, language)
-  );
+/** Roleplay topping-unlock nudge for a locked viewer who asked for toppings. */
+export function formatToppingFollowAddHint(
+  lockedToppings: readonly ToppingId[],
+  language: Language,
+  nickname?: string
+): string {
+  const cleanName = nickname?.trim() || (language === 'EN' ? 'friend' : 'bạn yêu');
+  return getMessages(language)
+    .toppingFollowAddHint.replace('{name}', cleanName)
+    .replace('{toppings}', formatToppingNameList(lockedToppings, language));
+}
+
+export function formatBulletinUnlockToast(nickname: string, language: Language): string {
+  const cleanName = nickname.trim() || (language === 'EN' ? 'Guest' : 'Bạn');
+  return getMessages(language).bulletinUnlockToast.replace('{name}', cleanName);
 }
 
 export function formatOrderSpeechBubble(
@@ -1898,9 +1951,9 @@ export function formatOrderSpeechBubble(
   }
   if (hasChatToppingRequest) {
     if (language === 'EN') {
-      return `${cleanName}: ${drinkLabel} (Gift for Toppings)! 🧋🎁`;
+      return `${cleanName}: ${drinkLabel} (Tap (+) for Toppings)! 🧋✨`;
     }
-    return `${cleanName}: ${drinkLabel} (Tặng quà thêm Topping)! 🧋🎁`;
+    return `${cleanName}: ${drinkLabel} (Bấm (+) mở Topping)! 🧋✨`;
   }
   if (language === 'EN') {
     return `${cleanName}: ${drinkLabel}! 🚀`;
@@ -2318,12 +2371,12 @@ export function formatTtsGiftThanksMessage(
     ]);
   }
   return pickRandomVariant([
-    `Cảm ơn ${cleanName} đã tặng quà nha!`,
+    `Cảm ơn ${cleanName} nhiều lắm luôn nha!`,
     `Quà của ${cleanName} nè, cảm ơn bạn yêu nhiều lắm!`,
   ]);
 }
 
-/** Short speech-banner text for a follow / share batch: "Cảm ơn Lan, Minh +3 bạn đã follow!". */
+/** Short speech-banner text for a bar-crew / invite batch without restricted CTA words. */
 export function formatSocialThanksSpeech(
   kind: 'FOLLOW' | 'SHARE',
   names: readonly string[],
@@ -2333,12 +2386,16 @@ export function formatSocialThanksSpeech(
   const extra = total - names.length;
   const who = names.join(', ') + (extra > 0 ? (language === 'EN' ? ` +${extra}` : ` +${extra} bạn`) : '');
   if (language === 'EN') {
-    return kind === 'FOLLOW' ? `Thanks ${who} for the follow!` : `Thanks ${who} for sharing!`;
+    return kind === 'FOLLOW'
+      ? `Welcome ${who} — Regular Guest! 🎉`
+      : `Thanks ${who} for inviting friends ↗!`;
   }
-  return kind === 'FOLLOW' ? `Cảm ơn ${who} đã follow!` : `Cảm ơn ${who} đã chia sẻ live!`;
+  return kind === 'FOLLOW'
+    ? `Chào mừng Khách Quen ${who}! Full Topping! 🎉`
+    : `Cảm ơn ${who} đã rủ bạn ghé quán ↗!`;
 }
 
-/** Spoken thanks for a follow / share batch, with a nudge for the free toppings a follow unlocks. */
+/** Spoken thanks for a bar-crew / invite batch, highlighting the unlocked free toppings. */
 export function formatTtsSocialThanksMessage(
   kind: 'FOLLOW' | 'SHARE',
   names: readonly string[],
@@ -2352,12 +2409,12 @@ export function formatTtsSocialThanksMessage(
   if (extra > 0) who = `${clean.join(', ')} ${andWord} ${extra} ${language === 'EN' ? 'more friends' : 'bạn nữa'}`;
   if (language === 'EN') {
     return kind === 'FOLLOW'
-      ? `Thank you ${who} for following the shop! Followers get free toppings, enjoy!`
-      : `Thank you ${who} for sharing the live! More friends, more fun!`;
+      ? `Welcome ${who} as a Regular Guest! Full toppings unlocked, enjoy!`
+      : `Thank you ${who} for inviting friends to the cafe! Full toppings unlocked!`;
   }
   return kind === 'FOLLOW'
-    ? `Cảm ơn ${who} đã follow quán nha! Follow là được mở topping miễn phí đó!`
-    : `Cảm ơn ${who} đã chia sẻ live nha! Rủ thêm bạn vào quẩy cho vui nè!`;
+    ? `Chào mừng Khách Quen ${who} nha! Đã mở full topping miễn phí rồi đó!`
+    : `Cảm ơn ${who} đã rủ bạn ghé quán nha! Đã mở full topping miễn phí cho bạn nè!`;
 }
 
 /** Announcement when a big-gift show starts. */
@@ -2628,21 +2685,21 @@ export function formatTtsFollowHintMessage(
   if (lockedToppings.length > 0) {
     const names = formatToppingNameList(lockedToppings, language);
     return language === 'EN'
-      ? `${cleanName}, join the bar crew or invite a friend to the live to get ${names} added for free!`
-      : `${cleanName} ơi, theo dõi kênh hoặc chia sẻ live để được thêm ${names} miễn phí nha!`;
+      ? `${cleanName}, tap plus at the top right or invite a friend to unlock ${names} for free!`
+      : `${cleanName} ơi, bấm dấu cộng góc trên hoặc rủ bạn ghé quán để mở thêm ${names} miễn phí nha!`;
   }
   if (language === 'EN') {
-    return `Join the bar crew or invite a friend to the live to unlock free toppings, ${cleanName}!`;
+    return `Tap plus at the top right or invite a friend to unlock free toppings, ${cleanName}!`;
   }
-  return `${cleanName} ơi, theo dõi kênh hoặc chia sẻ live để nhận topping miễn phí nha!`;
+  return `${cleanName} ơi, bấm dấu cộng góc trên hoặc rủ bạn ghé quán để nhận topping miễn phí nha!`;
 }
 
 export function formatTtsFollowWelcomeMessage(nickname: string, language: Language): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
   if (language === 'EN') {
-    return `Yay! Thanks ${cleanName} for joining the bar crew! Free toppings unlocked!`;
+    return `Welcome Regular Guest ${cleanName}! Full toppings unlocked!`;
   }
-  return `Cảm ơn ${cleanName} đã theo dõi kênh nha! Đã mở khóa topping miễn phí rồi nè!`;
+  return `Chào mừng Khách Quen ${cleanName} nha! Quán đã mở full topping miễn phí rồi nè!`;
 }
 
 const GENERIC_TTS_FALLBACK_NAMES: Readonly<Record<Language, string>> = {

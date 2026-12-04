@@ -47,6 +47,7 @@ import {
   triggerGiftSpectacleSimulation,
   triggerGiftSuperSimulation,
   triggerJoinSimulation,
+  triggerMenuCategorySwitch,
   triggerOrderSimulation,
   triggerShareSimulation,
   triggerSpecificOrderSimulation,
@@ -270,7 +271,10 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
               <button
                 key={category.id}
                 type="button"
-                onClick={() => setSelectedCategory(category.id)}
+                onClick={() => {
+                  setSelectedCategory(category.id);
+                  triggerMenuCategorySwitch(category.id);
+                }}
                 className={`px-2.5 py-1 rounded-full text-[10.5px] font-black border-[1.6px] inline-flex items-center gap-1 cursor-pointer transition-colors ${
                   isSelected
                     ? 'bg-[#F8C8DC] border-[#3B2820] text-[#3B2820]'
