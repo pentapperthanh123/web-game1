@@ -71,6 +71,8 @@ __pycache__/
 venv/
 server/.tts-venv/
 server/data/tts-cache/
+tools/tiktok-captcha-solver/debug/
+tools/tiktok-captcha-solver/.chrome-profile/
 
 # Git & Session Internals
 .git/

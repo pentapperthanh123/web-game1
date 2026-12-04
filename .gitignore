@@ -97,3 +97,9 @@ scripts/video/drink_bar_frames/
 scripts/video/drink_bar_clips/
 scripts/video/drink_bar_raw/
 scripts/video/drink_bar_voices/
+
+# TikTok captcha solver (Python tool): venv, debug captures, secrets, CDP browser profile
+tools/tiktok-captcha-solver/.venv/
+tools/tiktok-captcha-solver/debug/
+tools/tiktok-captcha-solver/config.local.json
+tools/tiktok-captcha-solver/.chrome-profile/

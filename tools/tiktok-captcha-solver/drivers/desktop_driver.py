@@ -1,0 +1,135 @@
+"""TikTok LIVE Studio (Windows desktop): mss screen capture + pygetwindow + pyautogui.
+
+All coordinates are physical screen pixels: the process is made DPI-aware in
+main.py, so mss, pygetwindow and pyautogui agree on one coordinate space.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import cv2
+import numpy as np
+
+from core.config import DesktopConfig
+from core.detector import CaptchaDetector
+from core.human_mouse import MouseBackend
+from core.imaging import open_screen_grabber
+from core.types import Box, CaptchaSnapshot, Point
+from drivers.base import CaptchaDriver, DriverError
+
+LOGGER = logging.getLogger(__name__)
+ALL_MONITORS_INDEX = 0
+MIN_WINDOW_SIDE_PX = 200
+
+
+class PyAutoGuiMouse(MouseBackend):
+    def __init__(self) -> None:
+        import pyautogui
+
+        pyautogui.PAUSE = 0
+        pyautogui.MINIMUM_DURATION = 0
+        pyautogui.FAILSAFE = True  # slam the mouse into a screen corner to abort
+        self._gui = pyautogui
+
+    def position(self) -> Point:
+        x, y = self._gui.position()
+        return (float(x), float(y))
+
+    def move_to(self, x: float, y: float) -> None:
+        self._gui.moveTo(round(x), round(y), _pause=False)
+
+    def press(self) -> None:
+        self._gui.mouseDown(_pause=False)
+
+    def release(self) -> None:
+        self._gui.mouseUp(_pause=False)
+
+
+def find_target_window(keyword: str) -> Any | None:
+    """Largest visible, non-minimized window whose title contains keyword (case-insensitive)."""
+    import pygetwindow
+
+    needle = keyword.lower().strip()
+    if not needle:
+        return None
+    matches = [
+        window
+        for window in pygetwindow.getAllWindows()
+        if needle in window.title.lower()
+        and not window.isMinimized
+        and window.width >= MIN_WINDOW_SIDE_PX
+        and window.height >= MIN_WINDOW_SIDE_PX
+    ]
+    if not matches:
+        return None
+    return max(matches, key=lambda window: window.width * window.height)
+
+
+class DesktopDriver(CaptchaDriver):
+    name = "desktop"
+
+    def __init__(self, config: DesktopConfig) -> None:
+        self._config = config
+        self._detector = CaptchaDetector()
+        self._screen_grabber: Any = None
+        self._mouse: PyAutoGuiMouse | None = None
+        self._window: Any = None
+
+    def connect(self) -> None:
+        self._screen_grabber = open_screen_grabber()
+        self._mouse = PyAutoGuiMouse()
+
+    def close(self) -> None:
+        if self._screen_grabber is not None:
+            self._screen_grabber.close()
+            self._screen_grabber = None
+
+    def mouse_backend(self) -> MouseBackend:
+        if self._mouse is None:
+            raise DriverError("Desktop driver chưa connect()")
+        return self._mouse
+
+    def _capture_region(self) -> tuple[Box, bool] | None:
+        """Return (region, use_whole_capture). The ROI, if set, is trusted as the dialog area."""
+        roi = Box.from_list(self._config.roi)
+        if roi is not None:
+            return roi, True
+        self._window = find_target_window(self._config.window_title_keyword)
+        if self._window is not None:
+            return Box(self._window.left, self._window.top, self._window.width, self._window.height), False
+        if not self._config.fallback_full_screen:
+            return None
+        monitor = self._screen_grabber.monitors[ALL_MONITORS_INDEX]
+        return Box(monitor["left"], monitor["top"], monitor["width"], monitor["height"]), False
+
+    def _grab(self, region: Box) -> np.ndarray:
+        if self._screen_grabber is None:
+            raise DriverError("Desktop driver chưa connect()")
+        shot = self._screen_grabber.grab({"left": region.x, "top": region.y, "width": region.w, "height": region.h})
+        return cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR)
+
+    def find_captcha(self) -> CaptchaSnapshot | None:
+        capture = self._capture_region()
+        if capture is None:
+            return None
+        region, use_whole_capture = capture
+        screen = self._grab(region)
+        detected = self._detector.detect(screen, use_whole_capture=use_whole_capture)
+        if detected is None:
+            return None
+        dialog, layout = detected
+        return CaptchaSnapshot(
+            frame=dialog.crop(screen).copy(),
+            origin=(float(region.x + dialog.x), float(region.y + dialog.y)),
+            layout=layout,
+        )
+
+    def prepare_for_action(self) -> None:
+        if not self._config.activate_window or self._window is None:
+            return
+        try:
+            self._window.activate()
+        except Exception as error:  # pygetwindow raises bare Exception subclasses from win32
+            LOGGER.warning("Không focus được cửa sổ: %s", error)

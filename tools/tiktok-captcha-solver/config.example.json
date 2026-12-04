@@ -1,0 +1,85 @@
+{
+  "general": {
+    "mode": "desktop",
+    "scan_interval_s": 1.5,
+    "verify_delay_s": 2.0,
+    "max_retries": 3,
+    "cooldown_after_fail_s": 20.0,
+    "force_type": "auto",
+    "save_debug": true,
+    "dry_run": false,
+    "sound_alert": true,
+    "autostart": false
+  },
+  "tiktok": {
+    "server_url": "http://127.0.0.1:4000",
+    "username": "",
+    "auto_connect_on_launch": false,
+    "status_poll_s": 3.0
+  },
+  "api": {
+    "timeout_s": 60.0,
+    "poll_interval_s": 3.0
+  },
+  "providers": [
+    {
+      "id": "gemini-main",
+      "name": "Google Gemini Vision",
+      "type": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-3.1-flash-lite",
+      "api_keys": [],
+      "enabled": true,
+      "priority": 1
+    },
+    {
+      "id": "openrouter-vl",
+      "name": "OpenRouter Vision",
+      "type": "openrouter",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "nvidia/nemotron-3.5-super-vl:free",
+      "api_keys": [],
+      "enabled": true,
+      "priority": 2
+    },
+    {
+      "id": "qwen-dashscope",
+      "name": "Qwen VL (DashScope)",
+      "type": "openai_compatible",
+      "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      "model": "qwen-vl-max",
+      "api_keys": [],
+      "enabled": false,
+      "priority": 3
+    }
+  ],
+  "desktop": {
+    "window_title_keyword": "TikTok LIVE Studio",
+    "roi": null,
+    "fallback_full_screen": true,
+    "activate_window": false
+  },
+  "web": {
+    "cdp_url": "http://127.0.0.1:9222",
+    "url_keyword": "tiktok",
+    "chrome_path": "",
+    "start_url": "https://www.tiktok.com/tiktokstudio",
+    "selectors": {}
+  },
+  "solver": {
+    "slide_ratio": 1.0,
+    "slide_min_confidence": 0.5,
+    "rotate_local_enabled": true,
+    "rotate_local_min_confidence": 0.25,
+    "rotate_local_trust_confidence": 0.6,
+    "rotate_relative_factor": 1.0,
+    "rotate_inner_clockwise": true
+  },
+  "mouse": {
+    "speed_factor": 1.0,
+    "think_delay_s": [0.4, 1.1],
+    "overshoot_px": [2.0, 7.0],
+    "click_hold_s": [0.05, 0.14],
+    "between_clicks_s": [0.35, 0.9]
+  }
+}

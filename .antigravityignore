@@ -72,6 +72,11 @@ venv/
 server/.tts-venv/
 server/data/tts-cache/
 
+# TikTok captcha solver: debug captures, local secrets, CDP browser profile
+tools/tiktok-captcha-solver/debug/
+tools/tiktok-captcha-solver/config.local.json
+tools/tiktok-captcha-solver/.chrome-profile/
+
 # Git & Session Internals
 .git/
 .agents/.session/
