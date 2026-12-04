@@ -29,7 +29,18 @@ class PromptFamily(str, Enum):
 PROMPT_KEYWORDS: tuple[tuple[PromptFamily, tuple[str, ...]], ...] = (
     (
         PromptFamily.SLIDER,
-        ("drag the slider", "fit the puzzle", "drag the puzzle", "kéo thanh trượt", "kéo mảnh ghép", "ghép hình", "拖动滑块", "拼图"),
+        (
+            "drag the slider",
+            "fit the puzzle",
+            "drag the puzzle",
+            "complete the puzzle",
+            "kéo thanh trượt",
+            "kéo mảnh ghép",
+            "ghép hình",
+            "hoàn thành câu đố",
+            "拖动滑块",
+            "拼图",
+        ),
     ),
     (
         PromptFamily.OBJECT_3D,

@@ -16,14 +16,14 @@ from typing import Callable
 import numpy as np
 
 from core.cancellation import StopRequested, interruptible_sleep, raise_if_stopped
-from core.classifier import CaptchaClassifier
+from core.classifier import CONFIDENCE_DOM_HINT, CaptchaClassifier
 from core.config import AppConfig
 from core.constants import FORCE_TYPE_AUTO
 from core.debug_artifacts import draw_plan, read_image, save_debug_snapshot
 from core.detector import CaptchaDetector
 from core.human_mouse import HumanMouse
 from core.ocr import OptionalOcr
-from core.types import SOLVABLE_CAPTCHA_TYPES, CaptchaSnapshot, CaptchaType, SolvePlan
+from core.types import SOLVABLE_CAPTCHA_TYPES, CaptchaSnapshot, CaptchaType, Classification, SolvePlan
 from drivers.base import CaptchaDriver
 from solvers import create_solver_registry
 from solvers.base import CaptchaSolver, SolverError
@@ -64,6 +64,15 @@ class AttemptOutcome(str, Enum):
 
 
 EventSink = Callable[[PipelineEvent], None]
+
+# Slide and rotate share the prompt and the slider: when one was only guessed from the picture and its solver
+# gives up, the other one gets a go before the attempt is abandoned.
+SLIDER_FALLBACK_TYPE: dict[CaptchaType, CaptchaType] = {
+    CaptchaType.ROTATE: CaptchaType.SLIDE,
+    CaptchaType.SLIDE: CaptchaType.ROTATE,
+}
+# A drag shorter than this cannot solve a slider captcha (the answer was empty, e.g. a 0° rotation).
+MIN_DRAG_DISTANCE_PX = 4.0
 
 
 def parse_forced_type(value: str) -> CaptchaType | None:
@@ -162,6 +171,11 @@ class CaptchaPipeline:
                 return True
             next_snapshot = self._driver.find_captcha()
             if next_snapshot is None:
+                # Gone once may just be TikTok reloading the picture: it must still be gone a moment later
+                if stop_event.wait(general.verify_confirm_s):
+                    return True
+                next_snapshot = self._driver.find_captcha()
+            if next_snapshot is None:
                 self._record_result(last_type, is_solved=True)
                 return True
             self._info(f"Lần {attempt} chưa qua, thử lại...", EventKind.RETRY, last_type)
@@ -208,11 +222,23 @@ class CaptchaPipeline:
 
         self._stats[captcha_type].attempts += 1
         try:
-            plan = solver.solve(snapshot)
+            plan = self._solve(solver, snapshot)
         except SolverError as error:
-            self._info(f"Không giải được: {error}", EventKind.ERROR, captcha_type)
+            fallback_type = self._slider_fallback(classification, snapshot)
+            if fallback_type is None:
+                self._info(f"Không giải được: {error}", EventKind.ERROR, captcha_type)
+                self._save_debug(snapshot, f"{captcha_type.value}-error")
+                return AttemptOutcome.ABORTED, captcha_type
+            self._info(f"{captcha_type.label} không giải được ({error}) — thử {fallback_type.label}", captcha_type=fallback_type)
             self._save_debug(snapshot, f"{captcha_type.value}-error")
-            return AttemptOutcome.ABORTED, captcha_type
+            captcha_type = fallback_type
+            self._stats[captcha_type].attempts += 1
+            try:
+                plan = self._solve(self._solvers[captcha_type], snapshot)
+            except SolverError as fallback_error:
+                self._info(f"Không giải được: {fallback_error}", EventKind.ERROR, captcha_type)
+                self._save_debug(snapshot, f"{captcha_type.value}-error")
+                return AttemptOutcome.ABORTED, captcha_type
 
         self._emit(PipelineEvent(EventKind.PLAN, f"[{plan.source.value}] {plan.detail}", captcha_type, draw_plan(snapshot, plan)))
         self._save_debug(snapshot, f"{captcha_type.value}-plan", plan)
@@ -225,6 +251,21 @@ class CaptchaPipeline:
         mouse = HumanMouse(self._driver.mouse_backend(), self._config.mouse, sleep=interruptible_sleep(self._stop_event))
         execute_plan(plan, snapshot, mouse)
         return AttemptOutcome.EXECUTED, captcha_type
+
+
+    @staticmethod
+    def _solve(solver: CaptchaSolver, snapshot: CaptchaSnapshot) -> SolvePlan:
+        plan = solver.solve(snapshot)
+        if plan.drag is not None and abs(plan.drag.distance) < MIN_DRAG_DISTANCE_PX:
+            raise SolverError(f"khoảng kéo {plan.drag.distance:.1f}px quá ngắn")
+        return plan
+
+    def _slider_fallback(self, classification: Classification, snapshot: CaptchaSnapshot) -> CaptchaType | None:
+        """The other slider type, only when the type was guessed from the picture (not forced / DOM)."""
+        if classification.confidence >= CONFIDENCE_DOM_HINT or not snapshot.layout.has_slider:
+            return None
+        fallback_type = SLIDER_FALLBACK_TYPE.get(classification.captcha_type)
+        return fallback_type if fallback_type in self._solvers else None
 
 
 @dataclass

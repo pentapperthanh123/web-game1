@@ -35,6 +35,10 @@ TRACK_HEIGHT_RANGE = (0.08, 0.4)  # of image height
 TRACK_MIN_ASPECT = 4.0
 HANDLE_ASPECT = 1.4  # handle width / track height
 HANDLE_MAX_TRACK_FRACTION = 0.25
+# A captcha's slider sits right under its picture and spans it. Without this, any wide input box beside a
+# picture (e.g. a remote-desktop chat box over the LIVE Studio window) passed for a slider.
+TRACK_MIN_IMAGE_OVERLAP = 0.6  # shared horizontal span / the narrower of picture and track
+TRACK_MAX_GAP_FRACTION = 0.5  # gap between picture bottom and track top / picture height
 
 BUTTON_MIN_ASPECT = 1.8
 BUTTON_WIDTH_RANGE = (0.12, 0.65)  # of dialog width
@@ -43,6 +47,7 @@ BUTTON_MIN_SATURATION = 70
 BUTTON_MIN_UNIFORM_FRACTION = 0.55
 BUTTON_UNIFORM_TOLERANCE = 25
 BUTTON_TOP_SLACK_PX = 4
+BUTTON_IMAGE_SPAN_SLACK = 0.05  # of picture width: the Confirm button sits under the picture, inside its span
 
 ROTATE_IMAGE_ASPECT_RANGE = (0.8, 1.25)
 CIRCLE_RADIUS_RANGE = (0.18, 0.45)  # of the image's shorter side
@@ -51,6 +56,12 @@ HOUGH_DP = 1.2
 HOUGH_CANNY_HIGH = 100
 HOUGH_ACCUMULATOR = 28
 HOUGH_BLUR_KERNEL_PX = 5
+# A rotate captcha's inner disc shows a seam (and often a halo) all the way round; a Hough hit on an
+# ordinary photo (e.g. a slide puzzle) only follows a short arc. Measured: real disc ~1.0, false hit ~0.1.
+CIRCLE_MIN_EDGE_COVERAGE = 0.4
+CIRCLE_EDGE_CANNY_THRESHOLDS = (50, 150)
+CIRCLE_EDGE_BAND_PX = 2
+CIRCLE_EDGE_SAMPLES = 360
 
 ANNOTATION_COLORS = {
     "image": (0, 200, 0),
@@ -137,9 +148,17 @@ def _pick_slider_track(distance: np.ndarray, image: Box) -> Box | None:
     for box in sorted(_boxes_from_mask(weak, min_area), key=lambda item: item.y):
         if box.w < image.w * TRACK_MIN_WIDTH_FRACTION or box.aspect < TRACK_MIN_ASPECT:
             continue
-        if _in_range(box.h / image.h, TRACK_HEIGHT_RANGE):
-            return box.shifted(0, controls_top)
+        if not _in_range(box.h / image.h, TRACK_HEIGHT_RANGE) or not _is_under_image(box, image):
+            continue
+        return box.shifted(0, controls_top)
     return None
+
+
+def _is_under_image(track_in_controls: Box, image: Box) -> bool:
+    """track_in_controls: y measured from the picture's bottom edge."""
+    overlap = min(track_in_controls.right, image.right) - max(track_in_controls.x, image.x)
+    is_aligned = overlap >= TRACK_MIN_IMAGE_OVERLAP * min(track_in_controls.w, image.w)
+    return is_aligned and track_in_controls.y <= image.h * TRACK_MAX_GAP_FRACTION
 
 
 def handle_from_track(track: Box) -> Box:
@@ -166,11 +185,25 @@ def _pick_confirm_button(dialog_bgr: np.ndarray, distance: np.ndarray, image: Bo
             continue
         if box.aspect < BUTTON_MIN_ASPECT or not _in_range(box.w / dialog_width, BUTTON_WIDTH_RANGE):
             continue
+        slack = image.w * BUTTON_IMAGE_SPAN_SLACK
+        if box.x < image.x - slack or box.right > image.right + slack:
+            continue
         if _is_button_like(box.crop(dialog_bgr)):
             buttons.append(box)
     if not buttons:
         return None
     return max(buttons, key=lambda box: (box.right, box.area))
+
+
+def circle_edge_coverage(gray: np.ndarray, cx: float, cy: float, radius: float) -> float:
+    """Share of the circle (0..1) that runs along an edge, within a couple of pixels."""
+    edges = cv2.Canny(gray, *CIRCLE_EDGE_CANNY_THRESHOLDS)
+    band = 2 * CIRCLE_EDGE_BAND_PX + 1
+    edges = cv2.dilate(edges, np.ones((band, band), np.uint8))
+    angles = np.linspace(0, 2 * np.pi, CIRCLE_EDGE_SAMPLES, endpoint=False)
+    xs = np.clip((cx + radius * np.cos(angles)).astype(int), 0, gray.shape[1] - 1)
+    ys = np.clip((cy + radius * np.sin(angles)).astype(int), 0, gray.shape[0] - 1)
+    return float((edges[ys, xs] > 0).mean())
 
 
 def detect_inner_circle(dialog_bgr: np.ndarray, image: Box) -> Circle | None:
@@ -192,8 +225,11 @@ def detect_inner_circle(dialog_bgr: np.ndarray, image: Box) -> Circle | None:
     center_x, center_y = image.w / 2, image.h / 2
     tolerance = short_side * CIRCLE_CENTER_TOLERANCE
     for cx, cy, radius in circles[0]:
-        if abs(cx - center_x) <= tolerance and abs(cy - center_y) <= tolerance:
-            return Circle(float(cx + image.x), float(cy + image.y), float(radius))
+        if abs(cx - center_x) > tolerance or abs(cy - center_y) > tolerance:
+            continue
+        if circle_edge_coverage(gray, cx, cy, radius) < CIRCLE_MIN_EDGE_COVERAGE:
+            continue  # an arc in the photo, not the rotate disc
+        return Circle(float(cx + image.x), float(cy + image.y), float(radius))
     return None
 
 

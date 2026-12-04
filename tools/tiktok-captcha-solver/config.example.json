@@ -3,6 +3,7 @@
     "mode": "desktop",
     "scan_interval_s": 1.5,
     "verify_delay_s": 2.0,
+    "verify_confirm_s": 1.2,
     "max_retries": 3,
     "cooldown_after_fail_s": 20.0,
     "force_type": "auto",

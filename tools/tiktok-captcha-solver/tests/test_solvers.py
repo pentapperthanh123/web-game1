@@ -215,6 +215,7 @@ def test_detector_ignores_screen_without_captcha() -> None:
     [
         ("Drag the slider to fit the puzzle", PromptFamily.SLIDER),
         ("Kéo thanh trượt để ghép hình", PromptFamily.SLIDER),
+        ("Slide to complete the puzzle", PromptFamily.SLIDER),
         ("Select 2 objects that are the same shape", PromptFamily.OBJECT_3D),
         ("Chọn 2 đối tượng có cùng hình dạng", PromptFamily.OBJECT_3D),
         ("Click on the shapes in order", PromptFamily.ICON),

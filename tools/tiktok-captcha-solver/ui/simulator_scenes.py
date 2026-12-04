@@ -62,12 +62,18 @@ ROTATE_OFFSET_RANGE_DEG = (40, 320)
 FULL_TURN_DEG = 360.0
 HALF_TURN_DEG = 180.0
 
-# ---------- slide ----------
-SLIDE_PIECE_RATIO = 0.31  # of image height; one of slide_opencv.PIECE_SIZE_RATIOS
-SLIDE_PIECE_START_X = 4  # one of slide_opencv.PIECE_X_CANDIDATES_PX
+# ---------- slide (TikTok style: jigsaw piece at the picture's left edge, same-shape dark hole) ----------
+SLIDE_PIECE_RATIO = 0.31  # body side / image height; one of slide_opencv.PIECE_SIZE_RATIOS
+SLIDE_PIECE_START_X = 0  # TikTok draws the piece canvas from the picture's left edge
+SLIDE_KNOB_RATIO = 0.17  # knob radius / body side: tabs on the top and right edges stick out
 SLIDE_PIECE_MARGIN_PX = 10
 SLIDE_GAP_MIN_EXTRA_PX = 14
 SLIDE_GAP_DARKEN = 0.45
+SLIDE_GAP_OUTLINE_ALPHA = 0.55
+SLIDE_PIECE_OUTLINE_ALPHA = 0.8
+SLIDE_SHADOW_OFFSET_PX = 2
+SLIDE_SHADOW_BLUR_SIGMA = 2.0
+SLIDE_SHADOW_ALPHA = 0.45
 SLIDE_TEXTURE_SIGMA = 3.0
 SLIDE_BLOB_COUNT = 5
 SLIDE_BLOB_ALPHA = 0.35
@@ -288,6 +294,31 @@ class SliderScene(SimScene):
         return panel
 
 
+def jigsaw_mask(body_side: int) -> tuple[np.ndarray, int]:
+    """TikTok-like piece outline on its own canvas: square body plus round tabs on the top and right edges.
+    Returns (mask, knob radius); the body starts at (0, knob) inside the canvas."""
+    knob = max(3, int(body_side * SLIDE_KNOB_RATIO))
+    mask = np.zeros((body_side + knob, body_side + knob), np.uint8)
+    cv2.rectangle(mask, (0, knob), (body_side - 1, knob + body_side - 1), 255, -1)
+    cv2.circle(mask, (body_side // 2, knob), knob, 255, -1, cv2.LINE_AA)  # top tab
+    cv2.circle(mask, (body_side - 1, knob + body_side // 2), knob, 255, -1, cv2.LINE_AA)  # right tab
+    return mask, knob
+
+
+def blend_where(picture: np.ndarray, mask: np.ndarray, color: np.ndarray | tuple[int, int, int], alpha: float) -> None:
+    """picture = picture * (1 - a) + color * a, with a = alpha * mask/255 (in place)."""
+    weight = (mask.astype(np.float32) / 255.0 * alpha)[:, :, None]
+    blended = picture.astype(np.float32) * (1 - weight) + np.asarray(color, np.float32) * weight
+    picture[:] = np.clip(blended, 0, 255).astype(np.uint8)
+
+
+def outline_of(mask: np.ndarray, thickness: int) -> np.ndarray:
+    edge = np.zeros_like(mask)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    cv2.drawContours(edge, contours, -1, 255, thickness, cv2.LINE_AA)
+    return cv2.bitwise_and(edge, mask)  # inside the shape only, like a CSS inner border
+
+
 class SlideScene(SliderScene):
     kind = CaptchaType.SLIDE
 
@@ -297,14 +328,20 @@ class SlideScene(SliderScene):
         self._base = blank_panel(PROMPT_SLIDE)
         self._texture = self._make_picture(box)
         self.piece_side = int(box.h * SLIDE_PIECE_RATIO)
-        self.piece_y = int(rng.integers(SLIDE_PIECE_MARGIN_PX, box.h - self.piece_side - SLIDE_PIECE_MARGIN_PX))
-        gap_min = SLIDE_PIECE_START_X + self.piece_side + SLIDE_GAP_MIN_EXTRA_PX
-        gap_max = min(box.w - self.piece_side - SLIDE_PIECE_START_X, SLIDE_PIECE_START_X + self.max_offset_px)
+        self._mask, knob = jigsaw_mask(self.piece_side)
+        canvas_h, canvas_w = self._mask.shape
+        self.piece_y = int(rng.integers(SLIDE_PIECE_MARGIN_PX, box.h - canvas_h - SLIDE_PIECE_MARGIN_PX))
+        gap_min = SLIDE_PIECE_START_X + canvas_w + SLIDE_GAP_MIN_EXTRA_PX
+        gap_max = min(box.w - canvas_w, SLIDE_PIECE_START_X + self.max_offset_px)
         self.gap_x = int(rng.integers(gap_min, gap_max + 1))
-        self._piece = self._texture[self.piece_y : self.piece_y + self.piece_side, self.gap_x : self.gap_x + self.piece_side].copy()
+        gap_area = self._texture[self.piece_y : self.piece_y + canvas_h, self.gap_x : self.gap_x + canvas_w]
+        self._piece = gap_area.copy()
         self._background = self._texture.copy()
-        gap = self._background[self.piece_y : self.piece_y + self.piece_side, self.gap_x : self.gap_x + self.piece_side]
-        gap[:] = (gap * SLIDE_GAP_DARKEN).astype(np.uint8)
+        hole = self._background[self.piece_y : self.piece_y + canvas_h, self.gap_x : self.gap_x + canvas_w]
+        blend_where(hole, self._mask, (0, 0, 0), 1 - SLIDE_GAP_DARKEN)
+        blend_where(hole, outline_of(self._mask, 1), WHITE, SLIDE_GAP_OUTLINE_ALPHA)
+        self._piece_outline = outline_of(self._mask, PIECE_OUTLINE_PX)
+        self._shadow = cv2.GaussianBlur(self._mask, (0, 0), SLIDE_SHADOW_BLUR_SIGMA)
 
     @property
     def image_box(self) -> Box:
@@ -330,9 +367,16 @@ class SlideScene(SliderScene):
 
     def render_image(self) -> np.ndarray:
         picture = self._background.copy()
-        left, top, side = int(round(self.piece_x)), self.piece_y, self.piece_side
-        picture[top : top + side, left : left + side] = self._piece
-        cv2.rectangle(picture, (left, top), (left + side - 1, top + side - 1), WHITE, PIECE_OUTLINE_PX)
+        canvas_h, canvas_w = self._mask.shape
+        left, top = int(round(self.piece_x)), self.piece_y
+        width = min(canvas_w, picture.shape[1] - left)
+        mask, shadow = self._mask[:, :width], self._shadow[:, :width]
+        shadow_left = min(left + SLIDE_SHADOW_OFFSET_PX, picture.shape[1] - width)
+        shadow_area = picture[top + SLIDE_SHADOW_OFFSET_PX : top + SLIDE_SHADOW_OFFSET_PX + canvas_h, shadow_left : shadow_left + width]
+        blend_where(shadow_area, shadow[: shadow_area.shape[0]], (0, 0, 0), SLIDE_SHADOW_ALPHA)
+        area = picture[top : top + canvas_h, left : left + width]
+        blend_where(area, mask, self._piece[:, :width], 1.0)
+        blend_where(area, self._piece_outline[:, :width], WHITE, SLIDE_PIECE_OUTLINE_ALPHA)
         return picture
 
     def grade(self) -> Verdict:

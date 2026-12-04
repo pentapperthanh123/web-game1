@@ -36,7 +36,15 @@ OFFSETS_AGREE_DEG = 6.0
 RING_BAND_OFFSETS_PX = (-1.0, 0.0, 1.0)
 REFINE_CENTER_OFFSETS_PX = (-1.0, 0.0, 1.0)  # wider searches let the samples reach the border and lock onto it
 REFINE_RADIUS_OFFSETS_PX = (-1.0, 0.0, 1.0)
+# TikTok never shows a disc that is already upright: an answer this close to 0° means the source saw nothing to
+# rotate (often: the picture is a slide puzzle, not a rotate one). Dragging ~0 px would only waste the attempt.
+MIN_ROTATE_ANGLE_DEG = 3.0
 _SHIFT_INDEX = (np.arange(RING_SAMPLES)[None, :] - np.arange(RING_SAMPLES)[:, None]) % RING_SAMPLES  # [shift, i]
+
+
+def is_upright_angle(angle_deg: float) -> bool:
+    turned = angle_deg % FULL_TURN_DEG
+    return min(turned, FULL_TURN_DEG - turned) < MIN_ROTATE_ANGLE_DEG
 
 
 def compute_rotate_drag_distance(angle_deg: float, track_width: float, handle_width: float) -> float:
@@ -126,12 +134,14 @@ class RotateSolver(CaptchaSolver):
         dom = snapshot.dom_images
         if dom.main is not None and dom.piece is not None:
             angle = api.solve_rotate(encode_png_b64(to_bgr(dom.main)), encode_png_b64(dom.piece))
-            return angle, f"API {api.name}"
-        circle = snapshot.layout.inner_circle
-        if circle is None:
-            raise SolverError("Không tìm thấy vòng tròn trong để cắt ảnh gửi API")
-        outer = image_box.crop(snapshot.frame)
-        angle = api.solve_rotate(encode_png_b64(outer), encode_png_b64(crop_inner_disc(snapshot.frame, circle)))
+        else:
+            circle = snapshot.layout.inner_circle
+            if circle is None:
+                raise SolverError("Không tìm thấy vòng tròn trong để cắt ảnh gửi API")
+            outer = image_box.crop(snapshot.frame)
+            angle = api.solve_rotate(encode_png_b64(outer), encode_png_b64(crop_inner_disc(snapshot.frame, circle)))
+        if is_upright_angle(angle):
+            raise SolverError(f"API {api.name} trả góc {angle:.1f}° (không có gì để xoay)")
         return angle, f"API {api.name}"
 
     def _local_estimate(self, snapshot: CaptchaSnapshot) -> LocalAngle:
@@ -154,6 +164,8 @@ class RotateSolver(CaptchaSolver):
     def _choose_angle(self, snapshot: CaptchaSnapshot, image_box: Box) -> tuple[float, PlanSource, str]:
         """Confident local match first (free), then the provider pool, then a weaker local match."""
         local, local_problem = self._try_local(snapshot)
+        if local is not None and is_upright_angle(local.angle):
+            local, local_problem = None, f"Rotate local ra góc {local.angle:.1f}° (không có gì để xoay)"
         if local is not None and local.confidence >= self._config.rotate_local_trust_confidence:
             return local.angle, PlanSource.LOCAL, local.detail
         try:

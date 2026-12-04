@@ -30,6 +30,9 @@ class GeneralConfig:
     mode: str = RunMode.DESKTOP.value
     scan_interval_s: float = 1.5
     verify_delay_s: float = 2.0
+    # The captcha must still be gone this long after the first check: TikTok blanks it while it reloads a new
+    # picture after a wrong answer, and one empty scan then looked like a success.
+    verify_confirm_s: float = 1.2
     max_retries: int = 3
     cooldown_after_fail_s: float = 20.0
     force_type: str = FORCE_TYPE_AUTO

@@ -36,7 +36,7 @@ SETTINGS_WIDTH_PX = 440
 EVENT_POLL_MS = 200
 AUTOSTART_DELAY_MS = 1500
 CONTROL_BUTTONS_PER_ROW = 4
-SIM_VERIFY_MARGIN_S = 1.5  # new simulated captcha only after the pipeline's verify screenshot
+SIM_VERIFY_MARGIN_S = 1.5  # new simulated captcha only after the pipeline's two verify screenshots
 PAD_PX = 8
 APPEARANCE_MODE = "dark"
 COLOR_THEME = "blue"
@@ -270,7 +270,7 @@ class AppWindow(ctk.CTk):
             self._simulator.lift()
             return
         config = self._collect_config() or self._config
-        pass_next_delay_s = config.general.verify_delay_s + SIM_VERIFY_MARGIN_S
+        pass_next_delay_s = config.general.verify_delay_s + config.general.verify_confirm_s + SIM_VERIFY_MARGIN_S
         self._simulator = CaptchaSimulatorWindow(self, pass_next_delay_s, on_log=self._log.append)
         self._log.append(strings.LOG_SIM_OPENED)
         for warning in simulator_warnings(config):
