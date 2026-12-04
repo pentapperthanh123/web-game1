@@ -60,7 +60,7 @@ const CONTACT_PATTERNS: readonly RegExp[] = [
 const AUTO_USER_NAME = /^user\s*\d+$/i;
 const NAME_SEPARATORS = /[_.\-]+/g;
 const NON_NAME_CHARACTER = /[^\p{L}\p{M}\p{N}\s]/gu;
-const NON_SPEAKABLE_TEXT_CHARACTER = /[^\p{L}\p{M}\p{N}\s.,!?'"-]/gu;
+const NON_SPEAKABLE_TEXT_CHARACTER = /[^\p{L}\p{M}\p{N}\s.,!?:'"-]/gu;
 const LETTER = /[\p{L}\p{M}]/u;
 const VISIBLE_CHARACTER = /\S/u;
 
@@ -246,12 +246,17 @@ export interface TtsTextVerdict {
   reason?: TtsViolation;
 }
 
-/** Gate for chat read aloud: blocked lines are not spoken at all; allowed ones are cleaned and capped. */
-export const validateTtsText = (text: string): TtsTextVerdict => {
+export interface TtsTextOptions {
+  /** Spoken length cap; chat uses CHAT_MAX_CHARS, the bar's own composed lines allow more. */
+  maxChars?: number;
+}
+
+/** Gate for text read aloud: blocked lines are not spoken at all; allowed ones are cleaned and capped. */
+export const validateTtsText = (text: string, options: TtsTextOptions = {}): TtsTextVerdict => {
   const raw = typeof text === 'string' ? text.normalize('NFC') : '';
   const violation = findTtsViolation(raw);
   if (violation !== null) return { allowed: false, cleanedText: '', reason: violation };
   const cleaned = raw.replace(NON_SPEAKABLE_TEXT_CHARACTER, TOKEN_SEPARATOR).replace(WHITESPACE_RUN, TOKEN_SEPARATOR).trim();
   if (!cleaned) return { allowed: false, cleanedText: '', reason: TTS_VIOLATION.EMPTY };
-  return { allowed: true, cleanedText: truncateAtWord(cleaned, TTS_SAFETY_LIMITS.CHAT_MAX_CHARS) };
+  return { allowed: true, cleanedText: truncateAtWord(cleaned, options.maxChars ?? TTS_SAFETY_LIMITS.CHAT_MAX_CHARS) };
 };

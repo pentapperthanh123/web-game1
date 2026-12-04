@@ -317,6 +317,8 @@ export class TikTokLivePipeline {
       team: effectiveTeam,
       championName: summonChampion,
       fansLevel: input.fansLevel,
+      followRole: input.followRole,
+      isFollower: input.isFollower,
     });
 
     if (summonChampion && effectiveTeam) {
