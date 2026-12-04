@@ -6,6 +6,8 @@ import {
   type DrinkBarThemeId,
 } from '@shared/themes';
 import { setFrogMascotEnabled, startFrogMascotTest } from '../engine/frogMascotState';
+import { setWindowTimeMode } from '../engine/windowTimeState';
+import { isWindowTimeMode } from '@shared/windowTimePhase';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import { io, type Socket } from 'socket.io-client';
 import { startBackgroundTicker, type BackgroundTickerHandle } from '@shared/backgroundTicker';
@@ -573,6 +575,12 @@ export class DrinkBarCoreReceiver {
       case 'TEST_FROG_MASCOT':
         if (isFrogMascotTestMode(payload.frogMascotTestMode)) {
           startFrogMascotTest(payload.frogMascotTestMode);
+        }
+        break;
+      case 'SET_WINDOW_TIME_MODE':
+        // Test only: kept for this page session, a reload goes back to the real clock
+        if (isWindowTimeMode(payload.windowTimeMode)) {
+          setWindowTimeMode(payload.windowTimeMode);
         }
         break;
       case 'TEST_BARISTA_EXPRESSION':

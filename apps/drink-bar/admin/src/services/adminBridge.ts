@@ -22,6 +22,7 @@ import {
   type DrinkBarThemeId,
 } from '@shared/themes';
 import type { FrogMascotTestMode } from '@shared/frogMascot';
+import type { WindowTimeMode } from '@shared/windowTimePhase';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import { sharedTtsPlayer } from '@shared/ttsPlayer';
 import type {
@@ -799,6 +800,11 @@ export function triggerFrogMascotEnabled(frogMascotEnabled: boolean): void {
 /** Play the frog's shake / frenzy animation for a few seconds on the overlay. */
 export function triggerFrogMascotTest(frogMascotTestMode: FrogMascotTestMode): void {
   drinkBarAdminBridge.emitAdminAction('TEST_FROG_MASCOT', { frogMascotTestMode });
+}
+
+/** Window sky on the overlay: follow the real clock (`auto`) or force dawn / day / sunset / night to test it. */
+export function triggerWindowTimeMode(windowTimeMode: WindowTimeMode): void {
+  drinkBarAdminBridge.emitAdminAction('SET_WINDOW_TIME_MODE', { windowTimeMode });
 }
 
 /** Queue a sample order that always gets this mishap (ignores rate & cooldown). */

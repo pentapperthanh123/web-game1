@@ -1,16 +1,15 @@
 import { create } from 'zustand';
 import {
   DEFAULT_MISHAP_RATE,
+  DIALOGUE_RULES,
   DRINK_BAR_STORAGE_KEYS,
   GAMEPLAY_LIMITS,
-  IDLE_AUTO_ORDER_RULES,
   MENU_TAB_MANUAL_HOLD_MS,
   MISHAP_RULES,
   ORDER_STORM,
   ROOM_JOIN_GREETING_RULES,
 } from '@shared/config';
 import {
-  buildBulletinOrderPair,
   buildBulletinUnlockPair,
   enqueueBulletinPriorityItem,
   reconcileBulletinPriorityQueue,
@@ -178,7 +177,7 @@ function runTtsSideEffect(
       hint.nickname,
       hint.recipeId,
       lang,
-      hint.recipeIds,
+      hint.cups,
       hint.totalUserCups ?? 1,
       hint.sugarLevel,
       hint.iceLevel,
@@ -708,6 +707,31 @@ function rememberGreetedUser(userKey: string, now: number): void {
   lastJoinGreetAtByUser.set(userKey, now);
 }
 
+interface PendingJoinGreeting {
+  nickname: string;
+  userKey: string;
+  at: number;
+}
+
+/** Newcomers skipped because the bar was busy or had just greeted someone; greeted together later. */
+let pendingJoinGreetings: PendingJoinGreeting[] = [];
+const MAX_PENDING_COMPANIONS = DIALOGUE_RULES.BATCH_GREETING_MAX_NAMES - 1;
+
+function rememberPendingJoin(pending: PendingJoinGreeting): void {
+  pendingJoinGreetings = [...pendingJoinGreetings.filter((entry) => entry.userKey !== pending.userKey), pending].slice(
+    -MAX_PENDING_COMPANIONS
+  );
+}
+
+/** Up to BATCH_GREETING_MAX_NAMES - 1 viewers who joined within the batch window, oldest first; clears the list. */
+function takePendingJoinCompanions(userKey: string, now: number): PendingJoinGreeting[] {
+  const companions = pendingJoinGreetings.filter(
+    (entry) => entry.userKey !== userKey && now - entry.at <= DIALOGUE_RULES.BATCH_GREETING_WINDOW_MS
+  );
+  pendingJoinGreetings = [];
+  return companions;
+}
+
 function isViewerCountQuiet(now: number, maxViewers: number): boolean {
   if (lastKnownViewerCount === null) return true;
   if (now - lastViewerCountAt > ROOM_JOIN_GREETING_RULES.VIEWER_COUNT_TTL_MS) return true;
@@ -776,16 +800,6 @@ function hasAnyKeys(obj: Record<string, unknown>): boolean {
 
 export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
   let activeBatchPeakByUserKey: Record<string, number> = {};
-  let knownBulletinOrderIds = new Set<string>(
-    [
-      initialBase.activeDrink,
-      ...(initialBase.activeSlots ?? []),
-      ...initialBase.vipQueue,
-      ...initialBase.normalQueue,
-    ]
-      .filter((order): order is ActiveDrink | DrinkOrder => Boolean(order))
-      .map((order) => order.orderId)
-  );
 
   const commitLiveState = (
     nextState: DrinkBarLiveState,
@@ -828,55 +842,16 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     }
 
     const now = Date.now();
-    if ((prevStore.resetEpoch ?? 0) !== (nextState.resetEpoch ?? 0)) {
-      knownBulletinOrderIds.clear();
-    }
-
+    // BẢNG TIN only rotates its own slides and topping-unlock news: orders, brewing and finished cups
+    // never write to it (they have the speech bubble, the queue strip and the TTS)
     const bulletinStep = reconcileBulletinPriorityQueue(
       prevStore.activeBulletinAlert,
       prevStore.bulletinPriorityQueue,
       now
     );
-    let nextBulletinActive = bulletinStep.active;
-    let nextBulletinQueue = bulletinStep.queue;
-    let bulletinChanged = bulletinStep.changed;
-
-    const currentOrders: Array<ActiveDrink | DrinkOrder> = [
-      nextState.activeDrink,
-      ...(nextState.activeSlots ?? []),
-      ...nextState.vipQueue,
-      ...nextState.normalQueue,
-    ].filter((order): order is ActiveDrink | DrinkOrder => Boolean(order));
-
-    const nextKnownOrderIds = new Set<string>();
-    for (const order of currentOrders) {
-      nextKnownOrderIds.add(order.orderId);
-      if (knownBulletinOrderIds.has(order.orderId)) continue;
-      if (order.user.id.startsWith(IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX)) continue;
-
-      const toppingsKey = order.toppings.join(',');
-      const dedupeKey = `order_${order.user.id.toLowerCase()}_${order.recipeId}_${toppingsKey}`;
-      const queued = enqueueBulletinPriorityItem(
-        nextBulletinActive,
-        nextBulletinQueue,
-        {
-          id: `order_${order.orderId}`,
-          dedupeKey,
-          kind: 'ORDER',
-          pair: buildBulletinOrderPair(
-            order.user.nickname,
-            order.recipeId,
-            order.toppings,
-            order.secretComboName
-          ),
-        },
-        now
-      );
-      nextBulletinActive = queued.active;
-      nextBulletinQueue = queued.queue;
-      bulletinChanged = true;
-    }
-    knownBulletinOrderIds = nextKnownOrderIds;
+    const nextBulletinActive = bulletinStep.active;
+    const nextBulletinQueue = bulletinStep.queue;
+    const bulletinChanged = bulletinStep.changed;
 
     drinkBarTts.setTurboActive(now < (nextState.turboUntil ?? 0));
     const shouldExciteManeki =
@@ -1262,24 +1237,33 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       if (!isManualTest) {
         if (!isViewerCountQuiet(now, thresholds.maxViewers)) return;
         if (hasOrderInShop(curr, userKey)) return;
-        if (now - lastJoinGreetAt < thresholds.globalCooldownMs) return;
         const prevUserGreetAt = lastJoinGreetAtByUser.get(userKey) ?? 0;
         if (now - prevUserGreetAt < ROOM_JOIN_GREETING_RULES.PER_USER_COOLDOWN_MS) return;
+        if (now - lastJoinGreetAt < thresholds.globalCooldownMs) {
+          // Too soon after the last greeting: keep them for a batched "chào A, B với C" a moment later
+          if (!isReturningFollower) rememberPendingJoin({ nickname: cleanNickname, userKey, at: now });
+          return;
+        }
       }
 
+      const companions = isReturningFollower || isManualTest ? [] : takePendingJoinCompanions(userKey, now);
       if (
         !drinkBarTts.enqueueRoomJoinGreeting(
           cleanNickname,
           curr.config.language,
-          isReturningFollower
+          isReturningFollower,
+          companions.map((companion) => companion.nickname)
         )
       ) {
+        companions.forEach(rememberPendingJoin);
+        if (!isReturningFollower && !isManualTest) rememberPendingJoin({ nickname: cleanNickname, userKey, at: now });
         return;
       }
 
       if (!isManualTest) {
         lastJoinGreetAt = now;
         rememberGreetedUser(userKey, now);
+        companions.forEach((companion) => rememberGreetedUser(companion.userKey, now));
       }
 
       const bubbleText = formatJoinGreetingBubble(
@@ -1467,7 +1451,6 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.setOrderStormActive(false);
       drinkBarTts.setTurboActive(false);
       drinkBarTts.stopAll();
-      knownBulletinOrderIds.clear();
       set({
         ...emptyState,
         manekiExcitedUntil: 0,
@@ -1494,7 +1477,6 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.setOrderStormActive(false);
       drinkBarTts.setTurboActive(false);
       drinkBarTts.stopAll();
-      knownBulletinOrderIds.clear();
       set({
         ...emptyState,
         manekiExcitedUntil: 0,

@@ -3,6 +3,7 @@ import { DANCE_CUES } from '@shared/danceCatalog';
 import type { DanceFace, DanceMotion } from './danceChoreography';
 import { drawDanceSparkleStar, drawFloatingHeart, drawShoutBubble } from './drawDanceHands';
 import { isFrogMascotEnabled } from './frogMascotState';
+import { drawTalkingMouth } from './talkingMouth';
 
 const OUTLINE = DRINK_BAR_PALETTE.OUTLINE;
 
@@ -129,7 +130,13 @@ function drawSunglasses(ctx: CanvasRenderingContext2D): void {
  * Signature dance faces in head-local coordinates (eyes at ±14, 5; mouth at 0, 14): Idol star eye + wink,
  * wink, Pikki Pikki deadpan, Gangnam sunglasses smirk, Cupid broken-heart pout, self-hug blush.
  */
-export function drawDanceFace(ctx: CanvasRenderingContext2D, face: DanceFace, elapsedSec: number): void {
+export function drawDanceFace(
+  ctx: CanvasRenderingContext2D,
+  face: DanceFace,
+  elapsedSec: number,
+  /** Voice loudness 0..1: a thank-you spoken mid-dance still moves the mouth. */
+  mouthOpen = 0
+): void {
   ctx.save();
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 2.6;
@@ -140,13 +147,13 @@ export function drawDanceFace(ctx: CanvasRenderingContext2D, face: DanceFace, el
       ctx.strokeStyle = OUTLINE;
       ctx.lineWidth = 2.6;
       strokeWinkEye(ctx);
-      fillOpenSmile(ctx, 6.5);
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec)) fillOpenSmile(ctx, 6.5);
       break;
     case 'wink':
       fillBlush(ctx, FACE.BLUSH, 1);
       strokeHappyEye(ctx, -FACE.EYE_X);
       strokeWinkEye(ctx);
-      fillOpenSmile(ctx, 6.5);
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec)) fillOpenSmile(ctx, 6.5);
       break;
     case 'deadpan':
       // Cute playful ":3" cat-smile with sparkling eyes and soft rosy cheeks (never grumpy)
@@ -163,18 +170,20 @@ export function drawDanceFace(ctx: CanvasRenderingContext2D, face: DanceFace, el
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
       }
-      ctx.beginPath();
-      ctx.moveTo(-6, FACE.MOUTH_Y);
-      ctx.quadraticCurveTo(-3, FACE.MOUTH_Y + 4.5, 0, FACE.MOUTH_Y + 0.5);
-      ctx.quadraticCurveTo(3, FACE.MOUTH_Y + 4.5, 6, FACE.MOUTH_Y);
-      ctx.lineWidth = 2.3;
-      ctx.strokeStyle = OUTLINE;
-      ctx.stroke();
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec)) {
+        ctx.beginPath();
+        ctx.moveTo(-6, FACE.MOUTH_Y);
+        ctx.quadraticCurveTo(-3, FACE.MOUTH_Y + 4.5, 0, FACE.MOUTH_Y + 0.5);
+        ctx.quadraticCurveTo(3, FACE.MOUTH_Y + 4.5, 6, FACE.MOUTH_Y);
+        ctx.lineWidth = 2.3;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+      }
       break;
     case 'shades':
       fillBlush(ctx, FACE.IDOL_BLUSH, 1.05);
       drawSunglasses(ctx);
-      fillOpenSmile(ctx, 5.8);
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec)) fillOpenSmile(ctx, 5.8);
       break;
     case 'pout':
       // Cute glossy puppy eyes and sweet shy "o" mouth (no grumpy furrowed brows)
@@ -190,19 +199,21 @@ export function drawDanceFace(ctx: CanvasRenderingContext2D, face: DanceFace, el
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
       }
-      ctx.beginPath();
-      ctx.ellipse(0, FACE.MOUTH_Y + 1.5, 3.2, 3.6, 0, 0, Math.PI * 2);
-      ctx.fillStyle = FACE.MOUTH;
-      ctx.fill();
-      ctx.lineWidth = 2.1;
-      ctx.strokeStyle = OUTLINE;
-      ctx.stroke();
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec)) {
+        ctx.beginPath();
+        ctx.ellipse(0, FACE.MOUTH_Y + 1.5, 3.2, 3.6, 0, 0, Math.PI * 2);
+        ctx.fillStyle = FACE.MOUTH;
+        ctx.fill();
+        ctx.lineWidth = 2.1;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+      }
       break;
     case 'blush':
       fillBlush(ctx, FACE.IDOL_BLUSH, 1.25);
       strokeHappyEye(ctx, -FACE.EYE_X);
       strokeHappyEye(ctx, FACE.EYE_X);
-      fillOpenSmile(ctx, 5);
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec)) fillOpenSmile(ctx, 5);
       break;
     default:
       break;

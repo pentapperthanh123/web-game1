@@ -11,10 +11,12 @@ import type {
   TikTokConnectionState,
   ToppingId,
 } from './types';
+import { composeDialogue, DIALOGUE_INTENT } from '@dialogue/dialogueComposer';
 import { sanitizeDisplayName } from '@tts-safety/ttsSafetyFilter';
 import { getBaristaPhrases } from './baristaVoice';
 import { getRecipeLabel, isColdOnlyRecipe, RECIPE_MAP } from './recipes';
 import { getToppingLabel, PEARL_TOPPINGS } from './toppings';
+import type { WindowTimeMode } from './windowTimePhase';
 
 export interface DrinkBarMessages {
   brandTitle: string;
@@ -163,6 +165,9 @@ export interface DrinkBarMessages {
   btnTestFrogShake: string;
   btnTestFrogFrantic: string;
   btnTestFrogCheer: string;
+  /** Admin: window sky time-of-day test (theme card). */
+  windowTimeLabel: string;
+  windowTimeModes: Readonly<Record<WindowTimeMode, string>>;
   mishapNames: Readonly<Record<MishapKind, string>>;
   /** Fun tag shown under the finished cup. */
   mishapTags: Readonly<Record<MishapKind, string>>;
@@ -436,6 +441,14 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnTestFrogShake: '📳 Test Frog Shake',
   btnTestFrogFrantic: '🌀 Test Frog Frenzy',
   btnTestFrogCheer: '🎉 Test Frog Gift Cheer',
+  windowTimeLabel: '🌤️ Window sky',
+  windowTimeModes: {
+    auto: 'Auto (clock)',
+    dawn: '🌅 Dawn',
+    day: '☀️ Day',
+    sunset: '🌇 Sunset',
+    night: '🌙 Night',
+  },
   mishapNames: {
     forgot_topping: 'Forgot topping',
     wrong_ice: 'Ice by mistake',
@@ -715,6 +728,14 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnTestFrogShake: '📳 Test Ếch Lắc',
   btnTestFrogFrantic: '🌀 Test Ếch Hoảng Loạn',
   btnTestFrogCheer: '🎉 Test Ếch Cổ Vũ Quà',
+  windowTimeLabel: '🌤️ Bầu trời cửa sổ',
+  windowTimeModes: {
+    auto: 'Tự động (theo giờ)',
+    dawn: '🌅 Bình minh',
+    day: '☀️ Ban ngày',
+    sunset: '🌇 Hoàng hôn',
+    night: '🌙 Đêm',
+  },
   mishapNames: {
     forgot_topping: 'Quên bỏ topping',
     wrong_ice: 'Bỏ nhầm đá',
@@ -1514,6 +1535,8 @@ export function formatTtsOrderMessage(
       `${cleanName} ordered ${drinkLabel}, barista is on it!`,
     ]);
   }
+  const composedOrderLine = composeDialogue(DIALOGUE_INTENT.ORDER_CONFIRM_SINGLE, { name: cleanName, item: drinkLabel });
+  if (composedOrderLine) return composedOrderLine;
   return pickRandomVariant([
     `Okila ${cleanName} ơi, có ngay một ly ${drinkLabel} mát rượi nè!`,
     `Chốt đơn cho ${cleanName} nha, đợi xíu mình pha ly ${drinkLabel} ngon xỉu luôn!`,
@@ -1845,6 +1868,8 @@ export function formatTtsGroupedOrderMessage(
       `Got fresh orders: ${summary}! On it right away!`,
     ]);
   }
+  const composedBatchLine = composeDialogue(DIALOGUE_INTENT.ORDER_CONFIRM_BATCH, { orders: summary });
+  if (composedBatchLine) return composedBatchLine;
   return pickRandomVariant([
     `Chốt đơn liền một mẻ: ${summary}! Quán pha liền tay nha!`,
     `Lên đơn combo nhiều bạn luôn nè: ${summary}! Đợi quán xíu xiu nha!`,
@@ -2468,6 +2493,11 @@ export function formatTtsRoomJoinGreeting(
     return followerVariants[idx];
   }
 
+  if (language === 'VI') {
+    const composedGreeting = composeDialogue(DIALOGUE_INTENT.GREETING_SINGLE, { name: cleanName });
+    if (composedGreeting) return composedGreeting;
+  }
+
   const variants: readonly string[] =
     language === 'EN'
       ? [
@@ -2489,6 +2519,27 @@ export function formatTtsRoomJoinGreeting(
   }
   lastJoinGreetingVariantIdx = idx;
   return variants[idx];
+}
+
+/** 2–3 viewers who joined while the bar was busy, greeted in one line. */
+export function formatTtsBatchGreeting(nicknames: readonly string[], language: Language): string {
+  const cleanNames = nicknames.map((nickname) => sanitizeTtsNickname(nickname, language));
+  if (language === 'VI') {
+    const composed = composeDialogue(DIALOGUE_INTENT.GREETING_BATCH, { names: cleanNames });
+    if (composed) return composed;
+  }
+  const joined = language === 'EN' ? cleanNames.join(' and ') : cleanNames.join(' với ');
+  return language === 'EN'
+    ? pickNonRepeatingVariant(
+        [`Welcome in ${joined}! Drop a drink name in chat anytime!`, `Hi ${joined}, glad you stopped by the bar!`],
+        'batch_greeting_en'
+      )
+    : `Chào ${joined} cùng ghé quán nha!`;
+}
+
+/** A composed everyday question for a quiet room (Vietnamese), or null to use the fixed idle lines. */
+export function formatTtsAmbientChatter(language: Language): string | null {
+  return language === 'VI' ? composeDialogue(DIALOGUE_INTENT.IDLE_AMBIENT) : null;
 }
 
 export function formatJoinGreetingBubble(

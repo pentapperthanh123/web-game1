@@ -130,7 +130,7 @@ export type JuiceFloatingBitsKind =
   | 'none';
 export type JuiceRimStyle = 'none' | 'chili_salt' | 'sugar_frost';
 export type JuiceTopGarnishKind =
-  | 'watermelon_skewer_mint'
+  | 'watermelon_skewer'
   | 'rosemary_citrus'
   | 'pineapple_leaves'
   | 'chili_skewer_mint'
@@ -1410,10 +1410,11 @@ export const RECIPE_LIST: readonly DrinkRecipe[] = [
     hasFruitGarnish: true,
     decorStyle: {
       foamColor: '#FFD6DF',
-      insideWallSlices: 'lime',
+      // Watermelon only: no lime wedges or mint leaves (green bits read as leaves floating in the juice)
+      insideWallSlices: 'none',
       floatingBits: 'watermelon_seeds',
       rimStyle: 'none',
-      topGarnish: 'watermelon_skewer_mint',
+      topGarnish: 'watermelon_skewer',
     },
     isSmoothie: false,
     usesShaker: true,
@@ -3556,6 +3557,15 @@ export function parseDrinkChat(text: string): ParsedDrinkChat {
           canRecipeTakeFlavorShot(lastItem.recipeId)
         ) {
           lastItem.flavorShot = inlineFlavor;
+          // "matcha việt quất trân châu trắng ít đá": what follows the flavour word still belongs to this cup
+          const flavorTailEnd = i + 1 < matches.length ? matches[i + 1].kwStart : cleanedSegment.length;
+          const flavorTail = cleanedSegment.slice(current.kwEnd, flavorTailEnd).replace(LEADING_QTY_REGEX, '');
+          mergeModifiersIntoTarget(lastItem, parseSegmentModifiers(flavorTail));
+          const tailToppingScan = parseToppingsFromSegment(flavorTail);
+          if (tailToppingScan.toppings.length > 0) {
+            lastItem.toppings = mergeCappedChatToppings(lastItem.toppings, tailToppingScan.toppings);
+          }
+          if (tailToppingScan.negated.includes('boba_pearls')) lastItem.noBuiltInPearls = true;
           continue;
         }
       }

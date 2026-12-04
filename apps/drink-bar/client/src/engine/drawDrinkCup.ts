@@ -1859,8 +1859,8 @@ function drawJuiceTopGarnish(
   ctx.lineWidth = 1.8;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
-  if (kind === 'watermelon_skewer_mint') {
-    // Wooden skewer + triangular watermelon wedge + mint pair
+  if (kind === 'watermelon_skewer') {
+    // Wooden skewer + triangular watermelon wedge with a thin pale rind and black seeds (no leaves)
     ctx.beginPath();
     ctx.moveTo(-6, 3);
     ctx.lineTo(10, -13);
@@ -1876,8 +1876,18 @@ function drawJuiceTopGarnish(
     ctx.fillStyle = '#FF5C6C';
     ctx.fill();
     ctx.stroke();
-    drawMiniMintLeaf(ctx, -6, -5, -0.5);
-    drawMiniMintLeaf(ctx, -2, -8, 0.4);
+    // Rind along the wedge's outer edge
+    ctx.beginPath();
+    ctx.moveTo(9, -11);
+    ctx.lineTo(10, 1);
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = '#FBE9D0';
+    ctx.stroke();
+    ctx.fillStyle = '#2B2230';
+    ctx.beginPath();
+    ctx.ellipse(4, -4, 0.9, 1.4, 0.5, 0, Math.PI * 2);
+    ctx.ellipse(6.5, -1.5, 0.9, 1.4, 0.5, 0, Math.PI * 2);
+    ctx.fill();
   } else if (kind === 'rosemary_citrus') {
     // Aromatic rosemary sprig + bright citrus mini wheel
     ctx.beginPath();

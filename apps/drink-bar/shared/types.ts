@@ -1,5 +1,6 @@
 import type { DrinkBarThemeId } from './themes';
 import type { TtsEmotion, TtsEngineSettings } from './tts/types';
+import type { WindowTimeMode } from './windowTimePhase';
 export type Language = 'EN' | 'VI';
 
 export type DrinkCategoryId =
@@ -367,6 +368,8 @@ export interface DrinkOrder {
   flavorShot?: FlavorShotId;
   /** Viewer asked for a drink that normally has pearls "không trân châu". */
   noBuiltInPearls?: boolean;
+  /** Toppings asked for before a Follow/Share: added to this cup if the viewer follows or shares while it is made. */
+  lockedToppings?: ToppingId[];
   createdAt: number;
   lastActiveAt?: number;
   /** Admin mishap test: this order always gets this mishap (bypasses rate & cooldown). */
@@ -641,7 +644,8 @@ export type DrinkBarAdminActionName =
   | 'TEST_MISHAP'
   | 'SET_TTS_SETTINGS'
   | 'SET_FROG_MASCOT'
-  | 'TEST_FROG_MASCOT';
+  | 'TEST_FROG_MASCOT'
+  | 'SET_WINDOW_TIME_MODE';
 
 export interface DrinkBarAdminActionPayload {
   language?: Language;
@@ -684,6 +688,8 @@ export interface DrinkBarAdminActionPayload {
   frogMascotEnabled?: boolean;
   /** Frog animation to preview for a few seconds (TEST_FROG_MASCOT). */
   frogMascotTestMode?: 'SHAKING' | 'FRANTIC' | 'CHEER';
+  /** Window sky: follow the clock (`auto`) or force a phase to test it (SET_WINDOW_TIME_MODE). */
+  windowTimeMode?: WindowTimeMode;
   userId?: string;
   unlocked?: boolean;
 }

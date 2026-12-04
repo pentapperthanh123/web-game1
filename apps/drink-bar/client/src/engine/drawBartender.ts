@@ -148,6 +148,7 @@ import {
   drawShoutBubble,
 } from './drawDanceHands';
 import { drawAptEffects, drawCupidEffects, drawDanceFace, drawHorseRideEffects, drawIdolEffects } from './drawDanceEffects';
+import { drawTalkingMouth } from './talkingMouth';
 import { drawLangLaLeafStorm } from './drawLangLaLeaves';
 import { drawThemeCharacterHat } from './themeDecorRegistry';
 import { DEFAULT_DRINK_BAR_THEME_ID, getDrinkBarTheme, type DrinkBarThemeId } from '@shared/themes';
@@ -3479,11 +3480,11 @@ function drawCharacterFace(
 ): void {
   // Dances keep their own signature face (star wink, deadpan, sunglasses...) over the happy expression
   if (fx.expression !== 'normal' && !(danceFace && fx.expression === 'happy')) {
-    drawExpressionFace(ctx, fx.expression, elapsedSec);
+    drawExpressionFace(ctx, fx.expression, elapsedSec, fx.mouthOpen);
     return;
   }
   if (danceFace && danceFace !== 'happy') {
-    drawDanceFace(ctx, danceFace, elapsedSec);
+    drawDanceFace(ctx, danceFace, elapsedSec, fx.mouthOpen);
     return;
   }
   const isBlinking = resolveNaturalBlink(elapsedSec);
@@ -3652,6 +3653,8 @@ function drawCharacterFace(
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.stroke();
+  } else if (drawTalkingMouth(ctx, fx.mouthOpen, elapsedSec)) {
+    // Speaking wins over the excited grin / sip / focus mouths: the mouth follows the voice
   } else if (isExcited) {
     ctx.beginPath();
     ctx.arc(0, 14, 6.5, 0, Math.PI, false);
@@ -3675,14 +3678,6 @@ function drawCharacterFace(
     ctx.quadraticCurveTo(0, 12.5, 4, 14);
     ctx.lineWidth = 2.2;
     ctx.stroke();
-  } else if (fx.mouthOpen > TALKING_MOUTH_MIN_OPEN) {
-    // Lip-sync: the mouth opens with the voice loudness
-    ctx.beginPath();
-    ctx.ellipse(0, 13.5, 4.4 + fx.mouthOpen, 1.4 + fx.mouthOpen * 4.2, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#E47B92';
-    ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
   } else {
     ctx.beginPath();
     ctx.arc(0, 13, 5.5, 0.15 * Math.PI, 0.85 * Math.PI, false);
@@ -3690,9 +3685,6 @@ function drawCharacterFace(
     ctx.stroke();
   }
 }
-
-/** Below this mouth openness the normal smile is drawn (quiet frames between words). */
-const TALKING_MOUTH_MIN_OPEN = 0.06;
 
 let greetingVariant: 0 | 1 | 2 | 3 = 0;
 let wasWavingPrevFrame = false;
@@ -5833,6 +5825,7 @@ function drawShakerLiftAction(
   ctx.rotate(easeT * 0.35);
   drawRealisticBobaShaker(ctx, {
     liquidColor: shakerRecipe.layers.prepLiquidColor ?? shakerRecipe.baseColor,
+    foamColor: shakerRecipe.layers.prepFoamColor,
     fillRatio: 0.92,
     isCapClosed: easeT < 0.72,
     isPouringTilted: false,

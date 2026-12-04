@@ -1,7 +1,6 @@
 import { LIKE_MILESTONES } from './config';
 import { getSuggestedRecipeIdsForCategory, RECIPE_MAP } from './recipes';
-import { TOPPING_MAP } from './toppings';
-import type { DrinkCategoryId, Language, RecipeId, ToppingId } from './types';
+import type { DrinkCategoryId, Language } from './types';
 
 /**
  * Counter bulletin ("📢 BẢNG TIN") priority queue & rotating bilingual slides.
@@ -10,13 +9,13 @@ import type { DrinkCategoryId, Language, RecipeId, ToppingId } from './types';
 export const COUNTER_BULLETIN_TIMING = {
   /** Each default rotating slide remains visible for this duration when no high-priority alert is active. */
   ROTATE_MS: 7000,
-  /** High-priority alerts (topping unlock or new order) stay visible for 4.5s before returning to the loop. */
+  /** High-priority alerts (topping unlock) stay visible for 4.5s before returning to the loop. */
   HIGH_PRIORITY_TTL_MS: 4500,
   /** Smooth opacity + vertical slide duration between bulletin messages. */
   TRANSITION_MS: 220,
   /** Subtle vertical travel distance (px) during slide transition inside the clipped plaque text box. */
   SLIDE_OFFSET_PX: 6,
-  /** Cap queued high-priority items so burst orders never stall the bulletin minutes behind live chat. */
+  /** Cap queued high-priority items so a burst of unlocks never stalls the bulletin minutes behind live chat. */
   MAX_PRIORITY_QUEUE: 5,
 } as const;
 
@@ -33,14 +32,14 @@ export interface BulletinPriorityEntry {
   id: string;
   /** Deduplication key (e.g. `unlock_<userId>`). */
   dedupeKey?: string;
-  kind: 'UNLOCK' | 'ORDER';
+  kind: 'UNLOCK';
   pair: BulletinPair;
 }
 
 export interface ActiveBulletinState {
   id: string;
   dedupeKey?: string;
-  kind: 'UNLOCK' | 'ORDER';
+  kind: 'UNLOCK';
   pair: BulletinPair;
   expiresAt: number;
 }
@@ -113,29 +112,6 @@ export function buildBulletinUnlockPair(nickname: string): BulletinPair {
   };
 }
 
-export function buildBulletinOrderPair(
-  nickname: string,
-  recipeId: RecipeId,
-  toppings: readonly ToppingId[],
-  secretComboName?: string
-): BulletinPair {
-  const cleanName = nickname.trim() || 'Guest';
-  const recipe = RECIPE_MAP[recipeId];
-  const drinkVi = secretComboName?.trim() || recipe?.nameVi || recipeId;
-  const drinkEn = secretComboName?.trim() || recipe?.nameEn || recipe?.shortNameEn || recipeId;
-  const toppingNamesVi = toppings
-    .map((id) => TOPPING_MAP[id]?.nameVi ?? id)
-    .filter(Boolean)
-    .join(', ');
-
-  return {
-    vi: toppingNamesVi
-      ? `🧋 ${cleanName} gọi ${drinkVi} + ${toppingNamesVi}`
-      : `🧋 ${cleanName} gọi ${drinkVi}`,
-    en: `${cleanName} ordered ${drinkEn}`,
-  };
-}
-
 /**
  * Selects primary (top) and secondary (bottom) lines from a bilingual pair.
  * Default VI streams show crisp Vietnamese on top and matching English subtitle below.
@@ -196,7 +172,8 @@ export function reconcileBulletinPriorityQueue(
 }
 
 /**
- * Enqueues a high-priority bulletin entry (topping unlock or new order) with dedupe and FIFO cap.
+ * Enqueues a high-priority bulletin entry (topping unlock) with dedupe and FIFO cap.
+ * Orders / brewing / finished cups never go here: the bulletin is not an order log.
  */
 export function enqueueBulletinPriorityItem(
   currentActive: ActiveBulletinState | null,

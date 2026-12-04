@@ -8,6 +8,7 @@ import {
 import { canRecipeTakeFlavorShot, formatFlavorMixName } from './flavors';
 import {
   DEFAULT_DRINK_BAR_CONFIG,
+  DIALOGUE_RULES,
   GAMEPLAY_LIMITS,
   GIFT_COMBO_RULES,
   GIFT_SPECTACLE_LADDER,
@@ -159,7 +160,8 @@ export interface QueueTtsHint {
   mishapKind?: MishapKind;
   nickname: string;
   recipeId?: RecipeId;
-  recipeIds?: RecipeId[];
+  /** order: every cup of the comment, so cup 2+ is spoken with its own mix name / toppings too. */
+  cups?: OrderCupSummary[];
   danceStyle?: DanceStyle;
   tier?: GiftTier;
   isManual?: boolean;
@@ -185,6 +187,13 @@ export interface QueueTtsHint {
   isSameRecipeAsLast?: boolean;
   /** Toppings a locked (no Follow/Share) viewer asked for and did not get; the barista names them. */
   lockedToppings?: ToppingId[];
+}
+
+export interface OrderCupSummary {
+  recipeId: RecipeId;
+  toppings: ToppingId[];
+  secretComboName?: string;
+  isHot: boolean;
 }
 
 export interface PendingDancePlan {
@@ -636,6 +645,37 @@ export function unlockUserToppingsInState(
   };
 }
 
+/** The viewer's cup with toppings held back for a Follow/Share, now given them. Other cups are returned as-is. */
+function grantLockedToppingsOnOrder<T extends DrinkOrder>(order: T, userId: string, language: Language): T {
+  if (!order.lockedToppings?.length || normalizeUserId(order.user) !== userId) return order;
+  const { lockedToppings, ...rest } = order;
+  const toppings = mergeUniqueToppings(order.toppings, lockedToppings);
+  const secretComboName =
+    resolveOrderSpecialName(order.recipeId, toppings, order.flavorShot, language) ?? order.secretComboName;
+  return { ...rest, toppings, ...(secretComboName ? { secretComboName } : {}) } as T;
+}
+
+/**
+ * A viewer who ordered toppings before following ("matcha + trân châu trắng", then Follow) gets them on the cups
+ * still waiting, and on the cup being brewed: the follow often lands a few seconds after the order.
+ */
+function grantLockedToppingsToUser(state: DrinkBarLiveState, userId: string): DrinkBarLiveState {
+  const language = state.config.language;
+  const grant = <T extends DrinkOrder>(order: T): T => grantLockedToppingsOnOrder(order, userId, language);
+  const grantIfBrewing = (drink: ActiveDrink | null): ActiveDrink | null =>
+    drink && drink.phase === 'BREWING' ? grant(drink) : drink;
+  const activeDrink = grantIfBrewing(state.activeDrink);
+  return {
+    ...state,
+    vipQueue: state.vipQueue.map(grant),
+    normalQueue: state.normalQueue.map(grant),
+    activeDrink,
+    activeSlots: state.activeSlots.map((slot) =>
+      slot && activeDrink && slot.orderId === activeDrink.orderId ? activeDrink : grantIfBrewing(slot)
+    ) as DrinkBarLiveState['activeSlots'],
+  };
+}
+
 interface UserChatSpamRecord {
   lastOrderAt: number;
   lastRejectAt: number;
@@ -1080,11 +1120,14 @@ export function applyChatToState(
       ? prevUnlocked
       : [...prevUnlocked, userId].slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED);
     if (nextFollowers !== prevFollowers || nextUnlocked !== prevUnlocked) {
-      nextState = {
-        ...nextState,
-        followedUserIds: nextFollowers,
-        unlockedToppingUserIds: nextUnlocked,
-      };
+      nextState = grantLockedToppingsToUser(
+        {
+          ...nextState,
+          followedUserIds: nextFollowers,
+          unlockedToppingUserIds: nextUnlocked,
+        },
+        userId
+      );
     }
   }
   const isUserFollower =
@@ -1179,24 +1222,28 @@ export function applyChatToState(
               toppings: isQuickRandomOrder ? pickHousePickTreat() : [...(parsed.toppings ?? [])],
               flavorShot: undefined as FlavorShotId | undefined,
               noBuiltInPearls: false,
-              isHousePick: isQuickRandomOrder,
+              // No drink named ("me", "order", "tùy quán"): the bar chose it, so say so
+              isHousePick: true,
             },
           ];
 
     const requestedAnyTopping = requestedSpecs.some((s) => s.toppings.length > 0);
     let hadFollowHint = false;
     let lockedOrderToppings: ToppingId[] = [];
+    // Per requested cup: toppings held back until the viewer follows / shares
+    const lockedToppingsBySpec: ToppingId[][] = requestedSpecs.map(() => []);
 
     if (requestedAnyTopping && !isUserUnlocked) {
-      for (const spec of requestedSpecs) {
-        // A topping the bar adds to its own pick is a treat, not the viewer's request
-        if (spec.isHousePick) continue;
+      for (const [specIndex, spec] of requestedSpecs.entries()) {
+        // A topping the bar adds to its own quick pick is a treat, not the viewer's request
+        if (spec.isHousePick && isQuickRandomOrder) continue;
         // Pearl choice on a drink with built-in pearls stays free; every other topping needs Follow/Share
         const freeToppings = resolveFreePearlChoice(Boolean(RECIPE_MAP[spec.recipeId]?.hasBoba), spec.toppings);
         const stripped = spec.toppings.filter((id) => !freeToppings.includes(id));
         if (stripped.length > 0) {
           hadFollowHint = true;
           lockedOrderToppings = mergeUniqueToppings(lockedOrderToppings, stripped);
+          lockedToppingsBySpec[specIndex] = stripped;
         }
         spec.toppings = freeToppings;
       }
@@ -1319,6 +1366,7 @@ export function applyChatToState(
         secretComboName,
         ...(flavorShot ? { flavorShot } : {}),
         ...(spec.noBuiltInPearls ? { noBuiltInPearls: true } : {}),
+        ...(lockedToppingsBySpec[i].length > 0 ? { lockedToppings: lockedToppingsBySpec[i] } : {}),
         ...(spec.isHousePick ? { isHousePick: true } : {}),
         sugarLevel: spec.sugarLevel,
         iceLevel: orderIceLevel,
@@ -1458,7 +1506,12 @@ export function applyChatToState(
                 kind: 'order',
                 nickname: firstOrder.user.nickname,
                 recipeId: firstOrder.recipeId,
-                recipeIds: createdOrders.map((o) => o.recipeId),
+                cups: createdOrders.map((o) => ({
+                  recipeId: o.recipeId,
+                  toppings: [...o.toppings],
+                  ...(o.secretComboName ? { secretComboName: o.secretComboName } : {}),
+                  isHot: Boolean(o.isHot),
+                })),
                 totalUserCups,
                 batchCupsCount: createdOrders.length,
                 sugarLevel: firstOrder.sugarLevel,
@@ -3141,8 +3194,8 @@ export function applySocialToState(
     kind === 'FOLLOW' && !prevFollowers.includes(userId)
       ? [...prevFollowers, userId].slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED)
       : prevFollowers;
-  // Both Follow & Share unlock full toppings for the active session
-  const unlockedState = unlockUserToppingsInState(state, userId, true);
+  // Both Follow & Share unlock full toppings for the active session, including cups already ordered
+  const unlockedState = grantLockedToppingsToUser(unlockUserToppingsInState(state, userId, true), userId);
   const nextState: DrinkBarLiveState = {
     ...unlockedState,
     followedUserIds: nextFollowedUserIds,

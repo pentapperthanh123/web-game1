@@ -607,6 +607,10 @@ export const TOOL_FX = {
   JUICER_SPLASH_COUNT: 5,
   SHAKER_DROP_COUNT: 5,
   SHAKER_MIST_WISPS: 3,
+  /** Shaking: ice cubes tumbling, air bubbles rising through the drink, bubbles popping in the froth. */
+  SHAKER_ICE_COUNT: 3,
+  SHAKER_AIR_BUBBLE_COUNT: 5,
+  SHAKER_FOAM_BUBBLE_COUNT: 6,
 } as const;
 
 /**
@@ -693,6 +697,19 @@ export const IDLE_AUTO_ORDER_RULES = {
 } as const;
 
 /** Auto-greet newly joined viewers when the live room is quiet and the barista has an opening. */
+/**
+ * Composed dialogue (server/src/utils/dialogueComposer via @dialogue): Vietnamese lines are drawn from
+ * 30–50 variants per intent with anti-repetition; English keeps its short fixed lists.
+ */
+export const DIALOGUE_RULES = {
+  /** Everyday questions to the room when it goes quiet (no gift/heart/follow requests). */
+  IDLE_AMBIENT_ENABLED: true,
+  /** Viewers who joined while the bar was busy are greeted together if they joined within this window. */
+  BATCH_GREETING_WINDOW_MS: 8_000,
+  /** Names in one batched greeting (the viewer who triggers it included). */
+  BATCH_GREETING_MAX_NAMES: 3,
+} as const;
+
 export const ROOM_JOIN_GREETING_RULES = {
   DEFAULT_ENABLED: true,
   /** Only greet regular newcomers when live viewer count is at or below this threshold (or unknown). */

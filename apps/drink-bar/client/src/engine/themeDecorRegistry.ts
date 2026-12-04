@@ -12,6 +12,7 @@ import type {
   ThemeWallTopVariant,
   ThemeWindowSceneVariant,
 } from '@shared/themes';
+import type { WindowTimeScene } from '@shared/windowTimePhase';
 import {
   ambientSnowPool,
   drawNoelCounterFrontDecor,
@@ -22,6 +23,7 @@ import {
   drawNoelScarf,
   drawNoelWallGarland,
   drawNoelWallWreath,
+  drawNoelWindowSkyLife,
   drawNoelWinterWindow,
   drawSantaHat,
   drawSnowCap,
@@ -51,9 +53,22 @@ import {
 // 1. Scene & Surface Decor Slot Maps
 // -----------------------------------------------------------------------------
 
-const WINDOW_SCENE_HANDLERS: Partial<Record<ThemeWindowSceneVariant, (ctx: CanvasRenderingContext2D) => void>> = {
+/** Window scenes get the time of day; the Tết fireworks window is a fixed festive night and ignores it. */
+const WINDOW_SCENE_HANDLERS: Partial<
+  Record<ThemeWindowSceneVariant, (ctx: CanvasRenderingContext2D, scene: Readonly<WindowTimeScene>) => void>
+> = {
   winter_snow: drawNoelWinterWindow,
   tet_fireworks: drawTetFireworksWindow,
+};
+
+/** Per-frame motion in a window's sky (clouds, twinkling stars), drawn over the baked window. */
+const WINDOW_SKY_LIFE_HANDLERS: Partial<
+  Record<
+    ThemeWindowSceneVariant,
+    (ctx: CanvasRenderingContext2D, scene: Readonly<WindowTimeScene>, elapsedSec: number) => void
+  >
+> = {
+  winter_snow: drawNoelWindowSkyLife,
 };
 
 const CORNER_PROP_HANDLERS: Partial<
@@ -109,14 +124,27 @@ const SURFACE_CAP_HANDLERS: Partial<
 };
 
 const FOREGROUND_LIGHTS_HANDLERS: Partial<
-  Record<ThemeForegroundLightsVariant, (ctx: CanvasRenderingContext2D, elapsedSec: number) => void>
+  Record<ThemeForegroundLightsVariant, (ctx: CanvasRenderingContext2D, elapsedSec: number, lampWarmth: number) => void>
 > = {
   fairy_lights: drawNoelFairyLights,
   tet_lantern_string: drawTetForegroundLanterns,
 };
 
-export function drawThemeWindowScene(ctx: CanvasRenderingContext2D, variant: ThemeWindowSceneVariant): void {
-  WINDOW_SCENE_HANDLERS[variant]?.(ctx);
+export function drawThemeWindowScene(
+  ctx: CanvasRenderingContext2D,
+  variant: ThemeWindowSceneVariant,
+  scene: Readonly<WindowTimeScene>
+): void {
+  WINDOW_SCENE_HANDLERS[variant]?.(ctx, scene);
+}
+
+export function drawThemeWindowSkyLife(
+  ctx: CanvasRenderingContext2D,
+  variant: ThemeWindowSceneVariant,
+  scene: Readonly<WindowTimeScene>,
+  elapsedSec: number
+): void {
+  WINDOW_SKY_LIFE_HANDLERS[variant]?.(ctx, scene, elapsedSec);
 }
 
 export function drawThemeCornerProp(
@@ -198,9 +226,10 @@ export function drawThemeSurfaceCap(
 export function drawThemeForegroundLights(
   ctx: CanvasRenderingContext2D,
   variant: ThemeForegroundLightsVariant,
-  elapsedSec: number
+  elapsedSec: number,
+  lampWarmth = 1
 ): void {
-  FOREGROUND_LIGHTS_HANDLERS[variant]?.(ctx, elapsedSec);
+  FOREGROUND_LIGHTS_HANDLERS[variant]?.(ctx, elapsedSec, lampWarmth);
 }
 
 // -----------------------------------------------------------------------------

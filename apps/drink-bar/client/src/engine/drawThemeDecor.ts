@@ -1,4 +1,5 @@
 import { DRINK_BAR_PALETTE, STAGE_METRICS } from '@shared/config';
+import type { WindowTimeScene } from '@shared/windowTimePhase';
 
 const OUTLINE = DRINK_BAR_PALETTE.OUTLINE;
 const OUTLINE_CHIBI = 2.5;
@@ -18,12 +19,6 @@ const NOEL_DECOR_COLORS = {
   BAUBLE_GOLD_DARK: '#DDA63A',
   GIFT_MINT: '#BEE3C6',
   GIFT_CREAM: '#FFF2D6',
-  WINDOW_SKY_TOP: '#4E6B8E',
-  WINDOW_SKY_MID: '#6E8FB5',
-  WINDOW_SKY_BOTTOM: '#A4C0DA',
-  WINDOW_HILL_FAR: '#D5E7F5',
-  WINDOW_HILL_NEAR: '#EEF6FC',
-  WINDOW_PINE_FAR: '#4A6980',
   WINDOW_FRAME: '#C89F81',
   WINDOW_FRAME_LIGHT: '#DFBFA5',
   MOON_CREAM: '#FFF4B8',
@@ -35,6 +30,13 @@ const NOEL_DECOR_COLORS = {
 } as const;
 
 const FAIRY_BULB_PALETTE: readonly string[] = ['#FFE58F', '#FF9AA2', '#BEE8C5', '#FFD166'];
+/** Fairy-bulb halo: soft in daylight, brighter and wider after sunset. */
+const FAIRY_GLOW = {
+  HALO_R: 7.8,
+  HALO_ALPHA: 0.32,
+  DAY_BOOST: 0.6,
+  NIGHT_BOOST: 1.25,
+} as const;
 
 /**
  * Chibi pastel Santa hat in local coordinates (origin = center of brim bottom edge, y up is negative).
@@ -793,12 +795,62 @@ function drawNoelWindowMullions(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
+/** Window-local sky layout: sun / moon size, the stars' spots, the drifting clouds' lanes. */
+const NOEL_SKY = {
+  SUN_R: 12,
+  SUN_GLOW_R: 34,
+  SUN_GLOW_ALPHA: 0.55,
+  MOON_X: 42,
+  MOON_Y: 34,
+  /** [x, y, radius] in window px; the first two are the ones that peek out at sunset. */
+  STARS: [
+    [168, 26, 4.2],
+    [46, 72, 2.6],
+    [86, 28, 3.6],
+    [214, 46, 3.4],
+    [236, 24, 2.8],
+    [196, 74, 3.0],
+  ] as readonly (readonly [number, number, number])[],
+  STAR_TWINKLE_RAD_PER_SEC: 2.4,
+  /** [lane y, scale, speed px/s, start offset px]: slow clouds above the hills, drifting left to right. */
+  CLOUDS: [
+    [30, 1.0, 5.5, 0],
+    [62, 0.75, 8, 150],
+    [92, 0.6, 4, 260],
+  ] as readonly (readonly [number, number, number, number])[],
+  CLOUD_HALF_W: 26,
+} as const;
+
+function traceSkyStar(ctx: CanvasRenderingContext2D, sx: number, sy: number, sr: number): void {
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - sr);
+  ctx.quadraticCurveTo(sx + sr * 0.25, sy - sr * 0.25, sx + sr, sy);
+  ctx.quadraticCurveTo(sx + sr * 0.25, sy + sr * 0.25, sx, sy + sr);
+  ctx.quadraticCurveTo(sx - sr * 0.25, sy + sr * 0.25, sx - sr, sy);
+  ctx.quadraticCurveTo(sx - sr * 0.25, sy - sr * 0.25, sx, sy - sr);
+}
+
+/** Puffy chibi cloud centred on (cx, cy): three bumps on a flat base. */
+function traceCloud(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale: number): void {
+  const w = NOEL_SKY.CLOUD_HALF_W * scale;
+  ctx.beginPath();
+  ctx.moveTo(cx - w, cy);
+  ctx.arc(cx - w * 0.55, cy - 2 * scale, 8 * scale, Math.PI * 0.95, Math.PI * 1.75);
+  ctx.arc(cx, cy - 7 * scale, 11 * scale, Math.PI * 1.15, Math.PI * 1.9);
+  ctx.arc(cx + w * 0.55, cy - 2 * scale, 8.5 * scale, Math.PI * 1.3, Math.PI * 0.05);
+  ctx.lineTo(cx + w, cy + 4 * scale);
+  ctx.lineTo(cx - w, cy + 4 * scale);
+  ctx.closePath();
+}
+
 /**
- * Cozy arched winter night window behind the Barista (y: 434..630, x: 228..492).
- * Baked into the resting backdrop cache -> 0 per-frame CPU cost, while creating rich contrast
- * for falling snow and warm interior café lighting.
+ * Cozy arched winter window behind the Barista (y: 434..630, x: 228..492), lit by the time of day:
+ * dawn / day / sunset / night sky, the sun on its path or the crescent moon, snowy hills tinted to match.
+ * Baked into the resting backdrop cache (re-baked when the scene changes, at most once a minute); the clouds,
+ * twinkling stars and snow move on top every frame (`drawNoelWindowSkyLife`, the snow pool).
  */
-export function drawNoelWinterWindow(ctx: CanvasRenderingContext2D): void {
+export function drawNoelWinterWindow(ctx: CanvasRenderingContext2D, scene: Readonly<WindowTimeScene>): void {
+  const { palette } = scene;
   const { X: winX, Y: winY, W: winW, H: winH, R: winR } = NOEL_WINDOW_BOUNDS;
   const midX = winX + winW * 0.5;
 
@@ -827,45 +879,52 @@ export function drawNoelWinterWindow(ctx: CanvasRenderingContext2D): void {
   ctx.roundRect(winX, winY, winW, winH, winR);
   ctx.clip();
 
-  // 1. Pastel winter twilight sky gradient (light enough to keep Barista's dark hair crisp)
+  // 1. Sky gradient for the time of day (every phase stays light enough to keep Barista's dark hair crisp)
   const skyGrad = ctx.createLinearGradient(0, winY, 0, winY + winH);
-  skyGrad.addColorStop(0, NOEL_DECOR_COLORS.WINDOW_SKY_TOP);
-  skyGrad.addColorStop(0.55, NOEL_DECOR_COLORS.WINDOW_SKY_MID);
-  skyGrad.addColorStop(1, NOEL_DECOR_COLORS.WINDOW_SKY_BOTTOM);
+  skyGrad.addColorStop(0, palette.skyTop);
+  skyGrad.addColorStop(0.55, palette.skyMid);
+  skyGrad.addColorStop(1, palette.skyBottom);
   ctx.fillStyle = skyGrad;
   ctx.fillRect(winX, winY, winW, winH);
 
-  // 2. Cute pastel crescent moon (upper left pane)
-  const moonX = winX + 42;
-  const moonY = winY + 34;
-  ctx.beginPath();
-  ctx.arc(moonX, moonY, 13, 0, TAU);
-  ctx.fillStyle = NOEL_DECOR_COLORS.MOON_CREAM;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(moonX + 6, moonY - 3, 11.5, 0, TAU);
-  ctx.fillStyle = NOEL_DECOR_COLORS.WINDOW_SKY_TOP;
-  ctx.fill();
-
-  // 3. Soft twinkling night stars in the winter sky
-  const skyStars: readonly [number, number, number][] = [
-    [winX + 86, winY + 28, 3.6],
-    [winX + 168, winY + 26, 4.2],
-    [winX + 214, winY + 46, 3.4],
-    [winX + 236, winY + 24, 2.8],
-    [winX + 46, winY + 72, 2.6],
-    [winX + 196, winY + 74, 3.0],
-  ];
-  ctx.fillStyle = NOEL_DECOR_COLORS.MOON_CREAM;
-  for (let i = 0; i < skyStars.length; i += 1) {
-    const [sx, sy, sr] = skyStars[i];
+  // 2. Sun on its path (right pane, clear of Barista's head); the hills drawn next hide it as it rises / sets
+  if (scene.sunAlpha > 0.01) {
+    const sunX = winX + winW * scene.sunX;
+    const sunY = winY + winH * scene.sunY;
+    ctx.globalAlpha = scene.sunAlpha * NOEL_SKY.SUN_GLOW_ALPHA;
+    const glow = ctx.createRadialGradient(sunX, sunY, NOEL_SKY.SUN_R * 0.6, sunX, sunY, NOEL_SKY.SUN_GLOW_R);
+    glow.addColorStop(0, palette.sunGlow);
+    glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.moveTo(sx, sy - sr);
-    ctx.quadraticCurveTo(sx + sr * 0.25, sy - sr * 0.25, sx + sr, sy);
-    ctx.quadraticCurveTo(sx + sr * 0.25, sy + sr * 0.25, sx, sy + sr);
-    ctx.quadraticCurveTo(sx - sr * 0.25, sy + sr * 0.25, sx - sr, sy);
-    ctx.quadraticCurveTo(sx - sr * 0.25, sy - sr * 0.25, sx, sy - sr);
+    ctx.arc(sunX, sunY, NOEL_SKY.SUN_GLOW_R, 0, TAU);
     ctx.fill();
+    ctx.globalAlpha = scene.sunAlpha;
+    ctx.fillStyle = palette.sunCore;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, NOEL_SKY.SUN_R, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.beginPath();
+    ctx.arc(sunX - 3.5, sunY - 3.5, NOEL_SKY.SUN_R * 0.38, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // 3. Cute pastel crescent moon (upper left pane) at night
+  if (scene.moonAlpha > 0.01) {
+    const moonX = winX + NOEL_SKY.MOON_X;
+    const moonY = winY + NOEL_SKY.MOON_Y;
+    ctx.globalAlpha = scene.moonAlpha;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 13, 0, TAU);
+    ctx.fillStyle = NOEL_DECOR_COLORS.MOON_CREAM;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(moonX + 6, moonY - 3, 11.5, 0, TAU);
+    ctx.fillStyle = palette.skyTop;
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   // 4. Distant snowy hills & tiny silhouetted pine trees
@@ -876,7 +935,7 @@ export function drawNoelWinterWindow(ctx: CanvasRenderingContext2D): void {
   ctx.quadraticCurveTo(winX + 212, winY + 164, winX + winW, winY + 138);
   ctx.lineTo(winX + winW, winY + winH);
   ctx.closePath();
-  ctx.fillStyle = NOEL_DECOR_COLORS.WINDOW_HILL_FAR;
+  ctx.fillStyle = palette.hillFar;
   ctx.fill();
 
   const farPines: readonly [number, number, number][] = [
@@ -885,7 +944,7 @@ export function drawNoelWinterWindow(ctx: CanvasRenderingContext2D): void {
     [winX + 206, winY + 156, 0.85],
     [winX + 234, winY + 148, 1.0],
   ];
-  ctx.fillStyle = NOEL_DECOR_COLORS.WINDOW_PINE_FAR;
+  ctx.fillStyle = palette.pine;
   for (let i = 0; i < farPines.length; i += 1) {
     const [px, py, sc] = farPines[i];
     ctx.beginPath();
@@ -909,7 +968,7 @@ export function drawNoelWinterWindow(ctx: CanvasRenderingContext2D): void {
   ctx.quadraticCurveTo(winX + 235, winY + 178, winX + winW, winY + 166);
   ctx.lineTo(winX + winW, winY + winH);
   ctx.closePath();
-  ctx.fillStyle = NOEL_DECOR_COLORS.WINDOW_HILL_NEAR;
+  ctx.fillStyle = palette.hillNear;
   ctx.fill();
 
   // 5. Soft diagonal glass reflection sheen
@@ -945,6 +1004,54 @@ export function drawNoelWinterWindow(ctx: CanvasRenderingContext2D): void {
   ctx.fill();
 
   ctx.restore();
+}
+
+/**
+ * Per-frame life in the window sky (clipped to the glass): clouds drifting slowly across by day / dawn / sunset
+ * and stars twinkling at night (the first faint ones from 17:45). Redraws the mullions on top, so clouds pass
+ * behind the panes. Allocation-free; cheap at 30 FPS.
+ */
+export function drawNoelWindowSkyLife(
+  ctx: CanvasRenderingContext2D,
+  scene: Readonly<WindowTimeScene>,
+  elapsedSec: number
+): void {
+  const starCount = Math.min(scene.starCount, NOEL_SKY.STARS.length);
+  const hasStars = starCount > 0 && scene.starAlpha > 0.01;
+  const hasClouds = scene.cloudAlpha > 0.02;
+  if (!hasStars && !hasClouds) return;
+  const { X: winX, Y: winY, W: winW, H: winH, R: winR } = NOEL_WINDOW_BOUNDS;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(winX, winY, winW, winH, winR);
+  ctx.clip();
+
+  if (hasStars) {
+    ctx.fillStyle = NOEL_DECOR_COLORS.MOON_CREAM;
+    for (let i = 0; i < starCount; i += 1) {
+      const [sx, sy, sr] = NOEL_SKY.STARS[i];
+      const twinkle = 0.55 + 0.45 * Math.sin(elapsedSec * NOEL_SKY.STAR_TWINKLE_RAD_PER_SEC + i * 1.7);
+      ctx.globalAlpha = scene.starAlpha * twinkle;
+      traceSkyStar(ctx, winX + sx, winY + sy, sr * (0.85 + 0.15 * twinkle));
+      ctx.fill();
+    }
+  }
+
+  if (hasClouds) {
+    ctx.globalAlpha = scene.cloudAlpha;
+    ctx.fillStyle = scene.palette.cloud;
+    const lane = winW + NOEL_SKY.CLOUD_HALF_W * 4;
+    for (let i = 0; i < NOEL_SKY.CLOUDS.length; i += 1) {
+      const [laneY, scale, speed, offset] = NOEL_SKY.CLOUDS[i];
+      const cx = winX - NOEL_SKY.CLOUD_HALF_W * 2 + ((elapsedSec * speed + offset) % lane);
+      traceCloud(ctx, cx, winY + laneY, scale);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+  drawNoelWindowMullions(ctx);
 }
 
 function drawStarIcon(
@@ -1366,12 +1473,16 @@ export function drawNoelScarf(
 
 /**
  * Warm twinkling fairy string lights draped gracefully under the lower shelf and along the upper arch.
- * Lightweight (zero per-frame allocations) at 30 FPS.
+ * `lampWarmth` (0 by day .. 1 at night, from the window's time of day) makes the glow softer in daylight and
+ * warmer and wider once the sun goes down. Lightweight (zero per-frame allocations) at 30 FPS.
  */
 export function drawNoelFairyLights(
   ctx: CanvasRenderingContext2D,
-  elapsedSec: number
+  elapsedSec: number,
+  lampWarmth = 1
 ): void {
+  const glowBoost = FAIRY_GLOW.DAY_BOOST + (FAIRY_GLOW.NIGHT_BOOST - FAIRY_GLOW.DAY_BOOST) * lampWarmth;
+  const haloR = FAIRY_GLOW.HALO_R * (0.8 + 0.2 * glowBoost);
   const swags: readonly { x0: number; x1: number; y0: number; sag: number; count: number }[] = [
     { x0: 162, x1: 360, y0: 411, sag: 14, count: 6 },
     { x0: 360, x1: 558, y0: 411, sag: 14, count: 6 },
@@ -1409,10 +1520,10 @@ export function drawNoelFairyLights(
       bulbIdx += 1;
 
       // Soft warm glow halo
-      ctx.globalAlpha = 0.32 * pulse;
+      ctx.globalAlpha = Math.min(1, FAIRY_GLOW.HALO_ALPHA * pulse * glowBoost);
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(bx, by, 7.8, 0, TAU);
+      ctx.arc(bx, by, haloR, 0, TAU);
       ctx.fill();
 
       // Bulb body
