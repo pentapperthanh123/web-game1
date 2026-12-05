@@ -6,11 +6,28 @@
     "verify_confirm_s": 1.2,
     "max_retries": 3,
     "cooldown_after_fail_s": 20.0,
+    "max_failed_episodes": 1,
+    "failure_window_s": 3600.0,
+    "require_prompt_text": true,
     "force_type": "auto",
     "save_debug": true,
     "dry_run": false,
     "sound_alert": true,
-    "autostart": false
+    "autostart": false,
+    "alert_only": true
+  },
+  "alert": {
+    "webhook_url": "",
+    "webhook_kind": "ntfy",
+    "repeat_s": 30.0,
+    "beep_count": 3,
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "telegram_send_photo": true,
+    "telegram_notify_closed": true,
+    "keyword_ocr_enabled": true,
+    "keyword_scan_interval_s": 5.0,
+    "keyword_cooldown_s": 60.0
   },
   "tiktok": {
     "server_url": "http://127.0.0.1:4000",

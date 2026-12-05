@@ -17,16 +17,21 @@ from core.constants import FORCE_TYPE_AUTO, RunMode
 from core.types import SOLVABLE_CAPTCHA_TYPES, Box, CaptchaType
 from ui import strings
 
-LABEL_WIDTH_PX = 160
-FIELD_WIDTH_PX = 220
+LABEL_WIDTH_PX = 150
+FIELD_WIDTH_PX = 240
+NUMBER_LABEL_WIDTH_PX = 112
+NUMBER_FIELD_WIDTH_PX = 82
+NUMBER_PAIR_COLUMNS = 2  # numeric settings sit two to a row to keep the left column short
+ROW_HEIGHT_PX = 26
+SMALL_BUTTON_WIDTH_PX = 56
 PAD_PX = 6
-FIELD_PAD_Y_PX = 2
+FIELD_PAD_Y_PX = 1
 SWITCH_COLUMNS = 2
 MAX_LOG_LINES = 400  # older lines are dropped so the Tk text widget stays cheap
 SECTION_FONT = ("Segoe UI", 14, "bold")
 LOG_FONT = ("Consolas", 12)
-PREVIEW_MAX_WIDTH_PX = 320
-PREVIEW_MAX_HEIGHT_PX = 260
+PREVIEW_MAX_WIDTH_PX = 400
+PREVIEW_MAX_HEIGHT_PX = 140
 SECRET_MASK_CHAR = "•"
 LOG_END = "end"
 
@@ -62,12 +67,16 @@ SETTINGS_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("general", "cooldown_after_fail_s", strings.FIELD_COOLDOWN, FieldKind.FLOAT),
     FieldSpec("solver", "slide_ratio", strings.FIELD_SLIDE_RATIO, FieldKind.FLOAT),
     FieldSpec("mouse", "speed_factor", strings.FIELD_SPEED, FieldKind.FLOAT),
+    FieldSpec("general", "alert_only", strings.FIELD_ALERT_ONLY, FieldKind.BOOL),
     FieldSpec("general", "dry_run", strings.FIELD_DRY_RUN, FieldKind.BOOL),
     FieldSpec("general", "save_debug", strings.FIELD_SAVE_DEBUG, FieldKind.BOOL),
     FieldSpec("general", "sound_alert", strings.FIELD_SOUND, FieldKind.BOOL),
     FieldSpec("solver", "rotate_local_enabled", strings.FIELD_ROTATE_LOCAL, FieldKind.BOOL),
     FieldSpec("desktop", "activate_window", strings.FIELD_ACTIVATE_WINDOW, FieldKind.BOOL),
     FieldSpec("general", "autostart", strings.FIELD_AUTOSTART, FieldKind.BOOL),
+    FieldSpec("alert", "webhook_url", strings.FIELD_ALERT_WEBHOOK, FieldKind.SECRET),
+    FieldSpec("alert", "telegram_bot_token", strings.FIELD_TELEGRAM_TOKEN, FieldKind.SECRET),
+    FieldSpec("alert", "telegram_chat_id", strings.FIELD_TELEGRAM_CHAT_ID, FieldKind.TEXT),
     FieldSpec("tiktok", "server_url", strings.FIELD_TIKTOK_SERVER, FieldKind.TEXT),
     FieldSpec("tiktok", "auto_connect_on_launch", strings.FIELD_TIKTOK_AUTO_CONNECT, FieldKind.BOOL),
 )
@@ -115,56 +124,77 @@ class SettingsPanel(ctk.CTkFrame):
         super().__init__(master)
         self._variables: dict[FieldSpec, tk.Variable] = {}
         self.grid_columnconfigure(1, weight=1)
-        section_title(self, strings.SECTION_SETTINGS).grid(row=0, column=0, columnspan=2, sticky="w", padx=PAD_PX, pady=PAD_PX)
         self._provider_label = ctk.CTkLabel(self, text="", anchor="w")
-        self._build_provider_row(1, on_manage_providers)
-        next_row = 2
+        self._build_provider_row(0, on_manage_providers)
+        next_row = 1
         for spec in SETTINGS_FIELDS:
-            if spec.kind != FieldKind.BOOL:
+            if spec.kind not in (FieldKind.BOOL, FieldKind.FLOAT, FieldKind.INT):
                 self._add_value_field(spec, next_row)
                 next_row += 1
-        self._add_switches(next_row)
-        self._roi_label = ctk.CTkLabel(self, text=strings.ROI_NOT_SET, anchor="w")
-        self._build_roi_row(next_row + 1, on_pick_roi, on_clear_roi)
+        self._add_number_block(next_row)
+        self._add_switches(next_row + 1)
+        self._build_roi_row(next_row + 2, on_pick_roi, on_clear_roi)
 
     def _build_provider_row(self, row: int, on_manage_providers: Callable[[], None]) -> None:
-        ctk.CTkButton(self, text=strings.BUTTON_MANAGE_PROVIDERS, command=on_manage_providers, width=LABEL_WIDTH_PX).grid(
-            row=row, column=0, sticky="w", padx=PAD_PX, pady=FIELD_PAD_Y_PX
-        )
-        self._provider_label.grid(row=row, column=1, sticky="w", padx=PAD_PX)
+        ctk.CTkButton(
+            self, text=strings.BUTTON_MANAGE_PROVIDERS, command=on_manage_providers, width=LABEL_WIDTH_PX, height=ROW_HEIGHT_PX
+        ).grid(row=row, column=0, sticky="w", padx=PAD_PX, pady=(PAD_PX, FIELD_PAD_Y_PX))
+        self._provider_label.grid(row=row, column=1, sticky="w", padx=PAD_PX, pady=(PAD_PX, FIELD_PAD_Y_PX))
 
     def _add_value_field(self, spec: FieldSpec, row: int) -> None:
-        ctk.CTkLabel(self, text=spec.label, width=LABEL_WIDTH_PX, anchor="w").grid(row=row, column=0, sticky="w", padx=PAD_PX)
+        ctk.CTkLabel(self, text=spec.label, width=LABEL_WIDTH_PX, height=ROW_HEIGHT_PX, anchor="w").grid(
+            row=row, column=0, sticky="w", padx=PAD_PX
+        )
         variable = tk.StringVar(self)
         if spec.kind == FieldKind.CHOICE:
-            widget: Any = ctk.CTkOptionMenu(self, values=list(spec.options), variable=variable, width=FIELD_WIDTH_PX)
+            widget: Any = ctk.CTkOptionMenu(self, values=list(spec.options), variable=variable, width=FIELD_WIDTH_PX, height=ROW_HEIGHT_PX)
         else:
             mask = SECRET_MASK_CHAR if spec.kind == FieldKind.SECRET else ""
-            widget = ctk.CTkEntry(self, textvariable=variable, width=FIELD_WIDTH_PX, show=mask)
+            widget = ctk.CTkEntry(self, textvariable=variable, width=FIELD_WIDTH_PX, height=ROW_HEIGHT_PX, show=mask)
         widget.grid(row=row, column=1, sticky="ew", padx=PAD_PX, pady=FIELD_PAD_Y_PX)
         self._variables[spec] = variable
 
+    def _add_number_block(self, row: int) -> None:
+        box = ctk.CTkFrame(self, fg_color="transparent")
+        box.grid(row=row, column=0, columnspan=2, sticky="ew", padx=PAD_PX)
+        numbers = [spec for spec in SETTINGS_FIELDS if spec.kind in (FieldKind.FLOAT, FieldKind.INT)]
+        for index, spec in enumerate(numbers):
+            grid_row, pair = divmod(index, NUMBER_PAIR_COLUMNS)
+            ctk.CTkLabel(box, text=spec.label, width=NUMBER_LABEL_WIDTH_PX, height=ROW_HEIGHT_PX, anchor="w").grid(
+                row=grid_row, column=pair * 2, sticky="w", padx=(0 if pair == 0 else PAD_PX, 0)
+            )
+            variable = tk.StringVar(self)
+            ctk.CTkEntry(box, textvariable=variable, width=NUMBER_FIELD_WIDTH_PX, height=ROW_HEIGHT_PX).grid(
+                row=grid_row, column=pair * 2 + 1, sticky="w", padx=(PAD_PX // 2, 0), pady=FIELD_PAD_Y_PX
+            )
+            self._variables[spec] = variable
+
     def _add_switches(self, row: int) -> None:
         box = ctk.CTkFrame(self, fg_color="transparent")
-        box.grid(row=row, column=0, columnspan=2, sticky="ew", padx=PAD_PX, pady=PAD_PX)
+        box.grid(row=row, column=0, columnspan=2, sticky="ew", padx=PAD_PX, pady=(PAD_PX, 0))
         switches = [spec for spec in SETTINGS_FIELDS if spec.kind == FieldKind.BOOL]
         for index, spec in enumerate(switches):
             variable = tk.BooleanVar(self)
             grid_row, grid_column = divmod(index, SWITCH_COLUMNS)
-            ctk.CTkSwitch(box, text=spec.label, variable=variable).grid(
+            ctk.CTkSwitch(box, text=spec.label, variable=variable, height=ROW_HEIGHT_PX - 4).grid(
                 row=grid_row, column=grid_column, sticky="w", pady=FIELD_PAD_Y_PX
             )
             self._variables[spec] = variable
 
     def _build_roi_row(self, row: int, on_pick_roi: Callable[[], None], on_clear_roi: Callable[[], None]) -> None:
-        ctk.CTkLabel(self, text=strings.LABEL_ROI, anchor="w").grid(row=row, column=0, sticky="w", padx=PAD_PX)
-        self._roi_label.grid(row=row, column=1, sticky="w", padx=PAD_PX)
-        ctk.CTkButton(self, text=strings.BUTTON_PICK_ROI, command=on_pick_roi).grid(
-            row=row + 1, column=0, sticky="ew", padx=PAD_PX, pady=PAD_PX
+        """Label, current ROI and both buttons on one line."""
+        box = ctk.CTkFrame(self, fg_color="transparent")
+        box.grid(row=row, column=0, columnspan=2, sticky="ew", padx=PAD_PX, pady=PAD_PX)
+        box.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(box, text=strings.LABEL_ROI, anchor="w", height=ROW_HEIGHT_PX).grid(row=0, column=0, sticky="w", padx=(0, PAD_PX))
+        self._roi_label = ctk.CTkLabel(box, text=strings.ROI_NOT_SET, anchor="w", height=ROW_HEIGHT_PX)
+        self._roi_label.grid(row=0, column=1, sticky="w")
+        ctk.CTkButton(box, text=strings.BUTTON_PICK_ROI, command=on_pick_roi, width=SMALL_BUTTON_WIDTH_PX, height=ROW_HEIGHT_PX).grid(
+            row=0, column=2, padx=(PAD_PX, 0)
         )
-        ctk.CTkButton(self, text=strings.BUTTON_CLEAR_ROI, command=on_clear_roi, fg_color="gray30").grid(
-            row=row + 1, column=1, sticky="ew", padx=PAD_PX, pady=PAD_PX
-        )
+        ctk.CTkButton(
+            box, text=strings.BUTTON_CLEAR_ROI, command=on_clear_roi, width=SMALL_BUTTON_WIDTH_PX, height=ROW_HEIGHT_PX, fg_color="gray30"
+        ).grid(row=0, column=3, padx=(PAD_PX, 0))
 
     def load(self, config: AppConfig) -> None:
         for spec, variable in self._variables.items():
@@ -221,16 +251,16 @@ class StatsPanel(ctk.CTkFrame):
 
 
 class LogPanel(ctk.CTkFrame):
-    def __init__(self, master: Any) -> None:
+    def __init__(self, master: Any, on_line: Callable[[str], None] | None = None) -> None:
         super().__init__(master)
+        self._on_line = on_line  # mirrors every line elsewhere (the status line that stays visible when compact)
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
-        section_title(self, strings.SECTION_LOG).grid(row=0, column=0, sticky="w", padx=PAD_PX)
-        section_title(self, strings.SECTION_PREVIEW).grid(row=0, column=1, sticky="w", padx=PAD_PX)
+        section_title(self, strings.SECTION_LOG).grid(row=0, column=0, sticky="w", padx=PAD_PX, pady=(PAD_PX // 2, 0))
         self._textbox = ctk.CTkTextbox(self, font=LOG_FONT, wrap="word", state="disabled")
-        self._textbox.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
-        self._preview = ctk.CTkLabel(self, text=strings.PREVIEW_EMPTY, width=PREVIEW_MAX_WIDTH_PX)
-        self._preview.grid(row=1, column=1, sticky="n", padx=PAD_PX, pady=PAD_PX)
+        self._textbox.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=(PAD_PX // 2, PAD_PX // 2))
+        self._preview = ctk.CTkLabel(self, text=strings.PREVIEW_EMPTY, height=24)
+        self._preview.grid(row=2, column=0, sticky="ew", padx=PAD_PX, pady=(0, PAD_PX // 2))
         self._preview_image: ctk.CTkImage | None = None  # keep a reference or Tk drops it
 
     def append(self, line: str) -> None:
@@ -241,6 +271,8 @@ class LogPanel(ctk.CTkFrame):
             self._textbox.delete("1.0", f"{line_count - MAX_LOG_LINES}.0")
         self._textbox.see(LOG_END)
         self._textbox.configure(state="disabled")
+        if self._on_line is not None:
+            self._on_line(line)
 
     def show_preview(self, image_bgr: np.ndarray) -> None:
         height, width = image_bgr.shape[:2]

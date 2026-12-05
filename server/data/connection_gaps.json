@@ -138,5 +138,12 @@
     "durationMs": 94752,
     "reason": "Mất kết nối TikTok LIVE — đang tự kết nối lại...",
     "username": "bap.daily.lifestyle99"
+  },
+  {
+    "from": 1796385233932,
+    "to": 1796385238315,
+    "durationMs": 4383,
+    "reason": "Error connecting to WebSocket with message: DEVICE_BLOCKED",
+    "username": "bap.daily.lifestyle99"
   }
 ]

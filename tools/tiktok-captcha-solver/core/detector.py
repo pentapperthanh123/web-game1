@@ -39,6 +39,9 @@ HANDLE_MAX_TRACK_FRACTION = 0.25
 # picture (e.g. a remote-desktop chat box over the LIVE Studio window) passed for a slider.
 TRACK_MIN_IMAGE_OVERLAP = 0.6  # shared horizontal span / the narrower of picture and track
 TRACK_MAX_GAP_FRACTION = 0.5  # gap between picture bottom and track top / picture height
+# A captcha dialog keeps a white margin round its slider. A bar flush with the panel's left, right or bottom edge
+# is the panel's own frame (e.g. the toolbar at the bottom of a game preview in LIVE Studio), not a slider.
+TRACK_MIN_EDGE_MARGIN_PX = 2
 
 BUTTON_MIN_ASPECT = 1.8
 BUTTON_WIDTH_RANGE = (0.12, 0.65)  # of dialog width
@@ -150,8 +153,20 @@ def _pick_slider_track(distance: np.ndarray, image: Box) -> Box | None:
             continue
         if not _in_range(box.h / image.h, TRACK_HEIGHT_RANGE) or not _is_under_image(box, image):
             continue
+        if _touches_panel_edge(box, region.shape):
+            continue
         return box.shifted(0, controls_top)
     return None
+
+
+def _touches_panel_edge(track_in_controls: Box, controls_shape: tuple[int, ...]) -> bool:
+    controls_height, controls_width = controls_shape[:2]
+    margin = TRACK_MIN_EDGE_MARGIN_PX
+    return (
+        track_in_controls.x < margin
+        or track_in_controls.right > controls_width - margin
+        or track_in_controls.bottom > controls_height - margin
+    )
 
 
 def _is_under_image(track_in_controls: Box, image: Box) -> bool:

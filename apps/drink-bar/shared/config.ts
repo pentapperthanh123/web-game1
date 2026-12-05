@@ -495,8 +495,14 @@ export const GAMEPLAY_LIMITS = {
     '/audio/kpop-seoul-skyline.mp3',
     '/audio/kpop-sweet-escape.mp3',
   ],
-  // Dedicated Christmas medley auto-prioritized when the Noel concept is active
-  NOEL_BGM_PLAYLIST: ['/audio/noel-theme-full.mp3'],
+  // Copyright-clean Noel playlist (Kevin MacLeod CC BY 4.0 tracks, rotated via BgmShuffleBag)
+  NOEL_BGM_PLAYLIST: [
+    '/audio/cafe-bgm.mp3',
+    '/audio/noel-2.mp3',
+    '/audio/noel-3.mp3',
+    '/audio/noel-angels.mp3',
+    '/audio/noel-4.mp3',
+  ],
   CAFE_BGM_BASE_GAIN: 0.42,
   CAFE_BGM_DANCE_DUCK_GAIN: 0,
   MANEKI_NEKO_EXCITED_MS: 1500,
@@ -1124,14 +1130,14 @@ export const VIRTUAL_GUEST_AVATAR = {
 export const MANUAL_TTS_PRESET_PHRASES_VI: readonly string[] = [
   'Chào bạn mới vào live nha, comment tên món để mình pha liền tay nhé!',
   'Quán hoàn toàn miễn phí nha, bạn chỉ cần gõ matcha, trà sữa, trà đào hoặc cà phê!',
-  'Cảm ơn bạn yêu đã thả tim và ở lại chơi cùng quán nha!',
+  'Cảm ơn bạn yêu đã ghé chơi và ủng hộ quán hôm nay nha!',
   'Bạn muốn ít đá, ít đường hay không đá cứ nhắn kèm tên món giúp mình nha!',
 ];
 
 export const MANUAL_TTS_PRESET_PHRASES_EN: readonly string[] = [
   'Welcome to the live bar! Drop a drink name in chat and I will make it for you!',
   'Ordering is totally free! Just type matcha, milk tea, peach tea, coffee or soda!',
-  'Thank you so much for the likes and hanging out at the cafe!',
+  'Thank you so much for hanging out and chilling at the cafe!',
   'You can customize with less sugar, less ice or no ice right in chat!',
 ];
 

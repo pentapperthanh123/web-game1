@@ -1,4 +1,3 @@
-import { LIKE_MILESTONES } from './config';
 import { getSuggestedRecipeIdsForCategory, RECIPE_MAP } from './recipes';
 import type { DrinkCategoryId, Language } from './types';
 
@@ -18,10 +17,6 @@ export const COUNTER_BULLETIN_TIMING = {
   /** Cap queued high-priority items so a burst of unlocks never stalls the bulletin minutes behind live chat. */
   MAX_PRIORITY_QUEUE: 5,
 } as const;
-
-/** Like count that enables super-fast brewing (SPEED_BOOST like milestone). */
-export const SPEED_BOOST_LIKES =
-  LIKE_MILESTONES.find((milestone) => milestone.kind === 'SPEED_BOOST')?.threshold ?? 100;
 
 export interface BulletinPair {
   vi: string;
@@ -51,12 +46,12 @@ export const COUNTER_BULLETIN_LABEL: Readonly<Record<Language, string>> = {
 
 const STATIC_DEFAULT_SLIDES: readonly BulletinPair[] = [
   {
-    vi: `💖 Thả tim đạt mốc ${SPEED_BOOST_LIKES} để bật pha siêu tốc!`,
-    en: `Tap screen to ${SPEED_BOOST_LIKES} likes for super-fast mode!`,
+    vi: '☕ Gõ tên món vào chat — ít đá, ít đường, không đá đều có nha!',
+    en: 'Type a drink in chat — less ice, less sugar, no ice available!',
   },
   {
-    vi: '💬 Gõ tên món vào chat • Bấm (+) góc trên mở Topping',
-    en: 'Type drink in chat • Tap (+) top-right for toppings',
+    vi: '🧋 Khách quen của quán luôn được thêm full topping miễn phí!',
+    en: 'Regular guests at the bar always enjoy free extra toppings!',
   },
 ];
 
@@ -67,8 +62,8 @@ export const COUNTER_BULLETIN_PAUSED_PAIR: BulletinPair = {
 
 /** Fallback subtitle on EmptyLobbyCard / shared subline helpers. */
 export const COUNTER_BULLETIN_SUBLINE: Readonly<Record<Language, string>> = {
-  VI: 'Type drink in chat • Tap (+) top-right for toppings',
-  EN: 'Gõ tên món vào chat • Bấm (+) góc trên mở Topping',
+  VI: 'Type drink in chat — less ice, less sugar, or toppings',
+  EN: 'Gõ tên món vào chat — ít đá, ít đường hoặc topping',
 };
 
 export const COUNTER_BULLETIN_PAUSED_SUBLINE: Readonly<Record<Language, string>> = {

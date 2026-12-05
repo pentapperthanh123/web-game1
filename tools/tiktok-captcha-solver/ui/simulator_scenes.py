@@ -29,9 +29,11 @@ from core.types import Box, CaptchaType, Point
 PANEL_WIDTH_PX = 360
 PANEL_HEIGHT_PX = 380
 PANEL_COLOR = (255, 255, 255)
+DARK_PANEL_COLOR = (52, 52, 52)
 PROMPT_ORIGIN = (20, 22)
 PROMPT_FONT_PX = 15
 PROMPT_COLOR_RGB = (22, 24, 35)
+DARK_PROMPT_COLOR_RGB = (235, 235, 235)
 WIDE_IMAGE_BOX = Box(20, 60, 320, 200)
 SQUARE_IMAGE_BOX = Box(70, 60, 220, 220)
 CONTROLS_GAP_PX = 20
@@ -39,9 +41,13 @@ TRACK_WIDTH_PX = 320
 TRACK_HEIGHT_PX = 40
 HANDLE_WIDTH_PX = 56  # = track height * 1.4, what core.detector.handle_from_track assumes
 TRACK_COLOR = (225, 225, 225)
+DARK_TRACK_COLOR = (78, 78, 78)
 TRACK_FILL_COLOR = (238, 214, 180)
+DARK_TRACK_FILL_COLOR = (105, 105, 105)
 HANDLE_COLOR = (125, 107, 90)
+DARK_HANDLE_COLOR = (235, 235, 235)
 HANDLE_ARROW_COLOR = (255, 255, 255)
+DARK_HANDLE_ARROW_COLOR = (52, 52, 52)
 HANDLE_GRAB_SLACK_PX = 4
 CONFIRM_SIZE_PX = (120, 40)
 CONFIRM_COLOR = (85, 44, 254)  # TikTok red (BGR)
@@ -51,6 +57,7 @@ WHITE = (255, 255, 255)
 
 # ---------- prompts (English, like TikTok; they also match core.classifier keywords) ----------
 PROMPT_SLIDE = "Drag the slider to fit the puzzle"
+PROMPT_DARK_PRESENCE = "LIVE will end in 04:59 — Drag puzzle"
 PROMPT_ROTATE = "Drag the slider to fit the puzzle"
 PROMPT_OBJECT_3D = "Select 2 objects that are the same shape"
 PROMPT_ICON = "Click on the shapes in order"
@@ -178,10 +185,14 @@ def soft_texture(rng: np.random.Generator, height: int, width: int, sigma: float
     return cv2.normalize(blurred, None, value_range[0], value_range[1], cv2.NORM_MINMAX)
 
 
-def blank_panel(prompt: str) -> np.ndarray:
-    panel = np.full((PANEL_HEIGHT_PX, PANEL_WIDTH_PX, 3), PANEL_COLOR, np.uint8)
+def blank_panel(
+    prompt: str,
+    panel_color: tuple[int, int, int] = PANEL_COLOR,
+    text_color_rgb: tuple[int, int, int] = PROMPT_COLOR_RGB,
+) -> np.ndarray:
+    panel = np.full((PANEL_HEIGHT_PX, PANEL_WIDTH_PX, 3), panel_color, np.uint8)
     image = to_pil(panel)
-    ImageDraw.Draw(image).text(PROMPT_ORIGIN, prompt, font=load_font(TEXT_FONTS, PROMPT_FONT_PX), fill=PROMPT_COLOR_RGB)
+    ImageDraw.Draw(image).text(PROMPT_ORIGIN, prompt, font=load_font(TEXT_FONTS, PROMPT_FONT_PX), fill=text_color_rgb)
     return from_pil(image)
 
 
@@ -278,18 +289,23 @@ class SliderScene(SimScene):
     def render_image(self) -> np.ndarray:
         """The picture for the current offset (image_box sized)."""
 
+    _track_color: tuple[int, int, int] = TRACK_COLOR
+    _track_fill_color: tuple[int, int, int] = TRACK_FILL_COLOR
+    _handle_color: tuple[int, int, int] = HANDLE_COLOR
+    _arrow_color: tuple[int, int, int] = HANDLE_ARROW_COLOR
+
     def render(self) -> np.ndarray:
         panel = self._base.copy()
         paste(panel, self.image_box, self.render_image())
         track, handle = self.track, self.handle
-        cv2.rectangle(panel, (track.x, track.y), (track.right - 1, track.bottom - 1), TRACK_COLOR, -1)
+        cv2.rectangle(panel, (track.x, track.y), (track.right - 1, track.bottom - 1), self._track_color, -1)
         if handle.x > track.x:
-            cv2.rectangle(panel, (track.x, track.y), (handle.x, track.bottom - 1), TRACK_FILL_COLOR, -1)
-        cv2.rectangle(panel, (handle.x, handle.y), (handle.right - 1, handle.bottom - 1), HANDLE_COLOR, -1)
+            cv2.rectangle(panel, (track.x, track.y), (handle.x, track.bottom - 1), self._track_fill_color, -1)
+        cv2.rectangle(panel, (handle.x, handle.y), (handle.right - 1, handle.bottom - 1), self._handle_color, -1)
         mid_y = handle.y + handle.h // 2
         arrow_margin = handle.w // 4
         cv2.arrowedLine(
-            panel, (handle.x + arrow_margin, mid_y), (handle.right - arrow_margin, mid_y), HANDLE_ARROW_COLOR, 2, cv2.LINE_AA, tipLength=0.4
+            panel, (handle.x + arrow_margin, mid_y), (handle.right - arrow_margin, mid_y), self._arrow_color, 2, cv2.LINE_AA, tipLength=0.4
         )
         return panel
 
@@ -676,3 +692,16 @@ def create_scene(kind: CaptchaType | None, rng: np.random.Generator) -> SimScene
     """kind=None picks one of the 4 types at random."""
     chosen = kind if kind is not None else list(SCENE_CLASSES)[int(rng.integers(len(SCENE_CLASSES)))]
     return SCENE_CLASSES[chosen](rng)
+
+
+class DarkPresenceScene(SlideScene):
+    """Dark LIVE Studio inactivity dialog ('LIVE will end in 04:59'), detected without OCR."""
+
+    _track_color = DARK_TRACK_COLOR
+    _track_fill_color = DARK_TRACK_FILL_COLOR
+    _handle_color = DARK_HANDLE_COLOR
+    _arrow_color = DARK_HANDLE_ARROW_COLOR
+
+    def __init__(self, rng: np.random.Generator) -> None:
+        super().__init__(rng)
+        self._base = blank_panel(PROMPT_DARK_PRESENCE, DARK_PANEL_COLOR, DARK_PROMPT_COLOR_RGB)

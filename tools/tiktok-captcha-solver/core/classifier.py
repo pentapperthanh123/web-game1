@@ -115,6 +115,17 @@ class CaptchaClassifier:
         snapshot.prompt_text = self._ocr.read_text(snapshot.layout.header.crop(snapshot.frame))
         return snapshot.prompt_text
 
+    @property
+    def can_read_prompt(self) -> bool:
+        """Desktop needs OCR to read the prompt; without it has_captcha_prompt is only true for DOM snapshots."""
+        return self._ocr is not None and self._ocr.is_available
+
+    def has_captcha_prompt(self, snapshot: CaptchaSnapshot) -> bool:
+        """True when the snapshot carries a DOM captcha hint or its prompt reads like a TikTok captcha."""
+        if snapshot.type_hint is not None:
+            return True
+        return match_prompt_family(self._read_prompt(snapshot)) != PromptFamily.NONE
+
     def classify(self, snapshot: CaptchaSnapshot, forced: CaptchaType | None = None) -> Classification:
         if forced is not None:
             return Classification(forced, CONFIDENCE_FORCED, "forced in settings")

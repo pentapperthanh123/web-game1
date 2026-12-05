@@ -110,6 +110,10 @@ class DesktopDriver(CaptchaDriver):
         shot = self._screen_grabber.grab({"left": region.x, "top": region.y, "width": region.w, "height": region.h})
         return cv2.cvtColor(np.asarray(shot), cv2.COLOR_BGRA2BGR)
 
+    def capture_screen(self) -> np.ndarray | None:
+        capture = self._capture_region()
+        return None if capture is None else self._grab(capture[0])
+
     def find_captcha(self) -> CaptchaSnapshot | None:
         capture = self._capture_region()
         if capture is None:

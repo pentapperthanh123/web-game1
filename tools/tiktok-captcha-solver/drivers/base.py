@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+import numpy as np
+
 from core.human_mouse import MouseBackend
 from core.types import CaptchaSnapshot
 
@@ -30,6 +32,10 @@ class CaptchaDriver(ABC):
     @abstractmethod
     def mouse_backend(self) -> MouseBackend:
         """Backend that moves the pointer in this driver's coordinate space."""
+
+    def capture_screen(self) -> np.ndarray | None:
+        """The whole watched area (window, ROI or screen) as BGR, for the presence-check watcher; None if unsupported."""
+        return None
 
     def prepare_for_action(self) -> None:
         """Hook to focus the target before mouse actions."""

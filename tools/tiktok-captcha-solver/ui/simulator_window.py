@@ -22,7 +22,7 @@ from PIL import Image, ImageTk
 
 from core.types import SOLVABLE_CAPTCHA_TYPES, CaptchaType, Point
 from ui import strings
-from ui.simulator_scenes import PANEL_HEIGHT_PX, PANEL_WIDTH_PX, SimScene, Verdict, create_scene
+from ui.simulator_scenes import DarkPresenceScene, PANEL_HEIGHT_PX, PANEL_WIDTH_PX, SimScene, Verdict, create_scene
 
 SIMULATOR_WINDOW_TITLE = "TikTok LIVE Studio — Captcha Simulator"
 CANVAS_WIDTH_PX = 560
@@ -44,8 +44,13 @@ SHAKE_STEP_MS = 35
 FAIL_NEXT_DELAY_MS = 1200
 MIN_PASS_NEXT_DELAY_S = 2.0
 MS_PER_S = 1000
-TYPE_CHOICES: dict[str, CaptchaType | None] = {
+# Like TikTok, lock after this many wrong answers in a row. One more than the default max_retries, so a healthy
+# pipeline gives up (and halts on its failure budget) before the simulator ever locks.
+SIM_LOCKOUT_FAILS = 4
+DARK_PRESENCE_CHOICE = "dark_presence"
+TYPE_CHOICES: dict[str, CaptchaType | str | None] = {
     strings.SIM_TYPE_AUTO: None,
+    strings.SIM_TYPE_DARK_PRESENCE: DARK_PRESENCE_CHOICE,
     **{captcha_type.label: captcha_type for captcha_type in SOLVABLE_CAPTCHA_TYPES},
 }
 TYPE_HINTS: dict[CaptchaType, str] = {
@@ -72,10 +77,12 @@ class CaptchaSimulatorWindow(ctk.CTkToplevel):
         self._scheduled: list[str] = []
         self._pass_count = 0
         self._fail_count = 0
+        self._fail_streak = 0
 
         self._type_var = tk.StringVar(self, value=strings.SIM_TYPE_AUTO)
         self._auto_next_var = tk.BooleanVar(self, value=True)
         self._topmost_var = tk.BooleanVar(self, value=True)
+        self._lockout_var = tk.BooleanVar(self, value=True)
 
         self._build_toolbar()
         self._build_canvas()
@@ -88,17 +95,21 @@ class CaptchaSimulatorWindow(ctk.CTkToplevel):
         bar = ctk.CTkFrame(self, fg_color="transparent")
         bar.pack(fill="x", padx=PAD_PX, pady=(PAD_PX, 0))
         ctk.CTkLabel(bar, text=strings.SIM_TYPE_LABEL).pack(side="left", padx=(0, PAD_PX))
-        ctk.CTkOptionMenu(bar, values=list(TYPE_CHOICES), variable=self._type_var, command=lambda _value: self._new_challenge()).pack(
+        ctk.CTkOptionMenu(bar, values=list(TYPE_CHOICES), variable=self._type_var, command=lambda _value: self._restart()).pack(
             side="left", padx=(0, PAD_PX)
         )
-        ctk.CTkButton(bar, text=strings.SIM_BUTTON_NEW, command=self._new_challenge, fg_color=NEUTRAL_BUTTON_COLOR, width=110).pack(
+        ctk.CTkButton(bar, text=strings.SIM_BUTTON_NEW, command=self._restart, fg_color=NEUTRAL_BUTTON_COLOR, width=110).pack(
             side="left", padx=(0, PAD_PX)
         )
         options = ctk.CTkFrame(self, fg_color="transparent")
         options.pack(fill="x", padx=PAD_PX, pady=(PAD_PX // 2, 0))
         auto_text = strings.SIM_AUTO_NEXT.format(seconds=self._pass_next_delay_s)
         ctk.CTkSwitch(options, text=auto_text, variable=self._auto_next_var).pack(side="left", padx=(0, PAD_PX))
-        ctk.CTkSwitch(options, text=strings.SIM_TOPMOST, variable=self._topmost_var, command=self._apply_topmost).pack(side="left")
+        ctk.CTkSwitch(options, text=strings.SIM_TOPMOST, variable=self._topmost_var, command=self._apply_topmost).pack(
+            side="left", padx=(0, PAD_PX)
+        )
+        lockout_text = strings.SIM_LOCKOUT.format(count=SIM_LOCKOUT_FAILS)
+        ctk.CTkSwitch(options, text=lockout_text, variable=self._lockout_var, command=self._update_score).pack(side="left")
 
     def _build_canvas(self) -> None:
         self._canvas = tk.Canvas(
@@ -128,18 +139,31 @@ class CaptchaSimulatorWindow(ctk.CTkToplevel):
         self._update_score()
 
     # ---------- challenge lifecycle ----------
+    def _restart(self) -> None:
+        """User-picked new challenge: also lifts a lockout."""
+        self._fail_streak = 0
+        self._update_score()
+        self._new_challenge()
+
     def _new_challenge(self) -> None:
         if self._is_closed:
             return
         self._cancel_scheduled()
-        self._scene = create_scene(TYPE_CHOICES.get(self._type_var.get()), self._rng)
+        selected = TYPE_CHOICES.get(self._type_var.get())
+        if selected == DARK_PRESENCE_CHOICE:
+            self._scene = DarkPresenceScene(self._rng)
+            label, hint = strings.SIM_TYPE_DARK_PRESENCE, strings.SIM_HINT_DARK_PRESENCE
+        else:
+            kind_arg = selected if isinstance(selected, CaptchaType) else None
+            self._scene = create_scene(kind_arg, self._rng)
+            kind = self._scene.kind
+            label, hint = kind.label, TYPE_HINTS[kind]
         self._is_locked = False
         self._canvas.coords(self._panel_item, *self._panel_origin)
         self._canvas.itemconfigure(self._panel_item, state="normal")
         self._canvas.itemconfigure(self._overlay_item, state="hidden")
         self._canvas.itemconfigure(self._overlay_sub_item, state="hidden")
-        kind = self._scene.kind
-        self._status.configure(text=strings.SIM_STATUS_NEW.format(label=kind.label, hint=TYPE_HINTS[kind]), text_color=IDLE_COLOR)
+        self._status.configure(text=strings.SIM_STATUS_NEW.format(label=label, hint=hint), text_color=IDLE_COLOR)
         self._request_render()
 
     def _finish(self, verdict: Verdict) -> None:
@@ -152,17 +176,34 @@ class CaptchaSimulatorWindow(ctk.CTkToplevel):
         self._on_log(strings.SIM_LOG_RESULT.format(label=label, message=verdict.message))
         if verdict.passed:
             self._pass_count += 1
+            self._fail_streak = 0
             self._show_pass_screen()
         else:
             self._fail_count += 1
+            self._fail_streak += 1
             self._shake()
-            self._schedule(FAIL_NEXT_DELAY_MS, self._new_challenge)
+            if self._is_locked_out:
+                self._schedule(FAIL_NEXT_DELAY_MS, self._show_locked_screen)
+            else:
+                self._schedule(FAIL_NEXT_DELAY_MS, self._new_challenge)
         self._update_score()
+
+    @property
+    def _is_locked_out(self) -> bool:
+        return bool(self._lockout_var.get()) and self._fail_streak >= SIM_LOCKOUT_FAILS
+
+    def _show_locked_screen(self) -> None:
+        """No more challenges until the user picks a new one, like a TikTok verification lock."""
+        self._canvas.itemconfigure(self._panel_item, state="hidden")
+        self._canvas.itemconfigure(self._overlay_item, text=strings.SIM_OVERLAY_LOCKED, fill=FAIL_COLOR, state="normal")
+        sub_text = strings.SIM_OVERLAY_LOCKED_SUB.format(count=self._fail_streak)
+        self._canvas.itemconfigure(self._overlay_sub_item, text=sub_text, state="normal")
+        self._on_log(strings.SIM_LOG_LOCKED.format(count=self._fail_streak))
 
     def _show_pass_screen(self) -> None:
         """Hide the dialog (so the pipeline's verify step sees it gone), then maybe bring a new one."""
         self._canvas.itemconfigure(self._panel_item, state="hidden")
-        self._canvas.itemconfigure(self._overlay_item, text=strings.SIM_OVERLAY_PASS, state="normal")
+        self._canvas.itemconfigure(self._overlay_item, text=strings.SIM_OVERLAY_PASS, fill=PASS_COLOR, state="normal")
         is_auto_next = bool(self._auto_next_var.get())
         sub_text = strings.SIM_OVERLAY_NEXT.format(seconds=self._pass_next_delay_s) if is_auto_next else strings.SIM_OVERLAY_MANUAL
         self._canvas.itemconfigure(self._overlay_sub_item, text=sub_text, state="normal")
@@ -175,7 +216,10 @@ class CaptchaSimulatorWindow(ctk.CTkToplevel):
             self._schedule(step * SHAKE_STEP_MS, lambda dx=offset: self._canvas.coords(self._panel_item, origin_x + dx, origin_y))
 
     def _update_score(self) -> None:
-        self._score.configure(text=strings.SIM_SCORE.format(passed=self._pass_count, failed=self._fail_count))
+        text = strings.SIM_SCORE.format(passed=self._pass_count, failed=self._fail_count)
+        if self._lockout_var.get():
+            text += strings.SIM_SCORE_STREAK.format(streak=self._fail_streak, limit=SIM_LOCKOUT_FAILS)
+        self._score.configure(text=text)
 
     # ---------- mouse ----------
     def _to_panel(self, event: Any) -> Point:

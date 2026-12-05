@@ -17,7 +17,10 @@ import customtkinter as ctk
 
 from core.config import AppConfig, ProviderConfig, load_config, save_config
 from core.constants import DEBUG_DIR, RunMode
+from core.classifier import CaptchaClassifier
+from core.ocr import OptionalOcr
 from core.pipeline import CaptchaPipeline, EventKind, PipelineEvent, analyze_image_file
+from core.telegram_alert import TEST_MESSAGE as TELEGRAM_TEST_MESSAGE, deliver as deliver_telegram, is_telegram_configured
 from drivers import create_driver
 from drivers.base import DriverError
 from drivers.web_driver import launch_browser_with_cdp
@@ -30,12 +33,18 @@ from ui.simulator_window import SIMULATOR_WINDOW_TITLE, CaptchaSimulatorWindow
 from ui.tiktok_panel import TikTokPanel
 
 LOGGER = logging.getLogger(__name__)
-WINDOW_WIDTH_PX = 1120
-WINDOW_HEIGHT_PX = 780
-SETTINGS_WIDTH_PX = 440
+WINDOW_WIDTH_PX = 460
+WINDOW_HEIGHT_PX = 760
+SCREEN_BOTTOM_RESERVE_PX = 70  # taskbar + title bar on laptop/remote screens
+MIN_WINDOW_HEIGHT_PX = 580
 EVENT_POLL_MS = 200
 AUTOSTART_DELAY_MS = 1500
-CONTROL_BUTTONS_PER_ROW = 4
+CONTROL_BUTTONS_PER_ROW = 2
+START_BUTTON_HEIGHT_PX = 38
+ACTION_BUTTON_HEIGHT_PX = 30
+STATUS_MAX_CHARS = 140
+STATUS_FONT = ("Segoe UI", 12)
+SECTION_FONT = ("Segoe UI", 13, "bold")
 SIM_VERIFY_MARGIN_S = 1.5  # new simulated captcha only after the pipeline's two verify screenshots
 PAD_PX = 8
 APPEARANCE_MODE = "dark"
@@ -59,8 +68,12 @@ def simulator_warnings(config: AppConfig) -> list[str]:
     warnings: list[str] = []
     if config.general.mode != RunMode.DESKTOP.value:
         warnings.append(strings.LOG_SIM_WARN_MODE)
+    if config.general.alert_only:
+        warnings.append(strings.LOG_SIM_WARN_ALERT_ONLY)
     if config.general.dry_run:
         warnings.append(strings.LOG_SIM_WARN_DRY_RUN)
+    if config.general.require_prompt_text and not CaptchaClassifier(OptionalOcr()).can_read_prompt:
+        warnings.append(strings.LOG_SIM_WARN_NO_OCR)
     if config.desktop.roi:
         warnings.append(strings.LOG_SIM_WARN_ROI)
     keyword = config.desktop.window_title_keyword.strip()
@@ -80,28 +93,55 @@ class AppWindow(ctk.CTk):
         self.title(strings.WINDOW_TITLE)
         # Fixed size: every CTk widget is canvas-drawn, so a resizable window would
         # redraw ~60 widgets on every pixel of a drag-resize.
-        self.geometry(f"{WINDOW_WIDTH_PX}x{WINDOW_HEIGHT_PX}")
+        self._window_height = max(MIN_WINDOW_HEIGHT_PX, min(WINDOW_HEIGHT_PX, self.winfo_screenheight() - SCREEN_BOTTOM_RESERVE_PX))
+        self.geometry(f"{WINDOW_WIDTH_PX}x{self._window_height}")
         self.resizable(False, False)
         self._config = load_config()
         self._events: queue.Queue[PipelineEvent] = queue.Queue()
         self._stop_event = threading.Event()
         self._worker: threading.Thread | None = None
         self._was_running = False
+        self._provider_dialog: ProviderDialog | None = None
+        self._simulator: CaptchaSimulatorWindow | None = None
 
-        self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(0, weight=1)
-        self._settings = SettingsPanel(
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        self._tab_switch = ctk.CTkSegmentedButton(
             self,
+            values=[strings.TAB_CONTROL, strings.TAB_SETTINGS],
+            command=self._switch_tab,
+            height=30,
+        )
+        self._tab_switch.set(strings.TAB_CONTROL)
+        self._tab_switch.grid(row=0, column=0, sticky="ew", padx=PAD_PX, pady=(PAD_PX, 0))
+
+        self._control_view = ctk.CTkFrame(self, fg_color="transparent")
+        self._control_view.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
+        self._control_view.grid_columnconfigure(0, weight=1)
+        self._control_view.grid_rowconfigure(2, weight=1)
+
+        self._settings_view = ctk.CTkFrame(self, fg_color="transparent")
+        self._settings_view.grid_columnconfigure(0, weight=1)
+
+        # LogPanel created first so TikTokPanel can log into it immediately
+        self._log = LogPanel(self._control_view, on_line=self._show_status)
+        self._build_action_panel(self._control_view).grid(row=0, column=0, sticky="ew")
+        self._tiktok = TikTokPanel(self._control_view, self._config.tiktok, on_log=self._log.append)
+        self._tiktok.grid(row=1, column=0, sticky="ew", pady=(PAD_PX, PAD_PX))
+        self._log.grid(row=2, column=0, sticky="nsew")
+
+        self._settings = SettingsPanel(
+            self._settings_view,
             on_pick_roi=self._pick_roi,
             on_clear_roi=self._clear_roi,
             on_manage_providers=self._manage_providers,
         )
-        self._provider_dialog: ProviderDialog | None = None
-        self._simulator: CaptchaSimulatorWindow | None = None
-        self._settings.configure(width=SETTINGS_WIDTH_PX)
-        self._settings.grid(row=0, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
+        self._settings.grid(row=0, column=0, sticky="ew")
         self._settings.load(self._config)
-        self._build_right_column()
+        self._build_extra_tools(self._settings_view).grid(row=1, column=0, sticky="ew", pady=(PAD_PX, 0))
+        self._stats = StatsPanel(self._settings_view)
+        self._stats.grid(row=2, column=0, sticky="ew", pady=(PAD_PX, 0))
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(EVENT_POLL_MS, self._drain_events)
@@ -109,38 +149,70 @@ class AppWindow(ctk.CTk):
             self.after(AUTOSTART_DELAY_MS, self._autostart)
 
     # ---------- layout ----------
-    def _build_right_column(self) -> None:
-        column = ctk.CTkFrame(self, fg_color="transparent")
-        column.grid(row=0, column=1, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
-        column.grid_columnconfigure(0, weight=1)
-        column.grid_rowconfigure(3, weight=1)
-        self._build_control_bar(column).grid(row=0, column=0, sticky="ew")
-        self._log = LogPanel(column)  # created first: the TikTok panel logs into it
-        self._tiktok = TikTokPanel(column, self._config.tiktok, on_log=self._log.append)
-        self._tiktok.grid(row=1, column=0, sticky="ew", pady=(PAD_PX, 0))
-        self._stats = StatsPanel(column)
-        self._stats.grid(row=2, column=0, sticky="ew", pady=PAD_PX)
-        self._log.grid(row=3, column=0, sticky="nsew")
-
-    def _build_control_bar(self, master: ctk.CTkFrame) -> ctk.CTkFrame:
-        bar = ctk.CTkFrame(master)
-        self._start_button = ctk.CTkButton(bar, text=strings.BUTTON_START, command=self._toggle_loop)
+    def _build_action_panel(self, master: ctk.CTkFrame) -> ctk.CTkFrame:
+        """Primary and frequent actions surfaced cleanly for mobile/remote control."""
+        panel = ctk.CTkFrame(master)
+        self._start_button = ctk.CTkButton(
+            panel, text=strings.BUTTON_START, command=self._toggle_loop, height=START_BUTTON_HEIGHT_PX, font=SECTION_FONT
+        )
         self._start_button_color = self._start_button.cget("fg_color")
+        self._start_button.grid(
+            row=0, column=0, columnspan=CONTROL_BUTTONS_PER_ROW, sticky="ew", padx=PAD_PX, pady=(PAD_PX, PAD_PX // 2)
+        )
         actions = (
             (strings.BUTTON_RUN_ONCE, self._run_once),
-            (strings.BUTTON_TEST_IMAGE, self._test_image),
-            (strings.BUTTON_LAUNCH_CHROME, self._launch_chrome),
+            (strings.BUTTON_PICK_ROI_QUICK, self._pick_roi),
+            (strings.BUTTON_TEST_TELEGRAM, self._test_telegram),
             (strings.BUTTON_SAVE, self._save),
             (strings.BUTTON_OPEN_DEBUG, self._open_debug_dir),
-            (strings.BUTTON_SIMULATOR, self._open_simulator),
+            (strings.BUTTON_TEST_IMAGE, self._test_image),
         )
-        buttons = [self._start_button]
-        buttons += [ctk.CTkButton(bar, text=label, command=command, fg_color="gray30") for label, command in actions]
-        for index, button in enumerate(buttons):  # wrap into rows so no button is clipped
+        for index, (label, command) in enumerate(actions):
             row, column = divmod(index, CONTROL_BUTTONS_PER_ROW)
-            bar.grid_columnconfigure(column, weight=1)
-            button.grid(row=row, column=column, sticky="ew", padx=PAD_PX // 2, pady=PAD_PX // 2)
+            panel.grid_columnconfigure(column, weight=1, uniform="action")
+            ctk.CTkButton(panel, text=label, command=command, height=ACTION_BUTTON_HEIGHT_PX, fg_color="gray30").grid(
+                row=row + 1,
+                column=column,
+                sticky="ew",
+                padx=(PAD_PX if column == 0 else PAD_PX // 2, PAD_PX // 2 if column == 0 else PAD_PX),
+                pady=(0, PAD_PX // 2),
+            )
+        status_row = 1 + (len(actions) + CONTROL_BUTTONS_PER_ROW - 1) // CONTROL_BUTTONS_PER_ROW
+        self._status = ctk.CTkLabel(
+            panel,
+            text=strings.STATUS_IDLE,
+            font=STATUS_FONT,
+            anchor="w",
+            justify="left",
+            wraplength=WINDOW_WIDTH_PX - 4 * PAD_PX,
+        )
+        self._status.grid(
+            row=status_row, column=0, columnspan=CONTROL_BUTTONS_PER_ROW, sticky="ew", padx=PAD_PX, pady=(0, PAD_PX // 2)
+        )
+        return panel
+
+    def _build_extra_tools(self, master: ctk.CTkFrame) -> ctk.CTkFrame:
+        bar = ctk.CTkFrame(master, fg_color="transparent")
+        for col, (label, cmd) in enumerate(
+            ((strings.BUTTON_LAUNCH_CHROME, self._launch_chrome), (strings.BUTTON_SIMULATOR, self._open_simulator))
+        ):
+            bar.grid_columnconfigure(col, weight=1, uniform="extra")
+            ctk.CTkButton(bar, text=label, command=cmd, height=ACTION_BUTTON_HEIGHT_PX, fg_color="gray30").grid(
+                row=0, column=col, sticky="ew", padx=(0 if col == 0 else PAD_PX // 2, 0)
+            )
         return bar
+
+    def _switch_tab(self, tab: str) -> None:
+        if tab == strings.TAB_SETTINGS:
+            self._control_view.grid_remove()
+            self._settings_view.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
+            return
+        self._settings_view.grid_remove()
+        self._control_view.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
+
+    def _show_status(self, line: str) -> None:
+        text = line if len(line) <= STATUS_MAX_CHARS else f"{line[:STATUS_MAX_CHARS]}…"
+        self._status.configure(text=text)
 
     # ---------- config ----------
     def _collect_config(self) -> AppConfig | None:
@@ -279,6 +351,21 @@ class AppWindow(ctk.CTk):
     def _open_debug_dir(self) -> None:
         DEBUG_DIR.mkdir(parents=True, exist_ok=True)
         os.startfile(DEBUG_DIR)  # type: ignore[attr-defined]  # Windows-only tool
+
+    def _test_telegram(self) -> None:
+        config = self._collect_config()
+        if config is None:
+            return
+        if not is_telegram_configured(config.alert):
+            self._log.append(strings.LOG_TELEGRAM_MISSING)
+            return
+
+        def worker() -> None:
+            is_sent = deliver_telegram(config.alert, TELEGRAM_TEST_MESSAGE)
+            msg = strings.LOG_TELEGRAM_OK if is_sent else strings.LOG_TELEGRAM_FAIL
+            self._events.put(PipelineEvent(EventKind.INFO if is_sent else EventKind.ERROR, msg))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     # ---------- events ----------
     def _drain_events(self) -> None:

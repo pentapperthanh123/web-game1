@@ -28,12 +28,12 @@ from ui import strings
 
 UPDATE_POLL_MS = 250
 PAD_PX = 6
-ENTRY_WIDTH_PX = 260
-BUTTON_WIDTH_PX = 90
-SECTION_FONT = ("Segoe UI", 14, "bold")
-STATUS_FONT = ("Segoe UI", 13, "bold")
+BUTTON_HEIGHT_PX = 26
+BUTTON_FONT = ("Segoe UI", 12, "bold")
+SECTION_FONT = ("Segoe UI", 13, "bold")
+STATUS_FONT = ("Segoe UI", 12, "bold")
 STATUS_DOT = "●"
-MESSAGE_WRAP_PX = 520
+MESSAGE_WRAP_PX = 420
 CONNECT_COLOR = "#1db97a"
 DISCONNECT_COLOR = "#d9485f"
 NEUTRAL_COLOR = "gray30"
@@ -87,25 +87,30 @@ class TikTokPanel(ctk.CTkFrame):
 
     # ---------- layout ----------
     def _build_widgets(self) -> None:
-        ctk.CTkLabel(self, text=strings.SECTION_TIKTOK, font=SECTION_FONT, anchor="w").pack(fill="x", padx=PAD_PX)
-        row = ctk.CTkFrame(self, fg_color="transparent")
-        row.pack(fill="x", padx=PAD_PX, pady=PAD_PX)
+        ctk.CTkLabel(self, text=strings.SECTION_TIKTOK, font=SECTION_FONT, anchor="w").pack(
+            fill="x", padx=PAD_PX, pady=(PAD_PX // 2, 0)
+        )
         ctk.CTkEntry(
-            row, textvariable=self._username, width=ENTRY_WIDTH_PX, placeholder_text=strings.TIKTOK_USERNAME_PLACEHOLDER
-        ).pack(side="left", padx=(0, PAD_PX))
+            self, textvariable=self._username, height=28, placeholder_text=strings.TIKTOK_USERNAME_PLACEHOLDER
+        ).pack(fill="x", padx=PAD_PX, pady=(PAD_PX // 2, PAD_PX // 2))
+
+        actions = ctk.CTkFrame(self, fg_color="transparent")
+        actions.pack(fill="x", padx=PAD_PX, pady=(0, PAD_PX // 2))
         buttons = (
             (strings.BUTTON_TIKTOK_CHECK, self._check, NEUTRAL_COLOR),
             (strings.BUTTON_TIKTOK_CONNECT, self._connect, CONNECT_COLOR),
             (strings.BUTTON_TIKTOK_DISCONNECT, self._disconnect, DISCONNECT_COLOR),
         )
-        for label, command, color in buttons:
-            ctk.CTkButton(row, text=label, command=command, fg_color=color, width=BUTTON_WIDTH_PX).pack(
-                side="left", padx=(0, PAD_PX)
-            )
+        for col, (label, command, color) in enumerate(buttons):
+            actions.grid_columnconfigure(col, weight=1, uniform="tt_btn")
+            ctk.CTkButton(
+                actions, text=label, command=command, fg_color=color, height=BUTTON_HEIGHT_PX, font=BUTTON_FONT
+            ).grid(row=0, column=col, sticky="ew", padx=(0 if col == 0 else PAD_PX // 2, 0))
+
         self._status_label = ctk.CTkLabel(self, text="", font=STATUS_FONT, anchor="w")
         self._status_label.pack(fill="x", padx=PAD_PX)
         self._message_label = ctk.CTkLabel(self, text="", anchor="w", justify="left", wraplength=MESSAGE_WRAP_PX)
-        self._message_label.pack(fill="x", padx=PAD_PX, pady=(0, PAD_PX))
+        self._message_label.pack(fill="x", padx=PAD_PX, pady=(0, PAD_PX // 2))
 
     # ---------- public ----------
     @property

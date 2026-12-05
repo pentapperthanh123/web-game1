@@ -104,6 +104,11 @@ class FixedClassifier:
     def classify(self, snapshot: CaptchaSnapshot, forced: CaptchaType | None = None) -> Classification:
         return Classification(self._captcha_type, CONFIDENCE_VISUAL_STRONG, "slider found; inner circle found")
 
+    can_read_prompt = True
+
+    def has_captcha_prompt(self, snapshot: CaptchaSnapshot) -> bool:
+        return True
+
 
 class FailingSolver(CaptchaSolver):
     captcha_type = CaptchaType.ROTATE
@@ -132,6 +137,7 @@ def make_pipeline(
     config.general.cooldown_after_fail_s = 0.0
     config.general.save_debug = False
     config.general.sound_alert = False
+    config.general.alert_only = False  # these tests drive the solving loop
     config.mouse.think_delay_s = [0.0, 0.0]
     events: list[PipelineEvent] = []
     solvers = {

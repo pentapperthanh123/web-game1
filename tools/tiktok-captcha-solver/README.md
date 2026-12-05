@@ -114,12 +114,32 @@ Bấm **🧪 Giả lập Captcha** trên thanh nút. Tool mở cửa sổ `TikTo
 - Khi PASS, hộp thoại biến mất. Bước Verify của pipeline vì vậy ghi nhận là đã giải được. Nếu bật **Tự bung đề mới sau PASS**, đề mới hiện ra sau `verify_delay_s + 1.5s` (khi Verify đã chụp xong màn hình).
 - Khi FAIL, hộp thoại rung lên và sau 1.2s tự sinh đề mới. Pipeline sẽ coi đây là lần thử lại.
 - Thanh trạng thái hiện sai số (ví dụ `Lệch +3px — PASS`, `Sai góc 28° — FAIL`) và số lần PASS/FAIL. Mỗi kết quả cũng được ghi vào Nhật ký.
+- **Mô phỏng khoá sau 4 lần sai liên tiếp** (mặc định bật): giống TikTok, sai liên tiếp 4 lần thì giả lập hiện 🔒 và ngừng ra đề cho đến khi bạn bấm **↻ Đổi đề mới**. Với cấu hình mặc định, tool phải tự dừng sau 3 lần sai, trước khi giả lập bị khoá. Nếu giả lập bị khoá trong lúc tool chạy, nghĩa là giới hạn an toàn đang đặt quá lỏng.
 
 Để chạy test end-to-end:
-1. Đặt **Chế độ = desktop**, tắt **Dry-run**, và xoá ROI nếu đang đặt.
+1. Đặt **Chế độ = desktop**, tắt **Dry-run**, và xoá ROI nếu đang đặt. Tắt **Chỉ báo động**. Nếu máy chưa có OCR, tạm đặt `general.require_prompt_text = false` trong `config.local.json` khi test giả lập, rồi đặt lại `true` trước khi dùng với LIVE Studio thật.
 2. Bấm **Quét 1 lần** hoặc **▶ Bắt đầu tự động**, rồi đừng động vào chuột.
 
 Slide và Rotate được giải bằng OpenCV trên máy. 3D và Icon cần provider có key (Gemini, OpenRouter, ...). Cửa sổ giả lập luôn nằm trên cùng để app chính không che mất hộp thoại khi tool chụp màn hình.
+
+## Chế độ chỉ báo động (mặc định)
+Khi phát hiện treo máy, LIVE Studio hiện hộp **"We have detected inactivity during your current LIVE"** (nền tối, đếm ngược khoảng 5 phút, có câu đố kéo mảnh ghép). Đây là bước TikTok kiểm tra có người đang trực LIVE, nên **phải do người giải**. Không giải kịp thì LIVE bị tắt và TikTok tính là một lần xác minh thất bại. Thất bại nhiều lần sẽ bị khoá LIVE Studio.
+
+Khi bật **Chỉ báo động** (`general.alert_only`, mặc định bật), tool không bao giờ di chuột. Tool chỉ quét cửa sổ LIVE Studio và:
+- kêu bíp `alert.beep_count` lần, lặp lại mỗi `alert.repeat_s` giây (mặc định 30s) chừng nào hộp xác minh còn trên màn hình;
+- gửi thông báo về điện thoại qua **Telegram** (`alert.telegram_bot_token` + `alert.telegram_chat_id`, hoặc biến môi trường `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`): lần đầu phát hiện sẽ gửi kèm ảnh chụp hộp xác minh, lặp lại nhắc bằng chữ mỗi `repeat_s` giây và báo khi hộp xác minh đã đóng. Test kết nối nhanh bằng `python -m core.telegram_alert`.
+- hoặc gửi qua **Webhook báo điện thoại** (`alert.webhook_url`):
+  - `ntfy` (mặc định): cài app ntfy trên điện thoại, đăng ký một topic khó đoán, rồi điền `https://ntfy.sh/<topic>`. Thông báo được gửi với mức ưu tiên khẩn cấp.
+  - `discord`: điền URL webhook của một kênh Discord, đồng thời đặt `alert.webhook_kind = "discord"`.
+- ghi Nhật ký và lưu ảnh `debug/*-verification-raw.png`, để kiểm tra lại lần nhận diện đó.
+
+Cách nhận diện: tìm panel nền tối, phẳng màu, có ảnh và thanh trượt bên dưới. Ngưỡng hiện được chỉnh trên ảnh giả lập. Hãy chụp màn hình thật (PNG) lúc hộp xác minh hiện và chạy **Thử trên ảnh...**: nếu nhận đúng, báo cáo sẽ có dòng `Hộp xác minh LIVE (nền tối)`. Nếu không có, gửi ảnh đó để chỉnh ngưỡng.
+
+## An toàn tài khoản
+Mỗi lần trả lời sai đều bị TikTok tính vào tài khoản. Sai nhiều lần có thể dẫn tới khoá LIVE Studio ("Repeated failure of our verification"). Vì vậy tool có hai lớp chặn:
+- **Chỉ giải khi đọc được đề** (chỉnh trong config: `general.require_prompt_text`, mặc định bật): tool chỉ di chuột khi đọc được câu hỏi của captcha (từ DOM ở chế độ web, hoặc bằng OCR ở chế độ desktop). Trước đây, khung preview game trong LIVE Studio từng bị nhận nhầm là captcha và tool đã kéo chuột lên đó. Nếu máy chưa có OCR, chế độ desktop sẽ không thao tác gì và Nhật ký sẽ báo rõ. Gói `rapidocr-onnxruntime` chỉ hỗ trợ Python < 3.13.
+- **Dừng hẳn sau N lượt sai** (chỉnh trong config: `general.max_failed_episodes`, mặc định 1, tính trong `failure_window_s` = 3600s): khi số lượt đã di chuột mà vẫn thất bại đạt mốc này, vòng lặp dừng, kêu bíp và chờ bạn giải tay. Lượt mà tool bỏ cuộc trước khi di chuột không bị tính.
+- Detector bỏ qua những thanh ngang nằm sát mép trái, phải hoặc dưới của panel. Đó là viền hoặc toolbar của khung preview, không phải thanh trượt captcha. Ảnh mẫu dùng cho test nằm trong `tests/fixtures/not_captcha/`.
 
 ## Tinh chỉnh
 - **Dry-run**: tool chỉ nhận diện và vẽ kế hoạch, không di chuột. Nên bật khi mới thử.

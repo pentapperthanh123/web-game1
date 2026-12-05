@@ -40,6 +40,16 @@ class GeneralConfig:
     dry_run: bool = False
     sound_alert: bool = True
     autostart: bool = False  # start the captcha loop as soon as the window opens
+    # Watch and alarm only, never touch the mouse: LIVE Studio's "detected inactivity" check is TikTok making
+    # sure a person is present, so a person must answer it.
+    alert_only: bool = True
+    # Never touch the mouse unless the captcha's prompt was read (DOM text on web, OCR on desktop). Without it a
+    # bright panel with a picture and a bar under it (e.g. the game preview in LIVE Studio) passed for a captcha.
+    require_prompt_text: bool = True
+    # Stop solving for good after this many failed captcha episodes (ones where the mouse was moved) inside
+    # failure_window_s: every wrong answer counts against the account at TikTok, so a human takes over.
+    max_failed_episodes: int = 1
+    failure_window_s: float = 3600.0
 
 
 @dataclass
@@ -168,6 +178,23 @@ def _legacy_env_provider(api: ApiConfig) -> list[ProviderConfig]:
 
 
 @dataclass
+class AlertConfig:
+    """How the streamer is told a verification is waiting (it ends the LIVE after a 5-minute countdown)."""
+
+    webhook_url: str = ""  # e.g. https://ntfy.sh/<your-secret-topic> or a Discord webhook URL; empty = off
+    webhook_kind: str = "ntfy"  # ntfy | discord | plain
+    repeat_s: float = 30.0  # alarm again this often while the dialog stays on screen
+    beep_count: int = 3
+    telegram_bot_token: str = ""  # from @BotFather; empty = TELEGRAM_BOT_TOKEN env var, both empty = Telegram off
+    telegram_chat_id: str = ""  # your chat / group id; empty = TELEGRAM_CHAT_ID env var
+    telegram_send_photo: bool = True  # attach a snapshot of the dialog to the first alarm of each appearance
+    telegram_notify_closed: bool = True  # also tell Telegram when the dialog is gone
+    keyword_ocr_enabled: bool = True  # read on-screen text and match ALERT_KEYWORDS in alert-only mode
+    keyword_scan_interval_s: float = 5.0  # how often to run full-screen OCR keyword check (5-8s recommended)
+    keyword_cooldown_s: float = 60.0  # minimum seconds between alerts of the same AlertCategory
+
+
+@dataclass
 class DesktopConfig:
     window_title_keyword: str = "TikTok LIVE Studio"
     roi: list[int] | None = None  # [x, y, w, h] in absolute screen pixels
@@ -213,6 +240,7 @@ class AppConfig:
     solver: SolverConfig = field(default_factory=SolverConfig)
     mouse: MouseConfig = field(default_factory=MouseConfig)
     tiktok: TikTokConfig = field(default_factory=TikTokConfig)
+    alert: AlertConfig = field(default_factory=AlertConfig)
     providers: list[ProviderConfig] = field(default_factory=list)
 
     @classmethod
@@ -225,6 +253,7 @@ class AppConfig:
             solver=_build_section(SolverConfig, data.get("solver")),
             mouse=_build_section(MouseConfig, data.get("mouse")),
             tiktok=_build_section(TikTokConfig, data.get("tiktok")),
+            alert=_build_section(AlertConfig, data.get("alert")),
             providers=_parse_providers(data.get(PROVIDERS_KEY)),
         )
         _migrate_legacy_api(config.api, config.providers)
