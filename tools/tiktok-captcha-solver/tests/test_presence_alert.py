@@ -164,6 +164,7 @@ def test_watch_triggers_telegram_on_appearance_and_close() -> None:
         CaptchaPipeline(config, driver, lambda _: None, solvers={}).run(stop)
 
     assert tg_mock.call_count == 2
-    assert tg_mock.call_args_list[0].args[1] == ALERT_MESSAGE
-    assert tg_mock.call_args_list[0].args[2] is not None  # snapshot attached on first detection
+    assert tg_mock.call_args_list[0].args[1].startswith(ALERT_MESSAGE)
+    assert "📐 Vị trí: x=560, y=170" in tg_mock.call_args_list[0].args[1]
+    assert tg_mock.call_args_list[0].args[2] is not None  # annotated snapshot attached on first detection
     assert tg_mock.call_args_list[1].args[1] == ALERT_CLOSED_MESSAGE

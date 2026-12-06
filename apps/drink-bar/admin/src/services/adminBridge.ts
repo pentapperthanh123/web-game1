@@ -34,6 +34,7 @@ import type {
   DrinkBarAdminActionPayload,
   DrinkBarLiveState,
   DrinkBarSyncMessage,
+  GiftStingerId,
   GiftTier,
   IceLevel,
   NormalizedLiveEvent,
@@ -115,7 +116,7 @@ class DrinkBarAdminBridge {
           this.acceptIncomingSnapshot(msg.snapshot);
         } else if (msg.type === 'RELAY_SFX') {
           if (!this.previewIframe) return;
-          sharedSoundEngine.play(msg.kind, msg.tier, msg.danceStyle, msg.pitchScale);
+          sharedSoundEngine.play(msg.kind, msg.tier, msg.danceStyle, msg.pitchScale, msg.danceDurationMs);
         } else if (msg.type === 'RELAY_TTS') {
           if (!this.previewIframe) return;
           handleRelayedTts(msg, (utteranceId) => {
@@ -1027,18 +1028,45 @@ export function triggerGiftLargeSimulation(
   });
 }
 
-/** Admin test for the big-gift shows: one gift worth `coins` (100 golden hour, 500 shop party, 1000 honorary owner). */
-export function triggerGiftSpectacleSimulation(coins: number, preferredName?: string): void {
+/** Admin test for one gift reward rung: the rung's anchor TikTok gift at its coin price (see GIFT_REWARD_LADDER). */
+export function triggerGiftRungSimulation(giftName: string, coins: number, preferredName?: string): void {
   const user = pickGiftDonorProfile('SIMULATOR', preferredName);
   drinkBarAdminBridge.emitLiveEvent({
     type: 'GIFT',
     source: 'SIMULATOR',
     timestamp: Date.now(),
     user,
-    giftName: `Spectacle Test (${coins} Coins)`,
+    giftName,
     coinValue: coins,
     repeatCount: 1,
   });
+}
+
+/** Gap between the ticks of the simulated Rose combo (well inside GIFT_COMBO_RULES.BURST_WINDOW_MS). */
+const ROSE_COMBO_TICK_MS = 80;
+
+/** Admin test for a combo of cheap gifts climbing the ladder: `count` Roses from one viewer, one tick each. */
+export function triggerRoseComboSimulation(count: number, preferredName?: string): void {
+  const user = pickGiftDonorProfile('SIMULATOR', preferredName);
+  for (let i = 1; i <= count; i += 1) {
+    window.setTimeout(() => {
+      drinkBarAdminBridge.emitLiveEvent({
+        type: 'GIFT',
+        source: 'SIMULATOR',
+        timestamp: Date.now(),
+        user,
+        giftName: 'Rose',
+        coinValue: 1,
+        repeatCount: i,
+        isStreakEnd: i === count,
+      });
+    }, (i - 1) * ROSE_COMBO_TICK_MS);
+  }
+}
+
+/** Plays a gift reward sting in the Admin (listening check; the stage plays its own copy on real gifts). */
+export function previewGiftStinger(id: GiftStingerId): void {
+  sharedSoundEngine.playGiftStinger(id);
 }
 
 export function triggerClearHonoraryOwner(): void {

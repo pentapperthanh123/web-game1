@@ -4,6 +4,8 @@ import type {
   BaristaExpression,
   DanceStyle,
   DrinkBarConfig,
+  GiftSpectacleKind,
+  GiftStingerId,
   IdleActionId,
   IdleBaristaPhase,
   LikeMilestoneKind,
@@ -138,10 +140,9 @@ export interface LikeMilestoneSpec {
 /** One like cycle runs 0 → LIKE_CYCLE_MAX hearts; reaching it wraps the counter (remainder kept). */
 export const LIKE_CYCLE_MAX = 1000;
 
-/** Ordered milestone ladder within one like cycle. Nhảy 3/4 stay gift-only on purpose. */
+/** Ordered milestone ladder within one like cycle (500-heart dance temporarily disabled; 1,000 hearts triggers 1 dance). */
 export const LIKE_MILESTONES: readonly LikeMilestoneSpec[] = [
   { kind: 'SPEED_BOOST', threshold: 100 },
-  { kind: 'LIKE_DANCE_1', threshold: 500, danceStyle: 'heart_sway' },
   { kind: 'LIKE_DANCE_2', threshold: LIKE_CYCLE_MAX, danceStyle: 'hay_hay' },
 ];
 
@@ -387,7 +388,7 @@ export const GAMEPLAY_LIMITS = {
   MAX_BREW_DURATION_SEC: 30,
   SHOWCASE_DURATION_MS: 2200,
   RUSH_MIN_SHOWCASE_DURATION_MS: 2200,
-  ORDER_SPAM_COOLDOWN_MS: 5000,
+  ORDER_SPAM_COOLDOWN_MS: 1500,
   ORDER_QUOTA_FULL_NOTICE_COOLDOWN_MS: 15000,
   FLAVOR_SWITCH_COOLDOWN_MS: 4000,
   MODIFIER_UPDATE_COOLDOWN_MS: 3000,
@@ -636,22 +637,123 @@ export const GIFT_COMBO_RULES = {
   BADGE_LINGER_MS: 1600,
 } as const;
 
+/** One rung of the gift reward ladder (see GIFT_REWARD_LADDER). */
+export interface GiftRewardRung {
+  /** 1-based rank. */
+  rank: number;
+  /** Total coins of one gift combo needed for this rung (a TikTok gift price, so one anchor gift reaches it). */
+  minCoins: number;
+  /** Real TikTok gifts priced at this rung, for the Admin and docs (matching uses coins, not names). */
+  anchorGifts: readonly string[];
+  /** Frog cheer length in beats of the music playing (FROG_MASCOT.CHEER.REFERENCE_BPM when no dance plays). */
+  cheerBeats: number;
+  /** Extra sparkle / confetti multiplier of the gift burst (1 = the normal burst). */
+  particleScale: number;
+  /** Audio sting played once when a combo reaches this rung (see shared/giftStingers.ts). */
+  stingerId?: GiftStingerId;
+  /** Big-gift show started by this rung; `honoraryOwnerMs` also puts the donor's name on the shop sign. */
+  spectacle?: { kind: GiftSpectacleKind; durationMs: number; honoraryOwnerMs?: number };
+  /**
+   * Whole dance routines for a gift whose first tick already reaches this rung (Galaxy, Lion arrive as one
+   * tick). Capped by GIFT_DANCE_REPEAT_MAX_MS; brewing pauses while the barista dances.
+   */
+  danceRoutines?: number;
+}
+
 /**
- * Big-gift shows, triggered when one gift combo's total coins reaches `minCoins` (once per combo and rank):
- * - GOLDEN_HOUR: golden light, donor banner, every cup brews at Turbo speed for `durationMs`;
- * - SHOP_PARTY: golden hour + every waiting cup glows, the barista wears a crown and a gold apron, confetti;
- * - HONORARY_OWNER: shop party + the shop sign carries the donor's name for GIFT_SPECTACLE_RULES.HONORARY_OWNER_MS.
+ * Gift reward ladder, anchored on real TikTok gift prices (coins of one combo):
+ * Rose / TikTok / GG / Ice Cream 1, Finger Heart 5, 10-coin gifts, Doughnut 30, Hand Hearts 99-100,
+ * Sunglasses 199 / Corgi 299, Money Gun 500, Galaxy 1,000, Lion 29,999.
+ * Big rewards live in the shows (they never pause brewing); only R8+ dances twice.
  */
-export const GIFT_SPECTACLE_LADDER = [
-  { kind: 'GOLDEN_HOUR', minCoins: 100, durationMs: 60_000 },
-  { kind: 'SHOP_PARTY', minCoins: 200, durationMs: 120_000 },
-  { kind: 'HONORARY_OWNER', minCoins: 500, durationMs: 120_000 },
-] as const;
+export const GIFT_REWARD_LADDER: readonly GiftRewardRung[] = [
+  { rank: 1, minCoins: 1, anchorGifts: ['Rose', 'TikTok', 'GG', 'Ice Cream Cone'], cheerBeats: 8, particleScale: 1 },
+  { rank: 2, minCoins: 5, anchorGifts: ['Finger Heart'], cheerBeats: 8, particleScale: 1 },
+  { rank: 3, minCoins: 10, anchorGifts: ['Drip Brewing'], cheerBeats: 12, particleScale: 1 },
+  { rank: 4, minCoins: 30, anchorGifts: ['Doughnut'], cheerBeats: 16, particleScale: 1.5, stingerId: 'sparkle' },
+  {
+    rank: 5,
+    minCoins: 99,
+    anchorGifts: ['Hand Hearts'],
+    cheerBeats: 16,
+    particleScale: 2,
+    stingerId: 'golden',
+    spectacle: { kind: 'GOLDEN_HOUR', durationMs: 60_000 },
+  },
+  {
+    rank: 6,
+    minCoins: 199,
+    anchorGifts: ['Sunglasses', 'Corgi'],
+    cheerBeats: 16,
+    particleScale: 2,
+    stingerId: 'party',
+    spectacle: { kind: 'SHOP_PARTY', durationMs: 120_000 },
+  },
+  {
+    rank: 7,
+    minCoins: 500,
+    anchorGifts: ['Money Gun'],
+    cheerBeats: 16,
+    particleScale: 2,
+    stingerId: 'crown',
+    spectacle: { kind: 'HONORARY_OWNER', durationMs: 120_000, honoraryOwnerMs: 30 * 60_000 },
+  },
+  {
+    rank: 8,
+    minCoins: 1000,
+    anchorGifts: ['Galaxy'],
+    cheerBeats: 24,
+    particleScale: 2,
+    stingerId: 'galaxy',
+    spectacle: { kind: 'STAR_NIGHT', durationMs: 180_000, honoraryOwnerMs: 30 * 60_000 },
+    danceRoutines: 2,
+  },
+  {
+    rank: 9,
+    minCoins: 29_999,
+    anchorGifts: ['Lion'],
+    cheerBeats: 24,
+    particleScale: 2,
+    stingerId: 'legend',
+    spectacle: { kind: 'LEGEND', durationMs: 300_000, honoraryOwnerMs: 60 * 60_000 },
+    danceRoutines: 2,
+  },
+];
+
+/**
+ * Combos of gifts cheaper than this (per gift, e.g. Rose 1 coin) never climb the reward ladder or grow the gift
+ * effects: their stings, shows, confetti and frog cheer stay at one gift's price. Leaderboard, VIP and order
+ * upgrades still count every coin.
+ */
+export const GIFT_COMBO_REWARD_MIN_UNIT_COINS = 5;
+
+/** Longest gift dance made of repeated routines (one routine stays capped by GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS). */
+export const GIFT_DANCE_REPEAT_MAX_MS = 40_000;
+
+/** Big-gift shows in rank order (derived from GIFT_REWARD_LADDER). */
+export const GIFT_SPECTACLE_LADDER: readonly {
+  kind: GiftSpectacleKind;
+  minCoins: number;
+  durationMs: number;
+  honoraryOwnerMs?: number;
+}[] = GIFT_REWARD_LADDER.flatMap((rung) =>
+  rung.spectacle ? [{ ...rung.spectacle, minCoins: rung.minCoins }] : []
+);
+
+/** Audio stings for the reward ladder. */
+export const GIFT_STINGER_RULES = {
+  /** Dance music / BGM gain while a sting plays. */
+  MUSIC_DUCK_GAIN: 0.4,
+  DUCK_RAMP_SEC: 0.08,
+  /** A sting of the same or lower rank than the one playing is skipped; the lowest sting repeats at most this often. */
+  SAME_RANK_THROTTLE_MS: 3000,
+  /** The show's spoken announcement starts this long before the sting ends. */
+  TTS_OVERLAP_MS: 300,
+} as const;
 
 export const GIFT_SPECTACLE_RULES = {
   /** Repeated shows of the same rank extend the running one, up to this long from its start. */
   MAX_DURATION_MS: 300_000,
-  HONORARY_OWNER_MS: 30 * 60_000,
   /** Golden light / confetti fade in and out over this long. */
   FADE_MS: 700,
   /** Ranks (1-based) from which the party look applies: crown, gold apron, confetti, glowing cups. */
@@ -1029,7 +1131,10 @@ export const FROG_MASCOT = {
   },
   /** Gift cheer: bigger gifts cheer longer and add star eyes, confetti and a faster petal spin. */
   CHEER: {
+    /** Admin test / follow-share cheers; gift cheers last GIFT_REWARD_LADDER `cheerBeats` beats instead. */
     DURATION_MS: { SMALL: 3000, MEDIUM: 3600, LARGE: 4600, SUPER: 6000 },
+    /** Tempo used for gift cheer beats when no dance music plays. */
+    REFERENCE_BPM: 120,
     /** The Admin test previews the LARGE cheer. */
     TEST_TIER: 'LARGE',
     /** Arms blend from the shaker grip to raised over RAMP_IN, and back down over RAMP_OUT. */

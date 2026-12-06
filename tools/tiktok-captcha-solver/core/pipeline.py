@@ -33,7 +33,7 @@ from core.detector import CaptchaDetector
 from core.human_mouse import HumanMouse
 from core.ocr import OptionalOcr
 from core.presence_check import beep, find_presence_check, send_webhook
-from core.telegram_alert import send_telegram_alert
+from core.telegram_alert import annotate_alert_box, format_box_coords, format_screen_info, send_telegram_alert
 from core.types import SOLVABLE_CAPTCHA_TYPES, CaptchaLayout, CaptchaSnapshot, CaptchaType, Classification, SolvePlan
 from drivers.base import CaptchaDriver
 from solvers import create_solver_registry
@@ -218,8 +218,16 @@ class CaptchaPipeline:
                 last_alarm = now
                 self._info(ALERT_MESSAGE, EventKind.FAILED)
                 send_webhook(alert, ALERT_MESSAGE)
-                snapshot = found.frame if is_first_appearance and found is not None else None
-                send_telegram_alert(alert, ALERT_MESSAGE, snapshot)
+                tg_message = ALERT_MESSAGE
+                snapshot: np.ndarray | None = None
+                if found is not None:
+                    fx, fy = int(round(found.origin[0])), int(round(found.origin[1]))
+                    fh, fw = found.frame.shape[:2]
+                    capture_size = (screen.shape[1], screen.shape[0]) if screen is not None else None
+                    tg_message = f"{ALERT_MESSAGE}\n{format_box_coords(fx, fy, fw, fh, capture_size)}"
+                    if is_first_appearance:
+                        snapshot = annotate_alert_box(screen, fx, fy, fw, fh) if screen is not None else found.frame
+                send_telegram_alert(alert, tg_message, snapshot)
                 if self._config.general.sound_alert:
                     beep(alert.beep_count)
 
@@ -254,9 +262,21 @@ class CaptchaPipeline:
         if not tracker.should_alert(match, now):
             return match is not None
         assert match is not None
-        message = format_keyword_alert_message(match)
-        self._info(message, EventKind.DETECTED, preview=screen)
-        send_telegram_alert(alert, message, screen, include_timestamp=False)
+        panel = find_presence_check(screen)
+        if panel is None:
+            candidates = CaptchaDetector().find_all(screen)
+            panel = candidates[0].panel if candidates else None
+        sh, sw = screen.shape[:2]
+        capture_size = (sw, sh)
+        if panel is not None:
+            tg_image = annotate_alert_box(screen, panel.x, panel.y, panel.w, panel.h)
+            location_line = format_box_coords(panel.x, panel.y, panel.w, panel.h, capture_size)
+        else:
+            tg_image = screen
+            location_line = format_screen_info(capture_size) or f"📐 Khung quét: {sw}x{sh}"
+        message = f"{format_keyword_alert_message(match)}\n{location_line}"
+        self._info(message, EventKind.DETECTED, preview=tg_image)
+        send_telegram_alert(alert, message, tg_image, include_timestamp=False)
         send_webhook(alert, message)
         if self._config.general.sound_alert:
             beep(alert.beep_count)

@@ -81,6 +81,34 @@
   animation: guest-bob 2.4s ease-in-out infinite;
 }
 
+/* Guest hit by the Bắn Tim arrow (CUPID_TARGET_RULES.HIT_REACTION_MS = 2.8s): love-struck swoon + rising hearts */
+@keyframes guest-cupid-swoon {
+  0% { transform: rotate(0deg) scale(1); }
+  8% { transform: rotate(-9deg) scale(1.1); }
+  22% { transform: rotate(8deg) scale(1.06); }
+  38% { transform: rotate(-6deg) scale(1.04); }
+  54% { transform: rotate(5deg) scale(1.02); }
+  70% { transform: rotate(-3deg) scale(1.01); }
+  85% { transform: rotate(1.5deg) scale(1); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.animate-guest-cupid-swoon {
+  transform-origin: 50% 100%;
+  animation: guest-cupid-swoon 2.8s ease-in-out both;
+}
+
+@keyframes guest-cupid-heart {
+  0% { opacity: 0; transform: translateY(0px) scale(0.4); }
+  15% { opacity: 1; transform: translateY(-8px) scale(1.15); }
+  100% { opacity: 0; transform: translateY(-56px) scale(0.85); }
+}
+
+.animate-guest-cupid-heart {
+  opacity: 0;
+  animation: guest-cupid-heart 1.4s ease-out both;
+}
+
 @keyframes guest-eager {
   0%,
   100% {

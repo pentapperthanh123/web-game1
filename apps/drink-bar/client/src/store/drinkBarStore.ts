@@ -4,6 +4,7 @@ import {
   DIALOGUE_RULES,
   DRINK_BAR_STORAGE_KEYS,
   GAMEPLAY_LIMITS,
+  GIFT_STINGER_RULES,
   MENU_TAB_MANUAL_HOLD_MS,
   MISHAP_RULES,
   ORDER_STORM,
@@ -59,6 +60,7 @@ import {
   isHotDrinkOrder,
   RECIPE_MAP,
 } from '@shared/recipes';
+import { GIFT_STINGERS } from '@shared/giftStingers';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import type {
   ActiveDrink,
@@ -131,8 +133,9 @@ function schedulePendingDance(
   ) {
     activePendingDancePlan = {
       ...activePendingDancePlan,
+      // Merged plans stay within one dance's cap unless a big gift's repeated routines already exceed it
       durationMs: Math.min(
-        GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS,
+        Math.max(GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS, activePendingDancePlan.durationMs),
         activePendingDancePlan.durationMs + plan.durationMs
       ),
       thanksText: plan.thanksText,
@@ -279,7 +282,11 @@ function runSideEffects(
   onActivatePendingDance?: () => void
 ): void {
   if (effects.sfxToPlay) {
-    drinkBarAudio.play(effects.sfxToPlay, state.danceTier, state.danceStyle);
+    const danceDurationMs =
+      effects.sfxToPlay === 'dance_jingle' && state.danceStartedAt > 0 && state.danceUntil > state.danceStartedAt
+        ? state.danceUntil - state.danceStartedAt
+        : undefined;
+    drinkBarAudio.play(effects.sfxToPlay, state.danceTier, state.danceStyle, 1, danceDurationMs);
   }
   if (
     effects.ttsHint?.kind === 'order' ||
@@ -304,10 +311,22 @@ function runSideEffects(
     effects,
     effects.pendingDance ? onActivatePendingDance : undefined
   );
-  if (effects.spectacle) {
-    drinkBarAudio.play('signature', state.danceTier, state.danceStyle);
-    drinkBarTts.enqueueGiftSpectacle(effects.spectacle.kind, effects.spectacle.nickname, state.config.language);
+  if (effects.stinger) {
+    sharedSoundEngine.playGiftStinger(effects.stinger.id);
   }
+  if (effects.spectacle) {
+    const { kind, nickname } = effects.spectacle;
+    const language = state.config.language;
+    // The announcement starts as the sting ends, so the voice never talks over the fanfare
+    const sting = effects.stinger ? GIFT_STINGERS[effects.stinger.id] : null;
+    const delayMs = sting ? Math.max(0, sting.durationMs - GIFT_STINGER_RULES.TTS_OVERLAP_MS) : 0;
+    if (delayMs > 0) {
+      setTimeout(() => drinkBarTts.enqueueGiftSpectacle(kind, nickname, language), delayMs);
+    } else {
+      drinkBarTts.enqueueGiftSpectacle(kind, nickname, language);
+    }
+  }
+  const burstScale = effects.burstScale ?? 1;
   if (effects.burstKind) {
     const isCompletion =
       effects.burstKind === 'complete' || effects.burstKind === 'signature';
@@ -318,10 +337,11 @@ function runSideEffects(
         drinkParticles.emitBurst(
           effects.burstKind,
           RECIPE_MAP[state.activeDrink.recipeId].accentColor,
-          1
+          1,
+          burstScale
         );
       } else {
-        drinkParticles.emitBurst(effects.burstKind, '#F49E60', 1);
+        drinkParticles.emitBurst(effects.burstKind, '#F49E60', 1, burstScale);
       }
       return;
     }
@@ -335,10 +355,11 @@ function runSideEffects(
       drinkParticles.emitBurst(
         effects.burstKind,
         RECIPE_MAP[state.activeDrink.recipeId].accentColor,
-        1
+        1,
+        burstScale
       );
     } else {
-      drinkParticles.emitBurst(effects.burstKind, '#F48BA3', 1);
+      drinkParticles.emitBurst(effects.burstKind, '#F48BA3', 1, burstScale);
     }
   }
 }
@@ -1968,6 +1989,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         danceTier: s.danceTier,
         danceStyle: s.danceStyle,
         danceSource: s.danceSource,
+        danceDonorUserId: s.danceDonorUserId ?? null,
         ordersSinceMishap: s.ordersSinceMishap,
         pendingDances: s.pendingDances ?? [],
         vipLeaderboard: s.vipLeaderboard ?? [],
@@ -1979,6 +2001,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         socialThanksLog: s.socialThanksLog ?? [],
         giftCheerAt: s.giftCheerAt,
         giftCheerTier: s.giftCheerTier,
+        giftCheerDurationMs: s.giftCheerDurationMs,
         guestBubbles: s.guestBubbles,
         unlockedToppingUserIds: s.unlockedToppingUserIds ?? [],
         vipUsers: s.vipUsers ?? {},

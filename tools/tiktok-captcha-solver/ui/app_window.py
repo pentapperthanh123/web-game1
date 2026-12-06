@@ -35,6 +35,8 @@ from ui.tiktok_panel import TikTokPanel
 LOGGER = logging.getLogger(__name__)
 WINDOW_WIDTH_PX = 460
 WINDOW_HEIGHT_PX = 760
+CONTROL_WINDOW_HEIGHT_PX = 410
+LOG_WINDOW_HEIGHT_PX = 540
 SCREEN_BOTTOM_RESERVE_PX = 70  # taskbar + title bar on laptop/remote screens
 MIN_WINDOW_HEIGHT_PX = 580
 EVENT_POLL_MS = 200
@@ -94,7 +96,7 @@ class AppWindow(ctk.CTk):
         # Fixed size: every CTk widget is canvas-drawn, so a resizable window would
         # redraw ~60 widgets on every pixel of a drag-resize.
         self._window_height = max(MIN_WINDOW_HEIGHT_PX, min(WINDOW_HEIGHT_PX, self.winfo_screenheight() - SCREEN_BOTTOM_RESERVE_PX))
-        self.geometry(f"{WINDOW_WIDTH_PX}x{self._window_height}")
+        self.geometry(f"{WINDOW_WIDTH_PX}x{CONTROL_WINDOW_HEIGHT_PX}")
         self.resizable(False, False)
         self._config = load_config()
         self._events: queue.Queue[PipelineEvent] = queue.Queue()
@@ -109,7 +111,7 @@ class AppWindow(ctk.CTk):
 
         self._tab_switch = ctk.CTkSegmentedButton(
             self,
-            values=[strings.TAB_CONTROL, strings.TAB_SETTINGS],
+            values=[strings.TAB_CONTROL, strings.TAB_SETTINGS, strings.TAB_LOG],
             command=self._switch_tab,
             height=30,
         )
@@ -119,17 +121,21 @@ class AppWindow(ctk.CTk):
         self._control_view = ctk.CTkFrame(self, fg_color="transparent")
         self._control_view.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
         self._control_view.grid_columnconfigure(0, weight=1)
-        self._control_view.grid_rowconfigure(2, weight=1)
 
         self._settings_view = ctk.CTkFrame(self, fg_color="transparent")
         self._settings_view.grid_columnconfigure(0, weight=1)
 
-        # LogPanel created first so TikTokPanel can log into it immediately
-        self._log = LogPanel(self._control_view, on_line=self._show_status)
+        self._log_view = ctk.CTkFrame(self, fg_color="transparent")
+        self._log_view.grid_columnconfigure(0, weight=1)
+        self._log_view.grid_rowconfigure(0, weight=1)
+
+        # LogPanel stays hidden in its own tab by default; status line still shows the latest event.
+        self._log = LogPanel(self._log_view, on_line=self._show_status)
+        self._log.grid(row=0, column=0, sticky="nsew")
+
         self._build_action_panel(self._control_view).grid(row=0, column=0, sticky="ew")
         self._tiktok = TikTokPanel(self._control_view, self._config.tiktok, on_log=self._log.append)
-        self._tiktok.grid(row=1, column=0, sticky="ew", pady=(PAD_PX, PAD_PX))
-        self._log.grid(row=2, column=0, sticky="nsew")
+        self._tiktok.grid(row=1, column=0, sticky="ew", pady=(PAD_PX, 0))
 
         self._settings = SettingsPanel(
             self._settings_view,
@@ -142,6 +148,12 @@ class AppWindow(ctk.CTk):
         self._build_extra_tools(self._settings_view).grid(row=1, column=0, sticky="ew", pady=(PAD_PX, 0))
         self._stats = StatsPanel(self._settings_view)
         self._stats.grid(row=2, column=0, sticky="ew", pady=(PAD_PX, 0))
+
+        self._views: dict[str, tuple[ctk.CTkFrame, int]] = {
+            strings.TAB_CONTROL: (self._control_view, CONTROL_WINDOW_HEIGHT_PX),
+            strings.TAB_SETTINGS: (self._settings_view, self._window_height),
+            strings.TAB_LOG: (self._log_view, min(LOG_WINDOW_HEIGHT_PX, self._window_height)),
+        }
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(EVENT_POLL_MS, self._drain_events)
@@ -203,12 +215,12 @@ class AppWindow(ctk.CTk):
         return bar
 
     def _switch_tab(self, tab: str) -> None:
-        if tab == strings.TAB_SETTINGS:
-            self._control_view.grid_remove()
-            self._settings_view.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
-            return
-        self._settings_view.grid_remove()
-        self._control_view.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
+        target = self._views.get(tab, self._views[strings.TAB_CONTROL])
+        for frame, _height in self._views.values():
+            frame.grid_remove()
+        target_frame, target_height = target
+        target_frame.grid(row=1, column=0, sticky="nsew", padx=PAD_PX, pady=PAD_PX)
+        self.geometry(f"{WINDOW_WIDTH_PX}x{target_height}")
 
     def _show_status(self, line: str) -> None:
         text = line if len(line) <= STATUS_MAX_CHARS else f"{line[:STATUS_MAX_CHARS]}…"

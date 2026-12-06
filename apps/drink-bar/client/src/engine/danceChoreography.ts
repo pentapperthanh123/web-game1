@@ -142,6 +142,21 @@ const APT_POINT = styled(pose(-42, 56, 56, -12, 6, 0.5, 0.5, 0.1, 0.5, 'point'),
   rightHand: 'v_sign', face: 'wink',
 });
 
+/** Left-right mirror of a key pose (hands, hand shapes, lean and tilt swap sides). */
+export function mirrorKeyPose(p: DanceKeyPose): DanceKeyPose {
+  return {
+    ...p,
+    lx: -p.rx,
+    ly: p.ry,
+    rx: -p.lx,
+    ry: p.ly,
+    leftHand: p.rightHand,
+    rightHand: p.leftHand,
+    hipLean: -p.hipLean,
+    tilt: -p.tilt,
+  };
+}
+
 /**
  * Key-pose dances: one entry per count (2 beats each), played in order and looped. Signature counts must match
  * DANCE_CUES (shared/danceCatalog.ts), which the stage effects and the music sync to.
@@ -177,7 +192,7 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     styled(pose(-62, -72, 62, -72, 16, 0, 0, 0, 1, 'punch'), FISTS),
     styled(pose(-46, 58, 60, -56, 7, 0.4, 0.5, 0.12, 0.5, 'point'), { rightHand: 'v_sign', face: 'wink' }),
   ],
-  // Vũ Đạo Idol (YOASOBI "Idol"): 24 unique counts (48 beats = 18s), zero repeated loops!
+  // Vũ Đạo Idol (YOASOBI "Idol"): 24 counts (48 beats = 18s); Act 2 is a different (aegyo) set
   super_spin: [
     IDOL_V_WINK,
     styled(pose(-46, -16, 40, 56, 6, 0.6, -0.5, -0.14, 0.4), { leftHand: 'v_sign', face: 'idol' }),
@@ -201,39 +216,43 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     styled(pose(-48, -68, 48, -68, 13, 0, 0, 0, 1, 'punch'), {
       leftHand: 'v_sign', rightHand: 'v_sign', face: 'happy',
     }),
-    // Encore Concert Act 2 (counts 12..23 — completely new moves!)
-    styled(pose(-30, -82, 30, -82, 7, 0.8, 0, 0, 0.5, 'shake'), {
-      leftHand: 'lightstick', rightHand: 'lightstick', face: 'blush',
+    // Act 2 (counts 12..23): aegyo set, no light sticks and no Act 1 move (see DANCE_CUES.IDOL)
+    // Bunny ears: V-signs on top of the head, little hops
+    styled(pose(-20, -64, 20, -64, 11, 0.5, 0, 0.08, 0.7, 'pump'), {
+      leftHand: 'v_sign', rightHand: 'v_sign', face: 'blush',
     }),
-    styled(pose(-44, 54, 44, -22, 5, 1, 0, 0.1, 0.4, 'wag', true), {
-      leftHand: 'lightstick', rightHand: 'lightstick', face: 'wink',
+    // "Nyan nyan" cat paws by the cheeks, scratching up and down in turn
+    styled(pose(-30, -26, 30, -26, 6, 0.8, 0, 0.1, 0.4, 'seal'), { ...FISTS, face: 'wink' }),
+    // Gwiyomi: fists under the chin, head tilting side to side
+    styled(pose(-13, -4, 13, -4, 5, 0.8, 0, 0.14, 0.3, 'cheeks'), { ...FISTS, face: 'blush' }),
+    // Shy: palms cover the face, then open for a peekaboo on every beat
+    styled(pose(-12, -28, 12, -28, 4, 0.6, 0, 0.08, 0.2, 'clap'), {
+      leftHand: 'palm', rightHand: 'palm', face: 'blush',
     }),
-    styled(pose(-18, 26, 18, 26, 5, 0.7, 0, 0, 0.4, 'roll'), {
-      leftHand: 'lightstick', rightHand: 'lightstick', face: 'happy',
+    // "Ppi ppi": index fingers poke both cheeks
+    styled(pose(-30, -18, 30, -18, 6, 0.7, 0, 0.12, 0.4, 'cheeks'), {
+      leftHand: 'point', rightHand: 'point', face: 'wink',
     }),
-    styled(pose(-42, 54, 54, -56, 6, 0.6, 0.7, 0.12, 0.5, 'wag'), {
-      rightHand: 'lightstick', face: 'wink',
-    }),
-    styled(pose(-54, -56, 42, 54, 6, 0.6, -0.7, -0.12, 0.5, 'wag'), {
-      leftHand: 'lightstick', face: 'idol',
-    }),
-    styled(pose(-26, -72, 26, -72, 8, 0.5, 0, 0, 0.6, 'clap'), {
-      leftHand: 'lightstick', rightHand: 'lightstick', face: 'happy',
-    }),
-    styled(pose(-46, 38, 46, 38, 4, 0.4, 0, -0.06, 0.3, 'shimmy', false, 8), {
-      leftHand: 'lightstick', rightHand: 'lightstick', face: 'blush',
-    }),
-    styled(IDOL_WOTA_SWEEP, { bounce: 12, face: 'idol' }),
-    styled(pose(-64, -14, 64, -14, 6, 0, 0, 0, 0.8, 'spin'), {
-      leftHand: 'lightstick', rightHand: 'lightstick', face: 'idol',
-    }),
-    styled(pose(-34, 24, 34, 24, 7, 0.6, 0, 0, 0.5, 'flick'), {
+    // Blown kiss: hand from the lips out to the camera
+    styled(pose(-40, 56, 30, -22, 6, 0.6, 0.5, 0.12, 0.4, 'point'), { rightHand: 'palm', face: 'wink' }),
+    // Side hop with a cute back kick, hands at the hips
+    styled(pose(-40, 48, 40, 48, 13, 1, 0, 0, 1), { face: 'happy' }),
+    // Turn around, wiggle and peek back over the shoulder
+    styled(HANDS_ON_HIPS_BACK, { move: 'shimmy', face: 'wink' }),
+    // Self hug, swaying
+    styled(pose(28, 40, -28, 46, 4, 1, 0, 0.16, 0.3, 'hug'), { face: 'blush' }),
+    // Double finger hearts popping in turn
+    styled(pose(-34, 22, 34, 22, 7, 0.6, 0, 0, 0.5, 'flick'), {
       leftHand: 'finger_heart', rightHand: 'finger_heart', face: 'wink',
     }),
-    styled(pose(-50, -72, 40, 56, 12, 0.5, -0.5, -0.1, 1, 'pump'), {
-      leftHand: 'lightstick', face: 'wink',
+    // Flower pose: open palms under the chin, knees a little bent
+    styled(pose(-22, -2, 22, -2, 5, 0.6, 0, 0.14, 0.3, 'cheeks', false, 6), {
+      leftHand: 'palm', rightHand: 'palm', face: 'blush',
     }),
-    styled(CUPID_OVERHEAD_HEART, { face: 'idol', bounce: 14, hipLean: 0.4, tilt: 0.1 }),
+    // Finale: small curtsy, finger heart blown to the camera with a wink
+    styled(pose(-42, 56, 22, 4, 14, 0.5, 0.5, 0.14, 0.6, 'point', false, 10), {
+      rightHand: 'finger_heart', face: 'wink',
+    }),
   ],
   // Cưỡi Ngựa (Gangnam Style): 20 unique counts (40 beats = 18.2s), zero repeated loops!
   cuoi_ngua: [

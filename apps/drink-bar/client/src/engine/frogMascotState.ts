@@ -119,7 +119,8 @@ export function resolveFrogCheer(
   nowEpoch: number,
   giftCheerAt: number | undefined,
   giftCheerTier: GiftTier | undefined,
-  dance: FrogDanceInput
+  dance: FrogDanceInput,
+  giftCheerDurationMs?: number
 ): FrogCheerFrame | null {
   if (!frogState.enabled) return null;
   if (getActiveFrogMascotTest(nowEpoch) === 'CHEER') {
@@ -132,7 +133,8 @@ export function resolveFrogCheer(
   let startedAt = 0;
   let endsAt = 0;
   if (giftCheerAt && giftCheerTier) {
-    const giftEndsAt = giftCheerAt + FROG_MASCOT.CHEER.DURATION_MS[giftCheerTier];
+    // Gift cheers last whole beats of the music (giftCheerDurationMs); older snapshots fall back to the tier length
+    const giftEndsAt = giftCheerAt + (giftCheerDurationMs ?? FROG_MASCOT.CHEER.DURATION_MS[giftCheerTier]);
     if (nowEpoch >= giftCheerAt && nowEpoch < giftEndsAt) {
       tier = giftCheerTier;
       startedAt = giftCheerAt;

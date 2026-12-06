@@ -63,9 +63,10 @@ class DrinkBarAudioManager {
     kind: SfxKind,
     tier?: GiftTier,
     danceStyle?: DanceStyle,
-    pitchScale = 1
+    pitchScale = 1,
+    danceDurationMs?: number
   ): void {
-    const playedLocally = soundEngine.play(kind, tier, danceStyle, pitchScale);
+    const playedLocally = soundEngine.play(kind, tier, danceStyle, pitchScale, danceDurationMs);
     if (playedLocally) return;
 
     // If running inside Live Preview iframe (?mirror=1) while browser blocks iframe AudioContext,
@@ -77,6 +78,7 @@ class DrinkBarAudioManager {
         tier,
         danceStyle,
         pitchScale,
+        danceDurationMs,
         timestamp: Date.now(),
       };
       try {

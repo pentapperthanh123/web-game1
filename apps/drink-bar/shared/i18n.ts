@@ -46,6 +46,8 @@ export interface DrinkBarMessages {
   toppingFollowWelcomeSpeech: string;
   bulletinUnlockToast: string;
   regularGuestBadge: string;
+  /** Label under a VIP (gift donor) guest in the queue, like the regular guest badge. */
+  vipGuestBadge: string;
   btnTestJoin: string;
   btnTestFollowerJoin: string;
   btnTestFollow: string;
@@ -212,12 +214,18 @@ export interface DrinkBarMessages {
   spectacleGoldenHour: string;
   spectacleShopParty: string;
   spectacleHonoraryOwner: string;
+  spectacleStarNight: string;
+  spectacleLegend: string;
   /** Shop sign while an honorary owner is named; `{name}` is the donor. */
   honoraryBrandTitle: string;
-  /** Admin test buttons for the big-gift shows. */
-  btnSpectacle100: string;
-  btnSpectacle500: string;
-  btnSpectacle1000: string;
+  /** Admin test buttons for the gift reward ladder (R1..R9, see GIFT_REWARD_LADDER). */
+  giftLadderTitle: string;
+  /** `{rank}` rung number, `{gift}` anchor gift, `{coins}` coin price. */
+  btnGiftRung: string;
+  /** Combo test: `{count}` Roses in one combo. */
+  btnGiftRoseCombo: string;
+  /** Sting preview buttons. */
+  stingerPreviewTitle: string;
   btnClearHonoraryOwner: string;
   /** Shout bubble of the APT. hand-stack dance. */
   danceAptShout: string;
@@ -318,6 +326,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   toppingFollowWelcomeSpeech: '🎉 Welcome Regular Guest! Full Topping unlocked!',
   bulletinUnlockToast: '🎉 Chào mừng Khách Quen {name}! Full Topping unlocked!',
   regularGuestBadge: 'Regular Guest',
+  vipGuestBadge: 'VIP Guest',
   btnTestJoin: '+ Join',
   btnTestFollowerJoin: '+ Regular Join',
   btnTestFollow: 'Sim Follow',
@@ -504,10 +513,13 @@ const EN_MESSAGES: DrinkBarMessages = {
   spectacleGoldenHour: 'GOLDEN HOUR',
   spectacleShopParty: 'SHOP PARTY',
   spectacleHonoraryOwner: 'HONORARY OWNER',
+  spectacleStarNight: 'STAR NIGHT',
+  spectacleLegend: 'LEGEND',
   honoraryBrandTitle: "{name}'S CAFÉ",
-  btnSpectacle100: 'Golden Hour (100 coins)',
-  btnSpectacle500: 'Shop Party (200 coins)',
-  btnSpectacle1000: 'Honorary Owner (500 coins)',
+  giftLadderTitle: 'Gift ladder test (combo coins)',
+  btnGiftRung: 'R{rank} {gift} ({coins})',
+  btnGiftRoseCombo: 'Rose x{count} combo',
+  stingerPreviewTitle: 'Gift sting preview',
   btnClearHonoraryOwner: 'Clear honorary owner',
   danceAptShout: 'APT!',
   danceHayShout: 'HEY!',
@@ -605,6 +617,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   toppingFollowWelcomeSpeech: '🎉 Chào mừng Khách Quen! Full Topping unlocked!',
   bulletinUnlockToast: '🎉 Chào mừng Khách Quen {name}! Full Topping unlocked!',
   regularGuestBadge: 'Khách Quen',
+  vipGuestBadge: 'Khách VIP',
   btnTestJoin: '+ Khách vào',
   btnTestFollowerJoin: '+ Khách Quen vào',
   btnTestFollow: 'Sim Follow',
@@ -791,10 +804,13 @@ const VI_MESSAGES: DrinkBarMessages = {
   spectacleGoldenHour: 'GIỜ VÀNG',
   spectacleShopParty: 'TIỆC CẢ QUÁN',
   spectacleHonoraryOwner: 'CHỦ QUÁN DANH DỰ',
+  spectacleStarNight: 'ĐÊM NGÀN SAO',
+  spectacleLegend: 'HUYỀN THOẠI',
   honoraryBrandTitle: 'QUÁN CỦA {name}',
-  btnSpectacle100: 'Giờ vàng (100 xu)',
-  btnSpectacle500: 'Tiệc cả quán (200 xu)',
-  btnSpectacle1000: 'Chủ quán danh dự (500 xu)',
+  giftLadderTitle: 'Test thang quà (tổng xu combo)',
+  btnGiftRung: 'R{rank} {gift} ({coins} xu)',
+  btnGiftRoseCombo: 'Combo {count} Hoa hồng',
+  stingerPreviewTitle: 'Nghe thử nhạc nấc quà',
   btnClearHonoraryOwner: 'Tắt chủ quán danh dự',
   danceAptShout: 'APT!',
   danceHayShout: 'HÂY!',
@@ -2167,12 +2183,18 @@ export function formatTtsSocialThanksMessage(
 
 /** Announcement when a big-gift show starts. */
 export function formatTtsGiftSpectacleMessage(
-  kind: 'GOLDEN_HOUR' | 'SHOP_PARTY' | 'HONORARY_OWNER',
+  kind: 'GOLDEN_HOUR' | 'SHOP_PARTY' | 'HONORARY_OWNER' | 'STAR_NIGHT' | 'LEGEND',
   nickname: string,
   language: Language
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
   if (language === 'EN') {
+    if (kind === 'STAR_NIGHT') {
+      return `Wow, a galaxy from ${cleanName}! Star night over the whole shop, and ${cleanName} is our honorary owner now!`;
+    }
+    if (kind === 'LEGEND') {
+      return `A legend has arrived! ${cleanName}, thank you so much! This café will remember your name all night long!`;
+    }
     if (kind === 'GOLDEN_HOUR') {
       return `Golden hour, thanks to ${cleanName}! Every drink is brewed double fast for a whole minute!`;
     }
@@ -2180,6 +2202,12 @@ export function formatTtsGiftSpectacleMessage(
       return `Party time! ${cleanName} just threw a party for the whole shop! Every waiting cup gets the glow upgrade!`;
     }
     return `Everyone, please welcome ${cleanName}, our honorary shop owner! This café carries your name now!`;
+  }
+  if (kind === 'STAR_NIGHT') {
+    return `Trời ơi cả dải ngân hà từ ${cleanName}! Đêm ngàn sao cho cả quán, và ${cleanName} là chủ quán danh dự luôn nha!`;
+  }
+  if (kind === 'LEGEND') {
+    return `Huyền thoại xuất hiện rồi cả nhà ơi! Cảm ơn ${cleanName} rất rất nhiều! Cả đêm nay quán mang tên bạn luôn!`;
   }
   if (kind === 'GOLDEN_HOUR') {
     return `Giờ vàng bắt đầu nhờ ${cleanName} nè cả nhà! Một phút pha siêu tốc cho tất cả mọi người luôn!`;

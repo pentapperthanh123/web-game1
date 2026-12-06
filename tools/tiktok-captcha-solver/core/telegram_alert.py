@@ -9,6 +9,7 @@ https://api.telegram.org/bot<token>/getUpdates to read your chat id. Test with: 
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import threading
@@ -34,6 +35,11 @@ PHOTO_MIME_TYPE = "image/jpeg"
 MAX_CAPTION_CHARS = 1024  # Telegram's caption limit; longer text goes out as a plain message instead
 TIMESTAMP_FORMAT = "%H:%M:%S %d/%m/%Y"
 TEST_MESSAGE = "✅ Tool cảnh báo xác minh TikTok LIVE đã kết nối Telegram thành công"
+ALERT_BOX_COLOR_BGR = (0, 215, 255)
+ALERT_BOX_TEXT_BGR = (20, 20, 20)
+ALERT_BOX_THICKNESS_PX = 3
+ALERT_LABEL_FONT_SCALE = 0.55
+ALERT_LABEL_THICKNESS_PX = 2
 
 
 def _read_windows_user_env(name: str) -> str:
@@ -72,6 +78,73 @@ def is_telegram_configured(config: AlertConfig) -> bool:
 
 def with_timestamp(message: str) -> str:
     return f"{message}\n🕒 {time.strftime(TIMESTAMP_FORMAT)}"
+
+
+SM_CXSCREEN = 0
+SM_CYSCREEN = 1
+
+
+def get_screen_size() -> tuple[int, int] | None:
+    """Physical primary monitor resolution (width, height) on Windows, or None."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return None
+    try:
+        width = int(windll.user32.GetSystemMetrics(SM_CXSCREEN))
+        height = int(windll.user32.GetSystemMetrics(SM_CYSCREEN))
+        return (width, height) if width > 0 and height > 0 else None
+    except (AttributeError, OSError):
+        return None
+
+
+def format_screen_info(capture_size: tuple[int, int] | None = None) -> str:
+    monitor = get_screen_size()
+    if monitor is not None and capture_size is not None and monitor != capture_size:
+        return f"🖥️ Màn hình: {monitor[0]}x{monitor[1]} (khung quét {capture_size[0]}x{capture_size[1]})"
+    size = monitor or capture_size
+    if size is None:
+        return ""
+    return f"🖥️ Màn hình: {size[0]}x{size[1]}"
+
+
+def format_box_coords(
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    capture_size: tuple[int, int] | None = None,
+) -> str:
+    line = f"📐 Vị trí: x={x}, y={y}, w={w}, h={h}"
+    screen_line = format_screen_info(capture_size)
+    return f"{line}\n{screen_line}" if screen_line else line
+
+
+def annotate_alert_box(image_bgr: np.ndarray, x: int, y: int, w: int, h: int) -> np.ndarray:
+    """Draw a highlight frame and (x, y, w, h) label on a copy of `image_bgr`."""
+    annotated = image_bgr.copy()
+    img_h, img_w = annotated.shape[:2]
+    x1 = max(0, min(img_w - 1, x))
+    y1 = max(0, min(img_h - 1, y))
+    x2 = max(x1 + 1, min(img_w - 1, x + w))
+    y2 = max(y1 + 1, min(img_h - 1, y + h))
+    cv2.rectangle(annotated, (x1, y1), (x2, y2), ALERT_BOX_COLOR_BGR, ALERT_BOX_THICKNESS_PX)
+    label = f"x={x}, y={y}, {w}x{h}"
+    (text_w, text_h), baseline = cv2.getTextSize(
+        label, cv2.FONT_HERSHEY_SIMPLEX, ALERT_LABEL_FONT_SCALE, ALERT_LABEL_THICKNESS_PX
+    )
+    tag_y = y1 - text_h - baseline - 6 if y1 >= text_h + baseline + 8 else y1
+    cv2.rectangle(annotated, (x1, tag_y), (min(img_w - 1, x1 + text_w + 8), tag_y + text_h + baseline + 6), ALERT_BOX_COLOR_BGR, -1)
+    cv2.putText(
+        annotated,
+        label,
+        (x1 + 4, tag_y + text_h + 2),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        ALERT_LABEL_FONT_SCALE,
+        ALERT_BOX_TEXT_BGR,
+        ALERT_LABEL_THICKNESS_PX,
+        cv2.LINE_AA,
+    )
+    return annotated
 
 
 def encode_jpeg(frame: np.ndarray) -> bytes | None:

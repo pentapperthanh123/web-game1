@@ -2,16 +2,23 @@ import { DRINK_BAR_PALETTE, FROG_MASCOT, STAGE_METRICS } from '@shared/config';
 import { DANCE_CUES } from '@shared/danceCatalog';
 import type { DanceFace, DanceMotion } from './danceChoreography';
 import { drawDanceSparkleStar, drawFloatingHeart, drawShoutBubble } from './drawDanceHands';
-import { isFrogMascotEnabled } from './frogMascotState';
+import { getCupidAim, resolveCupidAimAngle } from './cupidTargets';
 import { drawTalkingMouth } from './talkingMouth';
 
 const OUTLINE = DRINK_BAR_PALETTE.OUTLINE;
 
 /** Signature moments come from DANCE_CUES (shared with the choreography and the music). */
 const CUPID_FX = {
-  /** Arrow flight distance (px) and its heart trail. */
-  ARROW_FLIGHT_PX: 300,
+  /** Hearts in the arrow's trail. */
   ARROW_TRAIL_HEARTS: 5,
+  /** Hearts in the burst where the arrow lands on the cat or a guest. */
+  IMPACT_HEARTS: 6,
+  /** Share of the bow-to-target distance the arrow keeps flying straight along the aim before curving in. */
+  FLIGHT_CURVE_SHARE: 0.45,
+  /** Part of that straight run kept when the target is perpendicular to the aim. */
+  FLIGHT_MIN_REACH_SHARE: 0.35,
+  /** Line segments of the curved speed ribbon. */
+  STREAK_SEGMENTS: 8,
   BOW_HALF_HEIGHT: 30,
   BOW_BULGE: 16,
   HEART_COLORS: ['#F0788C', '#FF5E7E', '#FF8FA3'],
@@ -230,169 +237,225 @@ function easeOutCubic(t: number): number {
   return 1 - u * u * u;
 }
 
-/** Bow held in the left hand, string pulled to the right hand (or straight once released), arrow on the string. */
+/** Reused point for the arrow's flight curve (no per-frame allocation). */
+const cupidFlightPoint = { x: 0, y: 0 };
+
+/** Quadratic Bézier point S -> C -> T at t, written into cupidFlightPoint. */
+function writeCupidFlightPoint(
+  sx: number, sy: number, cx: number, cy: number, tx: number, ty: number, t: number
+): void {
+  const u = 1 - t;
+  cupidFlightPoint.x = u * u * sx + 2 * u * t * cx + t * t * tx;
+  cupidFlightPoint.y = u * u * sy + 2 * u * t * cy + t * t * ty;
+}
+
+/** Arrow (shaft, fletching, heart head pointing forward) drawn at the tip, along `angle`. */
+function drawCupidArrowAt(ctx: CanvasRenderingContext2D, tipX: number, tipY: number, angle: number, length: number): void {
+  ctx.save();
+  ctx.translate(tipX, tipY);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(-length, 0);
+  ctx.lineTo(-6, 0);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#FFE6A8';
+  ctx.stroke();
+  // Fletching at the tail
+  ctx.fillStyle = '#FF8FA3';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-length, 0);
+  ctx.lineTo(-length - 8, -6);
+  ctx.lineTo(-length - 4, 0);
+  ctx.lineTo(-length - 8, 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Heart head: its point (local +y) turned to face the flight direction
+  ctx.rotate(-Math.PI / 2);
+  drawFloatingHeart(ctx, 0, 0, 8.5, '#FF5E7E');
+  ctx.restore();
+}
+
+/**
+ * Bow held in the hand on the target's side (left by default, right when the shot is mirrored), aimed at the
+ * target (the arms turn with it, see drawBartender), string pulled by the other hand. On release the arrow flies
+ * along a curve that leaves the bow straight and ends on the routine's target (see cupidTargets.ts), always
+ * pointing where it flies.
+ */
 function drawCupidBowAndArrow(ctx: CanvasRenderingContext2D, dance: DanceMotion, released: boolean, flightT: number): void {
   const F = CUPID_FX;
-  const bx = dance.leftHandX;
-  const by = dance.leftHandY;
-  const topX = bx + 5;
-  const topY = by - F.BOW_HALF_HEIGHT;
-  const botY = by + F.BOW_HALF_HEIGHT;
-  // String (twangs vibrantly right after release instead of snapping flat)
+  const aim = getCupidAim();
+  const isLeftBow = aim.aimSign < 0;
+  const bx = isLeftBow ? dance.leftHandX : dance.rightHandX;
+  const by = isLeftBow ? dance.leftHandY : dance.rightHandY;
+  const pullX = isLeftBow ? dance.rightHandX : dance.leftHandX;
+  const pullY = isLeftBow ? dance.rightHandY : dance.leftHandY;
+  const aimAngle = resolveCupidAimAngle(bx, by);
+  const ax = Math.cos(aimAngle);
+  const ay = Math.sin(aimAngle);
+
+  // Bow and string in the bow's frame: +x forward (toward the target), the bow limbs along y
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.rotate(aimAngle);
   ctx.lineCap = 'round';
   ctx.strokeStyle = '#FFFDF9';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(topX, topY);
+  ctx.moveTo(-5, -F.BOW_HALF_HEIGHT);
   if (released) {
     const twangDecay = Math.max(0, 1 - flightT * 2.2);
     const twangX = Math.sin(flightT * 44) * 10 * twangDecay;
-    ctx.quadraticCurveTo(topX + twangX, by, topX, botY);
+    ctx.quadraticCurveTo(-5 + twangX, 0, -5, F.BOW_HALF_HEIGHT);
   } else {
-    ctx.lineTo(dance.rightHandX, dance.rightHandY);
-    ctx.lineTo(topX, botY);
+    const dx = pullX - bx;
+    const dy = pullY - by;
+    ctx.lineTo(dx * ax + dy * ay, -dx * ay + dy * ax);
+    ctx.lineTo(-5, F.BOW_HALF_HEIGHT);
   }
   ctx.stroke();
-  // Bow wood: pink arc bulging away from the archer
+  // Bow wood: pink arc bulging toward the target
   ctx.beginPath();
-  ctx.moveTo(topX, topY);
-  ctx.quadraticCurveTo(bx - F.BOW_BULGE, by, topX, botY);
+  ctx.moveTo(-5, -F.BOW_HALF_HEIGHT);
+  ctx.quadraticCurveTo(F.BOW_BULGE, 0, -5, F.BOW_HALF_HEIGHT);
   ctx.lineWidth = 7;
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
   ctx.lineWidth = 4;
   ctx.strokeStyle = '#FF6F91';
   ctx.stroke();
-  drawFloatingHeart(ctx, topX, topY - 2, 4.4, '#FFD166');
-  drawFloatingHeart(ctx, topX, botY + 4, 4.4, '#FFD166');
 
-  // Arrow: nocked on the string, or flying smoothly to hit the frog mascot with a heart + energy trail
-  const frogTargetActive = isFrogMascotEnabled();
-  const impactFlightT = FROG_MASCOT.CUPID_HIT.ARROW_IMPACT_FLIGHT_T;
-  const hasImpactedFrog = released && frogTargetActive && flightT >= impactFlightT;
-  const travelT = frogTargetActive ? Math.min(1, flightT / impactFlightT) : flightT;
-  const startTipX = bx - 22;
-  const targetTipX = frogTargetActive
-    ? FROG_MASCOT.SEAT_X + FROG_MASCOT.CUPID_HIT.ARROW_HIT_OFFSET_X
-    : topX - F.ARROW_FLIGHT_PX - 64;
-  const targetTipY = frogTargetActive
-    ? FROG_MASCOT.SEAT_BASE_Y + FROG_MASCOT.CUPID_HIT.ARROW_HIT_OFFSET_Y
-    : by;
-
-  const tipX = released ? startTipX + (targetTipX - startTipX) * travelT : startTipX;
-  const tipY = released ? by + (targetTipY - by) * travelT : by;
-  const nockX = released ? tipX + 64 : dance.rightHandX;
-  const nockY = released ? tipY + (by - targetTipY) * 0.15 : dance.rightHandY;
-
-  // Muzzle release burst right in front of the bow when the shot fires
+  // Muzzle release burst and speed lines snapping forward off the bow
   if (released && flightT < 0.45) {
     const burstT = flightT / 0.45;
-    const muzzleX = bx - 16;
     ctx.save();
     ctx.globalAlpha *= (1 - burstT) * 0.92;
     ctx.beginPath();
-    ctx.ellipse(muzzleX - burstT * 10, by, 6 + burstT * 12, 16 + burstT * 20, 0, 0, Math.PI * 2);
+    ctx.ellipse(16 + burstT * 10, 0, 6 + burstT * 12, 16 + burstT * 20, 0, 0, Math.PI * 2);
     ctx.lineWidth = 3.2 * (1 - burstT * 0.5);
     ctx.strokeStyle = '#FF7EA8';
     ctx.stroke();
-    // Forward comic speed lines snapping off the bow
-    ctx.lineCap = 'round';
     ctx.lineWidth = 2.4;
     ctx.strokeStyle = '#FFD166';
     for (let i = -1; i <= 1; i += 1) {
-      const sy = by + i * 14;
-      const sx = muzzleX - 8 - burstT * 26;
+      const sx = 24 + burstT * 26;
       ctx.beginPath();
-      ctx.moveTo(sx + 16, sy);
-      ctx.lineTo(sx - 8, sy + i * 4);
+      ctx.moveTo(sx - 16, i * 14);
+      ctx.lineTo(sx + 8, i * 18);
       ctx.stroke();
     }
-    drawDanceSparkleStar(ctx, muzzleX - 10 - burstT * 16, by - 16 - burstT * 8, 5.5 * (1 - burstT * 0.4), '#FFD166');
-    drawDanceSparkleStar(ctx, muzzleX - 12 - burstT * 18, by + 16 + burstT * 8, 4.8 * (1 - burstT * 0.4), '#FF8FA3');
+    drawDanceSparkleStar(ctx, 26 + burstT * 16, -16 - burstT * 8, 5.5 * (1 - burstT * 0.4), '#FFD166');
+    drawDanceSparkleStar(ctx, 28 + burstT * 18, 16 + burstT * 8, 4.8 * (1 - burstT * 0.4), '#FF8FA3');
     ctx.restore();
   }
+  ctx.restore();
+  // Golden hearts on the bow tips, upright on screen
+  drawFloatingHeart(ctx, bx - 5 * ax + F.BOW_HALF_HEIGHT * ay, by - 5 * ay - F.BOW_HALF_HEIGHT * ax, 4.4, '#FFD166');
+  drawFloatingHeart(ctx, bx - 5 * ax - F.BOW_HALF_HEIGHT * ay, by - 5 * ay + F.BOW_HALF_HEIGHT * ax, 4.4, '#FFD166');
 
-  if (released) {
-    const postImpactFade = hasImpactedFrog
-      ? Math.max(0, 1 - (flightT - impactFlightT) / (1 - impactFlightT))
-      : 1;
-    // Glowing pink-gold kinetic speed ribbon behind the arrow
-    const streakStartT = Math.max(0, travelT - 0.52);
-    const streakStartX = startTipX + (targetTipX - startTipX) * streakStartT + 20;
-    const streakStartY = by + (targetTipY - by) * streakStartT;
-    ctx.save();
-    ctx.globalAlpha *= 0.65 * postImpactFade;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(streakStartX, streakStartY);
-    ctx.lineTo(tipX + 18, tipY);
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(255, 126, 168, 0.45)';
-    ctx.stroke();
-    ctx.lineWidth = 3.4;
-    ctx.strokeStyle = '#FFF5B8';
-    ctx.stroke();
-    ctx.restore();
-
-    for (let i = 1; i <= F.ARROW_TRAIL_HEARTS; i += 1) {
-      const lag = i * 0.06;
-      const trailProgress = travelT - lag;
-      if (trailProgress <= 0) continue;
-      const hx = startTipX + (targetTipX - startTipX) * trailProgress + 16;
-      const hy = by + (targetTipY - by) * trailProgress;
-      ctx.save();
-      ctx.globalAlpha *= (1 - i / (F.ARROW_TRAIL_HEARTS + 1)) * postImpactFade;
-      if (i % 2 === 1) {
-        drawFloatingHeart(ctx, hx, hy + Math.sin(i * 1.7) * 6, 4.4 + i * 0.4, F.HEART_COLORS[i % F.HEART_COLORS.length]);
-      } else {
-        drawDanceSparkleStar(ctx, hx, hy - Math.sin(i * 1.7) * 6, 4.2 + i * 0.3, '#FFD166');
-      }
-      ctx.restore();
-    }
-  }
-  if (!hasImpactedFrog) {
-    ctx.save();
-    ctx.globalAlpha *= released ? 1 - Math.max(0, flightT - 0.8) * 5 : 1;
-    ctx.beginPath();
-    ctx.moveTo(nockX, nockY);
-    ctx.lineTo(tipX + 6, tipY);
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = OUTLINE;
-    ctx.stroke();
-    ctx.lineWidth = 2.6;
-    ctx.strokeStyle = '#FFE6A8';
-    ctx.stroke();
-    // Fletching
-    ctx.fillStyle = '#FF8FA3';
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(nockX, nockY);
-    ctx.lineTo(nockX + 8, nockY - 6);
-    ctx.lineTo(nockX + 4, nockY);
-    ctx.lineTo(nockX + 8, nockY + 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.save();
-    ctx.translate(tipX, tipY);
-    ctx.rotate(-Math.PI / 2);
-    drawFloatingHeart(ctx, 0, 0, 8.5, '#FF5E7E');
-    ctx.restore();
-    ctx.restore();
-  }
+  const startTipX = bx + ax * 22;
+  const startTipY = by + ay * 22;
   if (!released) {
-    // Pulsing pastel pink charge glow & sparkles around the nocked heart arrowhead
+    // Nocked arrow from the drawing hand to just past the bow, with a pulsing charge glow on its heart head
+    const nockLength = Math.max(24, (startTipX - pullX) * ax + (startTipY - pullY) * ay);
+    drawCupidArrowAt(ctx, startTipX, startTipY, aimAngle, nockLength);
     ctx.save();
     ctx.globalAlpha *= 0.32 + dance.beatPulse * 0.28;
     ctx.beginPath();
-    ctx.arc(tipX, tipY, 12 + dance.beatPulse * 5, 0, Math.PI * 2);
+    ctx.arc(startTipX, startTipY, 12 + dance.beatPulse * 5, 0, Math.PI * 2);
     ctx.fillStyle = '#FF8FA3';
     ctx.fill();
     ctx.restore();
-    drawDanceSparkleStar(ctx, tipX - 10, tipY - 10, 4.5 + dance.beatPulse * 3.2, '#FFD166');
-    drawDanceSparkleStar(ctx, tipX - 8, tipY + 12, 3.2 + dance.beatPulse * 2.4, '#FF7EB6');
+    drawDanceSparkleStar(ctx, startTipX - 10, startTipY - 10, 4.5 + dance.beatPulse * 3.2, '#FFD166');
+    drawDanceSparkleStar(ctx, startTipX - 8, startTipY + 12, 3.2 + dance.beatPulse * 2.4, '#FF7EB6');
+    return;
   }
+
+  // Flight: leaves the bow straight along the aim, then curves onto the target
+  const impactFlightT = FROG_MASCOT.CUPID_HIT.ARROW_IMPACT_FLIGHT_T;
+  const hasImpacted = flightT >= impactFlightT;
+  const travelT = Math.min(1, flightT / impactFlightT);
+  const targetX = aim.targetX;
+  const targetY = aim.targetY;
+  // Straight run along the aim, shorter when the target is off the aim line (e.g. right below the barista),
+  // so the arrow dips onto it instead of looping wide
+  const dist = Math.hypot(targetX - startTipX, targetY - startTipY);
+  const alignment = dist > 0 ? Math.max(0, ((targetX - startTipX) * ax + (targetY - startTipY) * ay) / dist) : 1;
+  const reach = dist * F.FLIGHT_CURVE_SHARE * (F.FLIGHT_MIN_REACH_SHARE + (1 - F.FLIGHT_MIN_REACH_SHARE) * alignment);
+  const ctrlX = startTipX + ax * reach;
+  const ctrlY = startTipY + ay * reach;
+  writeCupidFlightPoint(startTipX, startTipY, ctrlX, ctrlY, targetX, targetY, travelT);
+  const tipX = cupidFlightPoint.x;
+  const tipY = cupidFlightPoint.y;
+  // Curve tangent = flight direction
+  const tanX = (1 - travelT) * (ctrlX - startTipX) + travelT * (targetX - ctrlX);
+  const tanY = (1 - travelT) * (ctrlY - startTipY) + travelT * (targetY - ctrlY);
+  const flightAngle = tanX === 0 && tanY === 0 ? aimAngle : Math.atan2(tanY, tanX);
+  const postImpactFade = hasImpacted ? Math.max(0, 1 - (flightT - impactFlightT) / (1 - impactFlightT)) : 1;
+
+  // Glowing pink-gold kinetic speed ribbon along the path behind the arrow
+  ctx.save();
+  ctx.globalAlpha *= 0.65 * postImpactFade;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  const streakStartT = Math.max(0, travelT - 0.52);
+  for (let i = 0; i <= F.STREAK_SEGMENTS; i += 1) {
+    writeCupidFlightPoint(
+      startTipX, startTipY, ctrlX, ctrlY, targetX, targetY,
+      streakStartT + ((travelT - streakStartT) * i) / F.STREAK_SEGMENTS
+    );
+    if (i === 0) ctx.moveTo(cupidFlightPoint.x, cupidFlightPoint.y);
+    else ctx.lineTo(cupidFlightPoint.x, cupidFlightPoint.y);
+  }
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = 'rgba(255, 126, 168, 0.45)';
+  ctx.stroke();
+  ctx.lineWidth = 3.4;
+  ctx.strokeStyle = '#FFF5B8';
+  ctx.stroke();
+  ctx.restore();
+
+  for (let i = 1; i <= F.ARROW_TRAIL_HEARTS; i += 1) {
+    const trailProgress = travelT - i * 0.06;
+    if (trailProgress <= 0) continue;
+    writeCupidFlightPoint(startTipX, startTipY, ctrlX, ctrlY, targetX, targetY, trailProgress);
+    ctx.save();
+    ctx.globalAlpha *= (1 - i / (F.ARROW_TRAIL_HEARTS + 1)) * postImpactFade;
+    if (i % 2 === 1) {
+      drawFloatingHeart(ctx, cupidFlightPoint.x, cupidFlightPoint.y + Math.sin(i * 1.7) * 6, 4.4 + i * 0.4, F.HEART_COLORS[i % F.HEART_COLORS.length]);
+    } else {
+      drawDanceSparkleStar(ctx, cupidFlightPoint.x, cupidFlightPoint.y - Math.sin(i * 1.7) * 6, 4.2 + i * 0.3, '#FFD166');
+    }
+    ctx.restore();
+  }
+
+  if (hasImpacted) {
+    // The frog draws the stuck arrow itself; the cat and guests get a heart burst instead
+    if (aim.kind !== 'frog') {
+      drawCupidImpactBurst(ctx, targetX, targetY, (flightT - impactFlightT) / (1 - impactFlightT));
+    }
+    return;
+  }
+  drawCupidArrowAt(ctx, tipX, tipY, flightAngle, 64);
+}
+
+/** Ring of hearts popping out where the arrow lands on the cat or a guest (t: 0..1 after the impact). */
+function drawCupidImpactBurst(ctx: CanvasRenderingContext2D, x: number, y: number, t: number): void {
+  const F = CUPID_FX;
+  ctx.save();
+  ctx.globalAlpha *= 1 - t;
+  const radius = 10 + easeOutCubic(t) * 34;
+  for (let i = 0; i < F.IMPACT_HEARTS; i += 1) {
+    const a = (Math.PI * 2 * i) / F.IMPACT_HEARTS - Math.PI / 2;
+    drawFloatingHeart(ctx, x + Math.cos(a) * radius, y + Math.sin(a) * radius, 4.5 + (1 - t) * 3, F.HEART_COLORS[i % F.HEART_COLORS.length]);
+  }
+  drawDanceSparkleStar(ctx, x, y, 7 * (1 - t) + 2, '#FFD166');
+  ctx.restore();
 }
 
 /** Heart cracked in two halves that drift apart and droop (count 2: "break the heart"). */
@@ -514,10 +577,32 @@ export function drawIdolEffects(ctx: CanvasRenderingContext2D, dance: DanceMotio
       drawDanceSparkleStar(ctx, dance.rightHandX + Math.sign(dx) * (14 + t * 46), dance.rightHandY - 8 - t * 16 + (i - 1.5) * 6, 3 + t * 3, IDOL_FX.STAR_COLORS[i % 3]);
       ctx.restore();
     }
-  } else if (count === Q.CHEEK_COUNT) {
+  } else if (isCount(Q.CHEEK_COUNTS, count)) {
     const pop = twinkle;
     drawFloatingHeart(ctx, cx - 56, headY - 6 - pop * 8, 5 + pop * 3);
     drawFloatingHeart(ctx, cx + 56, headY - 6 - pop * 8, 5 + pop * 3);
+  } else if (isCount(Q.KISS_COUNTS, count)) {
+    // Blown kiss: three hearts drift from the hand toward the camera, growing as they go
+    const dir = Math.sign(dance.rightHandX - cx) || 1;
+    for (let i = 0; i < 3; i += 1) {
+      const t = (dance.countFrac + i / 3) % 1;
+      ctx.save();
+      ctx.globalAlpha *= 1 - t;
+      drawFloatingHeart(ctx, dance.rightHandX + dir * (10 + t * 54), dance.rightHandY - 6 - t * 30 + (i - 1) * 6, 4 + t * 5);
+      ctx.restore();
+    }
+  } else if (count === Q.HEART_FLICK_COUNT) {
+    // A small heart pops over whichever hand flicks on this beat
+    const isLeft = dance.beatIndex % 2 === 0;
+    drawFloatingHeart(
+      ctx,
+      isLeft ? dance.leftHandX : dance.rightHandX,
+      (isLeft ? dance.leftHandY : dance.rightHandY) - 14 - twinkle * 10,
+      4 + twinkle * 3
+    );
+  } else if (isCount(Q.HOP_COUNTS, count)) {
+    drawDanceSparkleStar(ctx, cx - 30, headY - 52 - twinkle * 6, 2.5 + twinkle * 2.5, IDOL_FX.STAR_COLORS[0]);
+    drawDanceSparkleStar(ctx, cx + 30, headY - 52 - twinkle * 6, 2.5 + twinkle * 2.5, IDOL_FX.STAR_COLORS[1]);
   }
   if (dance.spinProgress >= 0) {
     drawSpinRibbons(ctx, cx, headY + 70, dance.spinProgress);

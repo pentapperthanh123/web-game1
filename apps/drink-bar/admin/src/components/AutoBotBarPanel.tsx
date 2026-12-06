@@ -18,7 +18,8 @@ import {
   Unlock,
   UserPlus,
 } from 'lucide-react';
-import { GAMEPLAY_LIMITS } from '@shared/config';
+import { GAMEPLAY_LIMITS, GIFT_REWARD_LADDER } from '@shared/config';
+import { GIFT_STINGER_IDS } from '@shared/giftStingers';
 import { pickVirtualGuestName } from '@shared/virtualGuests';
 import { DrinkProductThumb } from '@shared/DrinkProductThumb';
 import { getDanceDisplayName, getMessages, getPaceLabel } from '@shared/i18n';
@@ -44,7 +45,9 @@ import {
   triggerGiftMediumSimulation,
   triggerClearHonoraryOwner,
   triggerGiftSmallSimulation,
-  triggerGiftSpectacleSimulation,
+  triggerGiftRungSimulation,
+  triggerRoseComboSimulation,
+  previewGiftStinger,
   triggerGiftSuperSimulation,
   triggerJoinSimulation,
   triggerMenuCategorySwitch,
@@ -90,16 +93,21 @@ const QUICK_CHAT_PRESETS: readonly string[] = [
 ];
 
 /** One test button per dance (same order and names as the stage dance board). */
-/** Admin tests for the big-gift shows (see GIFT_SPECTACLE_LADDER). */
-const SPECTACLE_TEST_BUTTONS: readonly {
-  coins: number;
-  labelKey: 'btnSpectacle100' | 'btnSpectacle500' | 'btnSpectacle1000';
-  className: string;
-}[] = [
-  { coins: 100, labelKey: 'btnSpectacle100', className: 'bg-[#FFE799] hover:bg-[#FCDA6A]' },
-  { coins: 200, labelKey: 'btnSpectacle500', className: 'bg-[#FFD1E1] hover:bg-[#FDBBD1]' },
-  { coins: 500, labelKey: 'btnSpectacle1000', className: 'bg-[#F3D5FF] hover:bg-[#E9B9FC]' },
+/** Button tint per gift reward rank (R1..R9, see GIFT_REWARD_LADDER); shows from R5 get warmer colors. */
+const GIFT_RUNG_BUTTON_CLASSES: readonly string[] = [
+  'bg-[#FFFDF9] hover:bg-[#F3ECE6]',
+  'bg-[#FDE0C6] hover:bg-[#FBD1AC]',
+  'bg-[#D9F0F6] hover:bg-[#C3E7F0]',
+  'bg-[#E3F4D7] hover:bg-[#D0EBBE]',
+  'bg-[#FFE799] hover:bg-[#FCDA6A]',
+  'bg-[#FFD1E1] hover:bg-[#FDBBD1]',
+  'bg-[#F3D5FF] hover:bg-[#E9B9FC]',
+  'bg-[#D6D2FF] hover:bg-[#C2BCFF]',
+  'bg-[#FFD24A] hover:bg-[#F5C21E]',
 ];
+
+/** Roses in the combo test: enough to climb R1 -> R4 (Doughnut price) inside one combo. */
+const ROSE_COMBO_TEST_COUNT = 30;
 
 const DANCE_BUTTON_CLASSES: Readonly<Record<DanceStyle, string>> = {
   heart_sway: 'bg-[#FDE0C6] hover:bg-[#FBD1AC] text-[#3B2820]',
@@ -488,17 +496,45 @@ export const AutoBotBarPanel: React.FC<AutoBotBarPanelProps> = ({
           </button>
         </div>
 
-        {/* Big-gift shows: golden hour / shop party / honorary owner */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
-          {SPECTACLE_TEST_BUTTONS.map(({ coins, labelKey, className }) => (
+        {/* Gift reward ladder: one anchor TikTok gift per rung, a cheap-gift combo and the sting previews */}
+        <p className="text-[10.5px] font-black text-[#8A6A5A]">{msg.giftLadderTitle}</p>
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
+          {GIFT_REWARD_LADDER.map((rung) => (
             <button
-              key={coins}
+              key={rung.rank}
               type="button"
-              onClick={() => triggerGiftSpectacleSimulation(coins, viewerName)}
-              className={`bar-btn ${className} px-2 py-1 text-[10.5px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer`}
+              onClick={() => triggerGiftRungSimulation(rung.anchorGifts[0], rung.minCoins, viewerName)}
+              className={`bar-btn ${GIFT_RUNG_BUTTON_CLASSES[rung.rank - 1]} px-1.5 py-1 text-[10px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer`}
             >
-              <Crown className="w-3 h-3 shrink-0 text-[#B57400]" />
-              <span className="truncate">{msg[labelKey]}</span>
+              <Gift className="w-3 h-3 shrink-0 text-[#B57400]" />
+              <span className="truncate">
+                {msg.btnGiftRung
+                  .replace('{rank}', String(rung.rank))
+                  .replace('{gift}', rung.anchorGifts[0])
+                  .replace('{coins}', rung.minCoins.toLocaleString())}
+              </span>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => triggerRoseComboSimulation(ROSE_COMBO_TEST_COUNT, viewerName)}
+            className="bar-btn bg-[#FFE0EC] hover:bg-[#FFCCE0] px-1.5 py-1 text-[10px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Heart className="w-3 h-3 shrink-0 text-[#D6336C]" />
+            <span className="truncate">{msg.btnGiftRoseCombo.replace('{count}', String(ROSE_COMBO_TEST_COUNT))}</span>
+          </button>
+        </div>
+        <p className="text-[10.5px] font-black text-[#8A6A5A]">{msg.stingerPreviewTitle}</p>
+        <div className="grid grid-cols-3 sm:grid-cols-7 gap-1">
+          {GIFT_STINGER_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => previewGiftStinger(id)}
+              className="bar-btn bg-[#FFFDF9] hover:bg-[#F3ECE6] px-1.5 py-1 text-[10px] font-black text-[#3B2820] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Music className="w-3 h-3 shrink-0 text-[#8A6A5A]" />
+              <span className="truncate">{id}</span>
             </button>
           ))}
           <button

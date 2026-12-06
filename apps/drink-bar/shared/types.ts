@@ -469,6 +469,8 @@ export interface PendingDanceItem {
   durationMs: number;
   thanksText: string;
   isManual?: boolean;
+  /** Gift dances: the donor (normalized user id); the Cupid arrow aims at them when they stand on the floor. */
+  donorUserId?: string;
   createdAt: number;
 }
 
@@ -490,10 +492,15 @@ export interface GiftBurst {
   isFinal: boolean;
   /** Highest big-gift show (1-based rank in GIFT_SPECTACLE_LADDER) this combo already started; 0 = none. */
   spectacleRank?: number;
+  /** Highest GIFT_REWARD_LADDER rank this combo already reached (its sting played); 0 = none. */
+  rewardRank?: number;
 }
 
 /** Big-gift shows, by rising price: golden hour, then a party for the whole shop, then an honorary owner. */
-export type GiftSpectacleKind = 'GOLDEN_HOUR' | 'SHOP_PARTY' | 'HONORARY_OWNER';
+export type GiftSpectacleKind = 'GOLDEN_HOUR' | 'SHOP_PARTY' | 'HONORARY_OWNER' | 'STAR_NIGHT' | 'LEGEND';
+
+/** Audio sting of a gift reward rung (files in shared/audio/stinger-<id>.mp3). */
+export type GiftStingerId = 'sparkle' | 'golden' | 'party' | 'crown' | 'galaxy' | 'legend';
 
 /** The big-gift show running on stage (active while now < until). */
 export interface GiftSpectacle {
@@ -574,6 +581,8 @@ export interface DrinkBarLiveState {
   turboUntil?: number;
   danceUntil: number;
   danceSource?: DanceSource;
+  /** Donor of the gift dance playing now (normalized user id); null for like / Admin dances. */
+  danceDonorUserId?: string | null;
   /** Orders served without a mishap since the last one (mishap cooldown). */
   ordersSinceMishap?: number;
   danceStartedAt: number;
@@ -595,6 +604,8 @@ export interface DrinkBarLiveState {
   /** Last gift (time + tier): the sunflower frog mascot cheers for a few seconds after it (synced to every stage). */
   giftCheerAt?: number;
   giftCheerTier?: GiftTier;
+  /** Gift cheer length: the reward rung's beats at the tempo of the music playing when the gift arrived. */
+  giftCheerDurationMs?: number;
   guestBubbles: GuestBubble[];
   unlockedToppingUserIds: string[];
   vipUsers?: Record<string, GiftTier>;
@@ -724,6 +735,8 @@ export type DrinkBarSyncMessage =
       tier?: GiftTier;
       danceStyle?: DanceStyle;
       pitchScale?: number;
+      /** dance_jingle: planned dance length (whole routines). */
+      danceDurationMs?: number;
       timestamp: number;
     }
   | {

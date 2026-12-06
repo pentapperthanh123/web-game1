@@ -14,6 +14,8 @@ export type ThemeCharacterNeckVariant = 'none' | 'noel_scarf' | 'tet_silk_scarf'
 export type ThemeBoardCapVariant = 'none' | 'snow' | 'tet_blossom';
 export type ThemeAmbientParticleVariant = 'none' | 'snow' | 'tet_petals';
 export type ThemeBgmProfile = 'cafe' | 'noel' | 'tet';
+/** Decor on the cup being brewed (straw, coaster, topping cream). */
+export type ThemeCupDecorVariant = 'none' | 'noel';
 
 export interface DrinkBarThemePalette {
   /** Wall & panoramic arch alcove */
@@ -110,6 +112,7 @@ export interface DrinkBarThemeSlots {
   boardCap: ThemeBoardCapVariant;
   ambientParticle: ThemeAmbientParticleVariant;
   bgmProfile: ThemeBgmProfile;
+  cupDecor: ThemeCupDecorVariant;
 }
 
 export interface DrinkBarThemeConfig {
@@ -216,6 +219,7 @@ export const DRINK_BAR_THEMES: Readonly<Record<DrinkBarThemeId, DrinkBarThemeCon
       boardCap: 'none',
       ambientParticle: 'none',
       bgmProfile: 'cafe',
+      cupDecor: 'none',
     },
   },
   noel: {
@@ -309,6 +313,7 @@ export const DRINK_BAR_THEMES: Readonly<Record<DrinkBarThemeId, DrinkBarThemeCon
       boardCap: 'snow',
       ambientParticle: 'snow',
       bgmProfile: 'noel',
+      cupDecor: 'noel',
     },
   },
   tet: {
@@ -402,6 +407,7 @@ export const DRINK_BAR_THEMES: Readonly<Record<DrinkBarThemeId, DrinkBarThemeCon
       boardCap: 'tet_blossom',
       ambientParticle: 'tet_petals',
       bgmProfile: 'tet',
+      cupDecor: 'none',
     },
   },
 };

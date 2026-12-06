@@ -56,6 +56,9 @@ const CONFETTI_COLORS: readonly string[] = [
   '#7FC8D9',
 ];
 
+/** Extra confetti pieces per +1 of a big gift's burst scale (scale 2 = 12 extra pieces). */
+const EXTRA_CONFETTI_PER_SCALE = 12;
+
 function getCupCenterX(cupId: CupStationId): number {
   return cupId === 2 ? CUP2_CX : CUP1_CX;
 }
@@ -89,6 +92,14 @@ export class DrinkBarParticlePool {
         vRot: 0,
       });
     }
+  }
+
+  private countFreeSlots(): number {
+    let free = 0;
+    for (let i = 0; i < this.pool.length; i += 1) {
+      if (!this.pool[i].active) free += 1;
+    }
+    return free;
   }
 
   private acquireSlot(): PooledParticle {
@@ -331,10 +342,43 @@ export class DrinkBarParticlePool {
     }
   }
 
+  /**
+   * Burst over the cup. `scale` > 1 (big gifts, GIFT_REWARD_LADDER particleScale) adds extra confetti, spawned
+   * only into free slots: when the pool is full the extras are dropped, never the particles already flying.
+   */
   public emitBurst(
     burstKind: 'topping' | 'complete' | 'signature' | 'like',
     accentColor: string,
-    cupId: CupStationId = 1
+    cupId: CupStationId = 1,
+    scale = 1
+  ): void {
+    this.emitBaseBurst(burstKind, accentColor, cupId);
+    if (scale > 1 && burstKind !== 'like') this.emitExtraConfetti(cupId, scale);
+  }
+
+  private emitExtraConfetti(cupId: CupStationId, scale: number): void {
+    const cupCx = getCupCenterX(cupId);
+    const extra = Math.min(this.countFreeSlots(), Math.round((scale - 1) * EXTRA_CONFETTI_PER_SCALE));
+    for (let i = 0; i < extra; i += 1) {
+      this.spawn(
+        'confetti',
+        cupId,
+        false,
+        cupCx + (Math.random() - 0.5) * 80,
+        CUP_TOP_Y - 14,
+        (Math.random() - 0.5) * 90,
+        -(70 + Math.random() * 80),
+        4.5 + Math.random() * 2.5,
+        1.5,
+        CONFETTI_COLORS[i % CONFETTI_COLORS.length]
+      );
+    }
+  }
+
+  private emitBaseBurst(
+    burstKind: 'topping' | 'complete' | 'signature' | 'like',
+    accentColor: string,
+    cupId: CupStationId
   ): void {
     const cupCx = getCupCenterX(cupId);
 

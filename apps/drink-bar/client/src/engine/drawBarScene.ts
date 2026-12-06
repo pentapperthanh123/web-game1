@@ -46,6 +46,7 @@ import {
   drawMotionArcs,
   drawRealisticBobaShaker,
 } from './brewEffects';
+import { drawFloatingHeart } from './drawDanceHands';
 import { drawFrogMascot } from './drawFrogMascot';
 import {
   isFrogMascotEnabled,
@@ -252,6 +253,8 @@ export interface BarEquipmentState {
   frogCheer: FrogCheerFrame | null;
   /** Cupid arrow hit swoon animation playing now, null otherwise. */
   frogCupidHit: FrogCupidHitFrame | null;
+  /** Maneki-neko hit by the Cupid arrow: reaction progress 0..1, or -1 when none plays. */
+  catCupidHitT: number;
   /** A brewing mishap is playing (the frog panics while shaking). */
   isMishapActive: boolean;
   /** Active visual concept theme (`default` | `noel`, extensible). */
@@ -303,6 +306,7 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   frogTestMode: null,
   frogCheer: null,
   frogCupidHit: null,
+  catCupidHitT: -1,
   isMishapActive: false,
   themeId: DEFAULT_DRINK_BAR_THEME_ID,
   activeMenuCategory: DRINK_CATEGORIES[0].id,
@@ -728,17 +732,14 @@ function drawNonLoopingAmbientVariation(
   ctx.arc(480, 224, 54 + lampPulse * 6, 0, Math.PI * 2);
   ctx.fill();
 
-  // 3. Occasional drifting cloud / passerby silhouette outside window (8s–20s pause)
+  // 3. Occasional drifting cloud / light wisp outside window (8s–20s pause)
   if (!ambientDriftState.active && elapsedSec >= ambientDriftState.nextTriggerSec) {
     ambientDriftState.active = true;
     ambientDriftState.startSec = elapsedSec;
     ambientDriftState.durationSec = 5.5 + Math.random() * 3.5;
-    ambientDriftState.kind = Math.random() < 0.65 ? 0 : 1;
+    ambientDriftState.kind = 0;
     ambientDriftState.direction = Math.random() < 0.5 ? 1 : -1;
-    ambientDriftState.yOffset =
-      ambientDriftState.kind === 0
-        ? 245 + Math.random() * 45
-        : COUNTER_TOP_Y - 42;
+    ambientDriftState.yOffset = 245 + Math.random() * 45;
   }
 
   if (ambientDriftState.active) {
@@ -753,22 +754,13 @@ function drawNonLoopingAmbientVariation(
       const x = startX + (endX - startX) * progress;
       const fade = Math.sin(progress * Math.PI);
 
-      if (ambientDriftState.kind === 0) {
-        // Soft sunlit cloud / light wisp
-        ctx.fillStyle = `rgba(255, 253, 245, ${(0.22 * fade).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(x, ambientDriftState.yOffset, 24, 0, Math.PI * 2);
-        ctx.arc(x + 20, ambientDriftState.yOffset - 6, 18, 0, Math.PI * 2);
-        ctx.arc(x - 18, ambientDriftState.yOffset + 2, 16, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Distant soft passerby silhouette
-        ctx.fillStyle = `rgba(90, 62, 52, ${(0.08 * fade).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(x, ambientDriftState.yOffset - 18, 12, 0, Math.PI * 2);
-        ctx.ellipse(x, ambientDriftState.yOffset + 12, 16, 26, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Soft sunlit cloud / light wisp
+      ctx.fillStyle = `rgba(255, 253, 245, ${(0.22 * fade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, ambientDriftState.yOffset, 24, 0, Math.PI * 2);
+      ctx.arc(x + 20, ambientDriftState.yOffset - 6, 18, 0, Math.PI * 2);
+      ctx.arc(x - 18, ambientDriftState.yOffset + 2, 16, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -2407,6 +2399,7 @@ export function drawBarCounter(
     equip.danceStyle,
     equip.danceBeatPulse,
     equip.danceBeatPhase,
+    equip.catCupidHitT,
     theme.slots.characterHat,
     theme.slots.characterNeck
   );
@@ -3194,11 +3187,13 @@ function drawManekiNeko(
   danceStyle: DanceStyle | null,
   danceBeatPulse: number,
   danceBeatPhase: number,
+  cupidHitT: number,
   hatVariant: ThemeCharacterHatVariant = 'none',
   neckVariant: ThemeCharacterNeckVariant = 'none'
 ): void {
   const isExcited = excitedProgress > 0.01;
   const isDancing = danceStyle !== null;
+  const isCupidHit = cupidHitT >= 0;
 
   // Smooth squash & bounce: dance BPM locks directly while dancing; otherwise regular excited/idle wave
   let bounceY = 0;
@@ -3233,6 +3228,7 @@ function drawManekiNeko(
   ctx.stroke();
 
   ctx.translate(cx, baseY - 3 + bounceY);
+  if (isCupidHit) ctx.rotate(resolveManekiCupidSwoonAngle(cupidHitT));
   ctx.scale(scaleX, scaleY);
 
   // 2. Cute curved cream tail peeking from right side
@@ -3362,7 +3358,12 @@ function drawManekiNeko(
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = 2.0;
-  if (isExcited) {
+  if (isCupidHit) {
+    // Love-struck: heart eyes pulsing with the swoon
+    const pulse = 1 + Math.sin(cupidHitT * Math.PI * 10) * 0.12;
+    drawFloatingHeart(ctx, -6, -32.5, 3.4 * pulse, '#FF5E7E');
+    drawFloatingHeart(ctx, 6, -32.5, 3.4 * pulse, '#FF5E7E');
+  } else if (isExcited) {
     ctx.beginPath();
     ctx.arc(-6, -32.2, 2.7, Math.PI * 1.12, Math.PI * 1.88, false);
     ctx.stroke();
@@ -3428,6 +3429,37 @@ function drawManekiNeko(
     isDancing ? Math.sin(danceBeatPhase * 0.5) * 0.06 : 0
   );
 
+  ctx.restore();
+
+  if (isCupidHit) drawManekiCupidHearts(ctx, cx, baseY - 3 + bounceY, cupidHitT);
+}
+
+const MANEKI_CUPID_SWOON = {
+  /** Head tilt peak (rad) and its wobble, both fading out over the reaction. */
+  TILT_RAD: 0.22,
+  WOBBLE_CYCLES: 3,
+  HEARTS: 4,
+  HEART_RISE_PX: 46,
+  HEART_COLORS: ['#FF5E7E', '#F0788C', '#FF8FA3'],
+} as const;
+
+/** Dreamy side-to-side swoon after the Cupid hit, fading back to upright. */
+function resolveManekiCupidSwoonAngle(t: number): number {
+  const S = MANEKI_CUPID_SWOON;
+  return Math.sin(t * Math.PI * 2 * S.WOBBLE_CYCLES) * S.TILT_RAD * (1 - t);
+}
+
+/** Small hearts floating up from the cat's head while it swoons. */
+function drawManekiCupidHearts(ctx: CanvasRenderingContext2D, cx: number, baseY: number, t: number): void {
+  const S = MANEKI_CUPID_SWOON;
+  ctx.save();
+  for (let i = 0; i < S.HEARTS; i += 1) {
+    const local = (t * 2 + i / S.HEARTS) % 1;
+    ctx.globalAlpha = Math.sin(local * Math.PI) * (1 - t * 0.6);
+    const x = cx + Math.sin(local * Math.PI * 2 + i * 1.9) * 12 + (i - 1.5) * 7;
+    const y = baseY - 48 - local * S.HEART_RISE_PX;
+    drawFloatingHeart(ctx, x, y, 3.2 + (i % 2) * 1.2, S.HEART_COLORS[i % S.HEART_COLORS.length]);
+  }
   ctx.restore();
 }
 

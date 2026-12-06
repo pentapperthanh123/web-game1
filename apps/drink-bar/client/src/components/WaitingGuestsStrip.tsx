@@ -1,5 +1,5 @@
 import { HOUSE_PICK_BADGE } from '@shared/quickOrder';
-import React, { useState } from 'react';
+import React, { useEffect, useLayoutEffect, useReducer, useState, useSyncExternalStore } from 'react';
 import { Crown, Heart, Sparkles } from 'lucide-react';
 import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
@@ -16,6 +16,12 @@ import { MiniDrinkSvg } from './MiniDrinkSvg';
 import type { CelebratingGuestState, GuestLaneIndex } from '../store/drinkBarStore';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 import { useAvatarSrc } from './useAvatarSrc';
+import {
+  CUPID_TARGET_RULES,
+  getGuestCupidHit,
+  setGuestStageAnchors,
+  subscribeGuestCupidHit,
+} from '../engine/cupidTargets';
 
 interface DisplayGuestSlot {
   id: string;
@@ -882,6 +888,8 @@ interface GuestCharacterViewProps {
   housePickLabel?: string;
   /** Unlocked regular customer badge shown on orders once toppings are unlocked. */
   regularGuestLabel?: string;
+  /** VIP (gift donor) badge label, shown where the regular guest badge goes. */
+  vipGuestLabel?: string;
   isHeadOfQueue?: boolean;
   cupCount?: number;
   isHappy?: boolean;
@@ -893,7 +901,37 @@ interface GuestCharacterViewProps {
   bubbleKey?: string;
   bubblePositionClass?: string;
   keepBubbleVisible?: boolean;
+  /** Hit by the Bắn Tim arrow: start time of the swoon (restarts the hearts), undefined otherwise. */
+  cupidHitAt?: number;
 }
+
+/** Hearts floating up around a guest hit by the Cupid arrow: x offset (px) and start delay (s). */
+const CUPID_HIT_HEARTS: readonly { x: number; delaySec: number; size: number }[] = [
+  { x: -30, delaySec: 0, size: 16 },
+  { x: 26, delaySec: 0.18, size: 13 },
+  { x: -10, delaySec: 0.42, size: 12 },
+  { x: 14, delaySec: 0.7, size: 15 },
+  { x: -24, delaySec: 1.0, size: 11 },
+  { x: 30, delaySec: 1.3, size: 12 },
+];
+
+const GuestCupidHearts: React.FC = () => (
+  <div className="absolute top-[18px] left-1/2 w-0 h-0 z-40" aria-hidden="true">
+    {CUPID_HIT_HEARTS.map((heart) => (
+      <Heart
+        key={`${heart.x}_${heart.delaySec}`}
+        className="absolute text-[#FF5E7E] fill-[#FF5E7E] animate-guest-cupid-heart"
+        strokeWidth={2.2}
+        style={{
+          left: `${heart.x - heart.size / 2}px`,
+          width: `${heart.size}px`,
+          height: `${heart.size}px`,
+          animationDelay: `${heart.delaySec}s`,
+        }}
+      />
+    ))}
+  </div>
+);
 
 const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
   nickname,
@@ -907,6 +945,7 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
   isSignature,
   housePickLabel,
   regularGuestLabel,
+  vipGuestLabel,
   isHeadOfQueue = false,
   cupCount = 1,
   isHappy = false,
@@ -918,7 +957,9 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
   bubbleKey,
   bubblePositionClass = 'top-[6px] -right-[78px]',
   keepBubbleVisible = false,
+  cupidHitAt,
 }) => {
+  const isCupidHit = cupidHitAt !== undefined;
   const bubbleAnimClass = keepBubbleVisible ? 'animate-bubble-pop' : 'animate-guest-bubble';
   return (
     <>
@@ -933,6 +974,8 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
         </div>
       )}
 
+      {isCupidHit && <GuestCupidHearts key={cupidHitAt} />}
+      <div className={`flex flex-col items-center ${isCupidHit ? 'animate-guest-cupid-swoon' : ''}`}>
       <div
         className={`relative flex flex-col items-center ${bobClass}`}
         style={bobDelaySec > 0 ? { animationDelay: `${bobDelaySec}s` } : undefined}
@@ -974,12 +1017,20 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
           isSignature={isSignature}
         />
       </div>
+      </div>
 
-      {(housePickLabel || (!isVip && !hasVipBadge && hasFollowerBadge && regularGuestLabel)) && (
+      {(housePickLabel ||
+        ((isVip || hasVipBadge) && vipGuestLabel) ||
+        (!isVip && !hasVipBadge && hasFollowerBadge && regularGuestLabel)) && (
         <div className="-mt-[6px] mb-[2px] z-10 flex items-center justify-center gap-1 flex-wrap">
           {housePickLabel && (
             <span className="rounded-full border-[1.8px] border-[#3B2820] bg-[#E6EEFF] px-2 py-[1.5px] text-[10px] font-black leading-none text-[#2F4A8A] whitespace-nowrap shadow-[0_1.5px_0_#3B2820]">
               {housePickLabel}
+            </span>
+          )}
+          {(isVip || hasVipBadge) && vipGuestLabel && (
+            <span className="rounded-full border-[1.6px] border-[#3B2820] bg-[#FFF1C2] px-1.5 py-[1.5px] text-[9px] font-black leading-none text-[#8A5A00] whitespace-nowrap shadow-[0_1.5px_0_#3B2820]">
+              ♛ {vipGuestLabel}
             </span>
           )}
           {!isVip && !hasVipBadge && hasFollowerBadge && regularGuestLabel && (
@@ -1381,11 +1432,7 @@ export const WaitingGuestsStrip: React.FC = () => {
   const visibleWaiting = groupedWaiting.slice(0, GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
   const overflowWaiting = groupedWaiting.slice(GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
 
-  const regularGuestBadge = getMessages(language).regularGuestBadge;
-
-  if (!hasActiveCounterCustomer && visibleWaiting.length === 0 && departingGuests.length === 0) {
-    return <EmptyLobbyCard language={language} ordersPaused={ordersPaused} />;
-  }
+  const { regularGuestBadge, vipGuestBadge } = getMessages(language);
 
   const laneRowCounts: [number, number] = [0, 0];
   const guests: (DisplayGuestSlot & { isHappy: boolean; holdingCupColor?: string })[] =
@@ -1452,6 +1499,42 @@ export const WaitingGuestsStrip: React.FC = () => {
         })()
       : null;
 
+  // Bắn Tim targets: tell the canvas where every guest stands (head point, stage px) after each layout
+  useLayoutEffect(() => {
+    const headOffset = CUPID_TARGET_RULES.GUEST_HEAD_OFFSET_Y;
+    const anchors = guests.map((guest) => {
+      const coord = computeLaneFloorCoord(guest.lane, guest.row);
+      return { userKey: guest.userKey, x: coord.left, y: coord.top + headOffset * coord.scale };
+    });
+    if (activeBrewingGuest) {
+      anchors.push({
+        userKey: activeBrewingGuest.userKey,
+        x: CENTER_PICKUP_COORD.left,
+        y: CENTER_PICKUP_COORD.top + headOffset * CENTER_PICKUP_COORD.scale,
+      });
+    }
+    setGuestStageAnchors(anchors);
+  });
+  useEffect(() => () => setGuestStageAnchors([]), []);
+
+  // Swoon of the guest the arrow just hit; re-render once it ends to drop the animation
+  const cupidHit = useSyncExternalStore(subscribeGuestCupidHit, getGuestCupidHit);
+  const [, refreshAfterCupidHit] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!cupidHit) return undefined;
+    const timer = window.setTimeout(refreshAfterCupidHit, CUPID_TARGET_RULES.HIT_REACTION_MS);
+    return () => window.clearTimeout(timer);
+  }, [cupidHit]);
+  const cupidHitUserKey =
+    cupidHit && Date.now() - cupidHit.at < CUPID_TARGET_RULES.HIT_REACTION_MS ? cupidHit.userKey : null;
+  const resolveCupidHitAt = (userKey: string): number | undefined =>
+    cupidHit && userKey === cupidHitUserKey ? cupidHit.at : undefined;
+
+  // After every hook: React needs the same hook order on each render
+  if (!hasActiveCounterCustomer && visibleWaiting.length === 0 && departingGuests.length === 0) {
+    return <EmptyLobbyCard language={language} ordersPaused={ordersPaused} />;
+  }
+
   return (
     <section
       className="absolute inset-0 pointer-events-none z-30"
@@ -1488,7 +1571,9 @@ export const WaitingGuestsStrip: React.FC = () => {
                 isSignature={activeBrewingGuest.isSignature}
                 housePickLabel={activeBrewingGuest.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
                 regularGuestLabel={regularGuestBadge}
+                vipGuestLabel={vipGuestBadge}
                 cupCount={activeBrewingGuest.cupCount}
+                cupidHitAt={resolveCupidHitAt(activeBrewingGuest.userKey)}
               />
             </div>
           </div>
@@ -1531,6 +1616,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                   isSignature={guest.isSignature}
                   housePickLabel={guest.isHousePick ? HOUSE_PICK_BADGE[language] : undefined}
                   regularGuestLabel={regularGuestBadge}
+                  vipGuestLabel={vipGuestBadge}
                   isHeadOfQueue={guest.isHeadOfQueue}
                   cupCount={guest.cupCount}
                   isHappy={guest.isHappy}
@@ -1541,6 +1627,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                   bubbleKey={guest.bubbleKey}
                   bubblePositionClass={resolveBubblePositionClass(coord.left)}
                   keepBubbleVisible={idx < 2}
+                  cupidHitAt={resolveCupidHitAt(guest.userKey)}
                 />
               </div>
             </div>

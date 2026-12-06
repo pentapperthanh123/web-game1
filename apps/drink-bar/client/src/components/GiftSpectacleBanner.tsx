@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, PartyPopper, Sparkles, type LucideIcon } from 'lucide-react';
+import { Crown, Gem, PartyPopper, Sparkles, Star, type LucideIcon } from 'lucide-react';
+import { resolveSpectacleHitMs } from '@shared/giftStingers';
 import { getMessages } from '@shared/i18n';
 import type { GiftSpectacleKind } from '@shared/types';
 import { useDrinkBarStore } from '../store/drinkBarStore';
@@ -7,13 +8,22 @@ import { useDrinkBarStore } from '../store/drinkBarStore';
 /** Countdown refresh while a big-gift show runs. */
 const COUNTDOWN_TICK_MS = 500;
 
-const SPECTACLE_LOOK: Record<GiftSpectacleKind, { Icon: LucideIcon; pillClass: string; titleKey: 'spectacleGoldenHour' | 'spectacleShopParty' | 'spectacleHonoraryOwner' }> = {
+type SpectacleTitleKey =
+  | 'spectacleGoldenHour'
+  | 'spectacleShopParty'
+  | 'spectacleHonoraryOwner'
+  | 'spectacleStarNight'
+  | 'spectacleLegend';
+
+const SPECTACLE_LOOK: Record<GiftSpectacleKind, { Icon: LucideIcon; pillClass: string; titleKey: SpectacleTitleKey }> = {
   GOLDEN_HOUR: { Icon: Sparkles, pillClass: 'bg-[#FFE799] text-[#7A4A00]', titleKey: 'spectacleGoldenHour' },
   SHOP_PARTY: { Icon: PartyPopper, pillClass: 'bg-[#FFD1E1] text-[#9E1F55]', titleKey: 'spectacleShopParty' },
   HONORARY_OWNER: { Icon: Crown, pillClass: 'bg-[#F3D5FF] text-[#6B1F8A]', titleKey: 'spectacleHonoraryOwner' },
+  STAR_NIGHT: { Icon: Star, pillClass: 'bg-[#2B2260] text-[#FFE799]', titleKey: 'spectacleStarNight' },
+  LEGEND: { Icon: Gem, pillClass: 'bg-[#FFD24A] text-[#5A2D00]', titleKey: 'spectacleLegend' },
 };
 
-/** Ribbon under the header while a big-gift show runs: "GIỜ VÀNG · Lan · 45s". */
+/** Ribbon under the header while a big-gift show runs: "GIỜ VÀNG · Lan · 45s". Pops on the sting's hit. */
 export const GiftSpectacleBanner: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
   const spectacle = useDrinkBarStore((s) => s.giftSpectacle ?? null);
@@ -27,10 +37,17 @@ export const GiftSpectacleBanner: React.FC = () => {
       setNowMs(tickNow);
       if (tickNow >= spectacle.until) window.clearInterval(timer);
     }, COUNTDOWN_TICK_MS);
-    return () => window.clearInterval(timer);
+    // Exact re-render at the sting's hit (the countdown tick alone could pop up to half a second late)
+    const hitDelayMs = spectacle.startedAt + resolveSpectacleHitMs(spectacle.kind) - Date.now();
+    const hitTimer = hitDelayMs > 0 ? window.setTimeout(() => setNowMs(Date.now()), hitDelayMs) : undefined;
+    return () => {
+      window.clearInterval(timer);
+      if (hitTimer !== undefined) window.clearTimeout(hitTimer);
+    };
   }, [spectacle]);
 
   if (!spectacle || nowMs >= spectacle.until) return null;
+  if (nowMs < spectacle.startedAt + resolveSpectacleHitMs(spectacle.kind)) return null;
   const msg = getMessages(language);
   const look = SPECTACLE_LOOK[spectacle.kind];
   const Icon = look.Icon;

@@ -128,9 +128,12 @@ import {
   DANCE_KEY_POSE_TIMING,
   DANCE_KEY_POSES,
   DANCE_MOVE_TUNING,
+  mirrorKeyPose,
   type DanceFace,
+  type DanceKeyPose,
   type DanceMotion,
 } from './danceChoreography';
+import { getCupidAim, resolveCupidAimAngle, wrapAngleRad } from './cupidTargets';
 import {
   applySignatureMoveMotion,
   evaluateLangLaChoreography,
@@ -883,6 +886,27 @@ export function resolveTargetBaristaX(
   return BARISTA_CENTER_X;
 }
 
+/** Bắn Tim draw / release counts mirrored once (bow in the right hand) for targets right of the barista. */
+const CUPID_MIRRORED_POSES: ReadonlyMap<number, DanceKeyPose> = new Map(
+  [DANCE_CUES.CUPID.DRAW_COUNT, DANCE_CUES.CUPID.RELEASE_COUNT].flatMap((count) => {
+    const p = DANCE_KEY_POSES.heart_sway?.[count];
+    return p ? [[count, mirrorKeyPose(p)] as const] : [];
+  })
+);
+
+function resolveKeyPose(poses: readonly DanceKeyPose[], index: number, isCupidMirrored: boolean): DanceKeyPose {
+  return (isCupidMirrored && CUPID_MIRRORED_POSES.get(index)) || poses[index];
+}
+
+/** Direction of the bow arm in the authored draw pose (left / mirrored right), the zero of the aim rotation. */
+const CUPID_BOW_POSE = DANCE_KEY_POSES.heart_sway?.[DANCE_CUES.CUPID.DRAW_COUNT];
+const CUPID_BOW_BASE_ANGLE_LEFT = CUPID_BOW_POSE ? Math.atan2(CUPID_BOW_POSE.ly, CUPID_BOW_POSE.lx) : Math.PI;
+const CUPID_BOW_BASE_ANGLE_RIGHT = CUPID_BOW_POSE ? Math.atan2(CUPID_BOW_POSE.ly, -CUPID_BOW_POSE.lx) : 0;
+
+function isCupidBowCount(index: number): boolean {
+  return index === DANCE_CUES.CUPID.DRAW_COUNT || index === DANCE_CUES.CUPID.RELEASE_COUNT;
+}
+
 // One beat = PI radians of beat phase; tempo comes from the dance catalog (same as the music track)
 const DANCE_BPM_OMEGA: Readonly<Record<DanceStyle, number>> = Object.fromEntries(
   DANCE_CATALOG.map((entry) => [entry.style, (entry.bpm / 60) * Math.PI])
@@ -1349,8 +1373,10 @@ function populatePatternDanceTargets(
   const countFrac = countPos - count;
   const beatInCount = Math.floor(countFrac * T.BEATS_PER_COUNT);
   const poseCount = count % poses.length;
-  const cur = poses[poseCount];
-  const prev = count === 0 ? cur : poses[(count - 1) % poses.length];
+  // Bắn Tim: the bow turns toward the arrow's target, so the draw / release counts mirror for right targets
+  const isCupidMirrored = style === 'heart_sway' && getCupidAim().aimSign > 0;
+  const cur = resolveKeyPose(poses, poseCount, isCupidMirrored);
+  const prev = count === 0 ? cur : resolveKeyPose(poses, (count - 1) % poses.length, isCupidMirrored);
   const glide = clamp01(countFrac / T.GLIDE_SHARE);
   const g = glide * glide * (3 - 2 * glide);
   const absBeat = Math.abs(beatSin);
@@ -1513,13 +1539,22 @@ function populatePatternDanceTargets(
         hipLean = (isRightRaised ? 1 : -1) * M.PIKKI_HIP_LEAN * m;
         break;
       }
+      // The drawing hand is the right one, or the left one when the shot is mirrored toward a right target
       case 'draw':
-        rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX * m;
+        if (isCupidMirrored) lx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX * m;
+        else rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX * m;
         break;
       case 'release':
         if (countFrac >= DANCE_CUES.CUPID.RELEASE_AT) {
-          rx += M.RELEASE_SNAP_PX;
-          ry -= M.RELEASE_SNAP_PX * 0.4;
+          if (isCupidMirrored) {
+            lx -= M.RELEASE_SNAP_PX;
+            ly -= M.RELEASE_SNAP_PX * 0.4;
+          } else {
+            rx += M.RELEASE_SNAP_PX;
+            ry -= M.RELEASE_SNAP_PX * 0.4;
+          }
+        } else if (isCupidMirrored) {
+          lx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX;
         } else {
           rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX;
         }
@@ -1555,6 +1590,25 @@ function populatePatternDanceTargets(
 
   const cx = BARISTA_CENTER_X + target.swayX;
   const torsoY = BARISTA_TORSO_Y + target.bounceY;
+  if (style === 'heart_sway') {
+    // Bắn Tim: both arms turn around the torso so the bow points at the target (also up / down)
+    const prevIndex = count === 0 ? poseCount : (count - 1) % poses.length;
+    const isCurBow = isCupidBowCount(poseCount);
+    const isPrevBow = isCupidBowCount(prevIndex);
+    const aimWeight = isCurBow && isPrevBow ? 1 : isCurBow ? g : isPrevBow ? 1 - g : 0;
+    if (aimWeight > 0) {
+      const base = isCupidMirrored ? CUPID_BOW_BASE_ANGLE_RIGHT : CUPID_BOW_BASE_ANGLE_LEFT;
+      const rot = wrapAngleRad(resolveCupidAimAngle(cx, torsoY) - base) * aimWeight;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const nlx = lx * cos - ly * sin;
+      ly = lx * sin + ly * cos;
+      lx = nlx;
+      const nrx = rx * cos - ry * sin;
+      ry = rx * sin + ry * cos;
+      rx = nrx;
+    }
+  }
   setHandTargets(cx + lx * turnScaleX, torsoY + ly, cx + rx * turnScaleX, torsoY + ry);
   const isRaised = ly < 0 || ry < 0;
   setElbowBias(isRaised ? 16 : 12, isRaised ? 10 : 14);

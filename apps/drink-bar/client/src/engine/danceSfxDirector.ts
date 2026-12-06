@@ -231,9 +231,29 @@ export class DanceSfxDirector {
       playSfx('dance_heart_pop', beatInCount === 0 ? 1.08 : 1.22);
       return;
     }
-    if (count === Q.CHEEK_COUNT) {
+    if (includesCount(Q.CHEEK_COUNTS, count)) {
       playSfx('dance_boing_hop', beatInCount === 0 ? 1.15 : 1.26);
       return;
+    }
+    if (includesCount(Q.HOP_COUNTS, count)) {
+      playSfx('dance_boing_hop', beatInCount === 0 ? 1.05 : 1.18);
+      return;
+    }
+    if (count === Q.CAT_PAW_COUNT) {
+      playSfx('dance_meow', beatInCount === 0 ? 1.1 : 1.24);
+      return;
+    }
+    if (count === Q.SHY_COUNT && beatInCount === 1) {
+      playSfx('dance_sparkle', 1.3);
+      return;
+    }
+    if (count === Q.HEART_FLICK_COUNT) {
+      playSfx('dance_heart_pop', beatInCount === 0 ? 1.12 : 1.28);
+      return;
+    }
+    if (includesCount(Q.KISS_COUNTS, count) && beatInCount === 0) {
+      playSfx('dance_heart_pop', 0.96);
+      if (count !== Q.FINALE_COUNTS[1]) return;
     }
     if (includesCount(Q.WOTA_COUNTS, count)) {
       playSfx('dance_swish', beatInCount === 0 ? 0.96 : 1.16);

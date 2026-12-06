@@ -6,6 +6,7 @@ WINDOW_TITLE = "TikTok Captcha Solver — Studio Web & LIVE Studio"
 
 TAB_CONTROL = "⚡ Điều khiển"
 TAB_SETTINGS = "⚙️ Cấu hình"
+TAB_LOG = "📜 Nhật ký"
 SECTION_SETTINGS = "⚙️ Cấu hình"
 SECTION_CONTROLS = "🎛️ Điều khiển"
 BUTTON_COMPACT = "⇤ Thu gọn"
