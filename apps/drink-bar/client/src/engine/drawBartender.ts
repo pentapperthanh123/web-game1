@@ -8133,14 +8133,34 @@ function drawHandCircle(ctx: CanvasRenderingContext2D, x: number, y: number): vo
   drawChibiHand(ctx, x, y, Math.PI / 2, fallbackSide);
 }
 
-const SPEECH_BANNER_FIXED_WIDTH = 196;
-/** Banner widens up to this to show longer lines in full (stays clear of the side wall boards). */
-const SPEECH_BANNER_MAX_WIDTH = 330;
-const SPEECH_BANNER_PAD_X = 10;
-const SPEECH_BANNER_HEIGHT = 23;
-const SPEECH_BANNER_TOP_Y = 97;
-const SPEECH_BANNER_RADIUS = 11;
-const SPEECH_BANNER_ELLIPSIS = '...';
+const SPEECH_BANNER_STYLE = {
+  MIN_WIDTH: 200,
+  /** Keeps x >= 253 and x + w <= 467 so there is a >= 7px gap from both pendant lamp cords (x=246, 474). */
+  MAX_WIDTH: 214,
+  PAD_X: 14,
+  HEIGHT: 32,
+  TOP_Y: 91,
+  RADIUS: 15,
+  OUTLINE_WIDTH: 2.2,
+  TAIL_HALF_W: 6,
+  TAIL_H: 5.5,
+  SHADOW_OFFSET_Y: 3,
+  SHADOW_COLOR: 'rgba(59, 40, 32, 0.16)',
+  TEXT_FONT: '800 13px "Nunito", "Fredoka", sans-serif',
+  ELLIPSIS: '...',
+  CHARM_INSET_X: 10,
+  CHARM_SIZE: 4,
+  CHARM_EXTRA_PAD: 12,
+  NORMAL_GRAD_TOP: '#FFFDF9',
+  NORMAL_GRAD_BOTTOM: '#FFF1F6',
+  NORMAL_STITCH: 'rgba(244, 139, 163, 0.55)',
+  THANKS_GRAD_TOP: '#FFF8FB',
+  THANKS_GRAD_BOTTOM: '#FFE2ED',
+  THANKS_STITCH: 'rgba(232, 74, 111, 0.5)',
+  GOLD_GRAD_TOP: '#FFF9D8',
+  GOLD_GRAD_BOTTOM: '#FFE296',
+  GOLD_STITCH: 'rgba(217, 149, 38, 0.65)',
+} as const;
 
 function fitBannerTextWithEllipsis(
   ctx: CanvasRenderingContext2D,
@@ -8155,16 +8175,16 @@ function fitBannerTextWithEllipsis(
   let endIdx = chars.length;
   while (endIdx > 1) {
     endIdx -= 1;
-    const candidate = `${chars.slice(0, endIdx).join('').trimEnd()}${SPEECH_BANNER_ELLIPSIS}`;
+    const candidate = `${chars.slice(0, endIdx).join('').trimEnd()}${SPEECH_BANNER_STYLE.ELLIPSIS}`;
     if (ctx.measureText(candidate).width <= maxWidth) {
       return candidate;
     }
   }
-  return SPEECH_BANNER_ELLIPSIS;
+  return SPEECH_BANNER_STYLE.ELLIPSIS;
 }
 
 // Nunito first: Fredoka has no Vietnamese glyphs
-const SUBTITLE_FONT = '800 10.5px "Nunito", "Fredoka", sans-serif';
+const SUBTITLE_FONT = SPEECH_BANNER_STYLE.TEXT_FONT;
 const SUBTITLE_SPOKEN_COLOR = '#3B2820';
 const SUBTITLE_CURRENT_COLOR = '#E84A6F';
 const SUBTITLE_UPCOMING_COLOR = 'rgba(59, 40, 32, 0.42)';
@@ -8208,6 +8228,118 @@ function layoutSubtitleWindow(maxW: number, activeIndex: number): void {
   subtitleLayout.forIndex = activeIndex;
 }
 
+function resolveSpeechBubblePalette(
+  isHighlightTier: boolean,
+  isThanksLine: boolean
+): { top: string; bottom: string; stitch: string; charmColor: string } {
+  if (isHighlightTier) {
+    return {
+      top: SPEECH_BANNER_STYLE.GOLD_GRAD_TOP,
+      bottom: SPEECH_BANNER_STYLE.GOLD_GRAD_BOTTOM,
+      stitch: SPEECH_BANNER_STYLE.GOLD_STITCH,
+      charmColor: '#F59E0B',
+    };
+  }
+  if (isThanksLine) {
+    return {
+      top: SPEECH_BANNER_STYLE.THANKS_GRAD_TOP,
+      bottom: SPEECH_BANNER_STYLE.THANKS_GRAD_BOTTOM,
+      stitch: SPEECH_BANNER_STYLE.THANKS_STITCH,
+      charmColor: '#F48BA3',
+    };
+  }
+  return {
+    top: SPEECH_BANNER_STYLE.NORMAL_GRAD_TOP,
+    bottom: SPEECH_BANNER_STYLE.NORMAL_GRAD_BOTTOM,
+    stitch: SPEECH_BANNER_STYLE.NORMAL_STITCH,
+    charmColor: '#F7C95B',
+  };
+}
+
+function drawBubbleSparkleCharm(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string): void {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r);
+  ctx.quadraticCurveTo(cx, cy, cx + r, cy);
+  ctx.quadraticCurveTo(cx, cy, cx, cy + r);
+  ctx.quadraticCurveTo(cx, cy, cx - r, cy);
+  ctx.quadraticCurveTo(cx, cy, cx, cy - r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Shared chibi café speech bubble with gradient fill, dashed inner stitch, glossy rim and tail. */
+function drawSpeechBubbleShell(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  isHighlightTier: boolean,
+  isThanksLine: boolean
+): void {
+  const S = SPEECH_BANNER_STYLE;
+  const palette = resolveSpeechBubblePalette(isHighlightTier, isThanksLine);
+  const tailCx = STAGE_WORK_CENTER_X;
+  const bottomY = y + h;
+
+  // Drop shadow
+  roundedRectPath(ctx, x, y + S.SHADOW_OFFSET_Y, w, h, S.RADIUS);
+  ctx.fillStyle = S.SHADOW_COLOR;
+  ctx.fill();
+
+  // Main body gradient
+  const grad = ctx.createLinearGradient(0, y, 0, bottomY);
+  grad.addColorStop(0, palette.top);
+  grad.addColorStop(1, palette.bottom);
+  roundedRectPath(ctx, x, y, w, h, S.RADIUS);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.lineWidth = S.OUTLINE_WIDTH;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+
+  // Cute downward speech tail
+  ctx.beginPath();
+  ctx.moveTo(tailCx - S.TAIL_HALF_W, bottomY - 1);
+  ctx.lineTo(tailCx, bottomY + S.TAIL_H);
+  ctx.lineTo(tailCx + S.TAIL_HALF_W, bottomY - 1);
+  ctx.closePath();
+  ctx.fillStyle = palette.bottom;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(tailCx - S.TAIL_HALF_W, bottomY);
+  ctx.lineTo(tailCx, bottomY + S.TAIL_H);
+  ctx.lineTo(tailCx + S.TAIL_HALF_W, bottomY);
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = S.OUTLINE_WIDTH;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Glossy top inner rim
+  roundedRectPath(ctx, x + 8, y + 2, w - 16, 4.5, 2.25);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.fill();
+
+  // Dashed pastel stitch inside the bubble
+  ctx.save();
+  ctx.setLineDash([2, 3.5]);
+  ctx.lineCap = 'round';
+  roundedRectPath(ctx, x + 3.5, y + 3.5, w - 7, h - 7, S.RADIUS - 3.5);
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = palette.stitch;
+  ctx.stroke();
+  ctx.restore();
+
+  // Corner sparkle accents on thank-you & highlight bubbles
+  if (isThanksLine || isHighlightTier) {
+    drawBubbleSparkleCharm(ctx, x + S.CHARM_INSET_X, y + h * 0.5, S.CHARM_SIZE, palette.charmColor);
+    drawBubbleSparkleCharm(ctx, x + w - S.CHARM_INSET_X, y + h * 0.5, S.CHARM_SIZE, palette.charmColor);
+  }
+}
+
 /** Karaoke bubble: spoken words dark, the current word pink, upcoming words faded. */
 function drawSpokenSubtitleBanner(
   ctx: CanvasRenderingContext2D,
@@ -8215,9 +8347,10 @@ function drawSpokenSubtitleBanner(
   tier: GiftTier
 ): void {
   if (subtitle.words.length === 0) return;
+  const S = SPEECH_BANNER_STYLE;
   ctx.save();
   ctx.font = SUBTITLE_FONT;
-  const maxTextW = SPEECH_BANNER_MAX_WIDTH - SPEECH_BANNER_PAD_X * 2;
+  const maxTextW = S.MAX_WIDTH - S.PAD_X * 2;
   if (subtitleLayout.lineId !== subtitle.lineId) {
     subtitleLayout.lineId = subtitle.lineId;
     subtitleLayout.widths = subtitle.words.map((word) => ctx.measureText(word).width);
@@ -8228,25 +8361,18 @@ function drawSpokenSubtitleBanner(
     layoutSubtitleWindow(maxTextW, subtitle.activeIndex);
   }
   const w = Math.min(
-    SPEECH_BANNER_MAX_WIDTH,
-    Math.max(SPEECH_BANNER_FIXED_WIDTH, subtitleLayout.windowW + SPEECH_BANNER_PAD_X * 2)
+    S.MAX_WIDTH,
+    Math.max(S.MIN_WIDTH, subtitleLayout.windowW + S.PAD_X * 2)
   );
-  const h = SPEECH_BANNER_HEIGHT;
+  const h = S.HEIGHT;
   const x = STAGE_WORK_CENTER_X - w * 0.5;
-  const y = SPEECH_BANNER_TOP_Y;
+  const y = S.TOP_Y;
+  const isHighlightTier = tier === 'LARGE' || tier === 'SUPER';
 
-  roundedRectPath(ctx, x, y + 2, w, h, SPEECH_BANNER_RADIUS);
-  ctx.fillStyle = 'rgba(59, 40, 32, 0.12)';
-  ctx.fill();
-  roundedRectPath(ctx, x, y, w, h, SPEECH_BANNER_RADIUS);
-  ctx.fillStyle = tier === 'LARGE' || tier === 'SUPER' ? '#FFF1C2' : '#FFFDF9';
-  ctx.fill();
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
+  drawSpeechBubbleShell(ctx, x, y, w, h, isHighlightTier, false);
 
   ctx.save();
-  roundedRectPath(ctx, x + 4, y + 1.5, w - 8, h - 3, SPEECH_BANNER_RADIUS - 1.5);
+  roundedRectPath(ctx, x + 6, y + 2, w - 12, h - 4, S.RADIUS - 2);
   ctx.clip();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -8263,39 +8389,37 @@ function drawSpokenSubtitleBanner(
   ctx.restore();
 }
 
+function isThankYouSpeechText(text: string): boolean {
+  const lower = text.trim().toLowerCase();
+  return lower.includes('cảm ơn') || lower.includes('thank') || lower.includes('chủ quán');
+}
+
 function drawCelebrationSpeechBanner(
   ctx: CanvasRenderingContext2D,
   text: string,
   tier: GiftTier
 ): void {
+  const S = SPEECH_BANNER_STYLE;
   ctx.save();
-  ctx.font = '800 10.5px "Fredoka", "Nunito", sans-serif';
-  const naturalW = ctx.measureText(text.trim()).width + SPEECH_BANNER_PAD_X * 2;
-  const w = Math.min(SPEECH_BANNER_MAX_WIDTH, Math.max(SPEECH_BANNER_FIXED_WIDTH, naturalW));
-  const maxTextWidth = w - SPEECH_BANNER_PAD_X * 2;
-  const displayText = fitBannerTextWithEllipsis(ctx, text, maxTextWidth);
-  const h = SPEECH_BANNER_HEIGHT;
-  const x = STAGE_WORK_CENTER_X - w * 0.5;
-  const y = SPEECH_BANNER_TOP_Y;
-
-  // Soft subtle shadow
-  roundedRectPath(ctx, x, y + 2, w, h, SPEECH_BANNER_RADIUS);
-  ctx.fillStyle = 'rgba(59, 40, 32, 0.12)';
-  ctx.fill();
-
+  ctx.font = S.TEXT_FONT;
   const isHighlightTier = tier === 'LARGE' || tier === 'SUPER';
-  roundedRectPath(ctx, x, y, w, h, SPEECH_BANNER_RADIUS);
-  ctx.fillStyle = isHighlightTier ? '#FFF1C2' : '#FFFDF9';
-  ctx.fill();
-  ctx.lineWidth = 1.6; // Viền nhỏ, thanh thoát hơn
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
+  const isThanksLine = isThankYouSpeechText(text);
+  const charmPad = isThanksLine || isHighlightTier ? S.CHARM_EXTRA_PAD : 0;
+  const naturalW = ctx.measureText(text.trim()).width + S.PAD_X * 2 + charmPad;
+  const w = Math.min(S.MAX_WIDTH, Math.max(S.MIN_WIDTH, naturalW));
+  const maxTextWidth = w - S.PAD_X * 2 - charmPad;
+  const displayText = fitBannerTextWithEllipsis(ctx, text, maxTextWidth);
+  const h = S.HEIGHT;
+  const x = STAGE_WORK_CENTER_X - w * 0.5;
+  const y = S.TOP_Y;
+
+  drawSpeechBubbleShell(ctx, x, y, w, h, isHighlightTier, isThanksLine);
 
   // Clip text strictly inside inner padding so glyphs never bleed past the pill outline
   ctx.save();
-  roundedRectPath(ctx, x + 4, y + 1.5, w - 8, h - 3, SPEECH_BANNER_RADIUS - 1.5);
+  roundedRectPath(ctx, x + 6, y + 2, w - 12, h - 4, S.RADIUS - 2);
   ctx.clip();
-  ctx.fillStyle = DRINK_BAR_PALETTE.TEXT_PRIMARY;
+  ctx.fillStyle = isThanksLine && !isHighlightTier ? '#7A2340' : DRINK_BAR_PALETTE.TEXT_PRIMARY;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(displayText, STAGE_WORK_CENTER_X, y + h * 0.5 + 0.5);

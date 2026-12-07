@@ -661,71 +661,88 @@ export interface GiftRewardRung {
 }
 
 /**
- * Gift reward ladder, anchored on real TikTok gift prices (coins of one combo):
- * Rose / TikTok / GG / Ice Cream 1, Finger Heart 5, 10-coin gifts, Doughnut 30, Hand Hearts 99-100,
- * Sunglasses 199 / Corgi 299, Money Gun 500, Galaxy 1,000, Lion 29,999.
- * Big rewards live in the shows (they never pause brewing); only R8+ dances twice.
+ * Gift reward ladder tuned for 50-100 coin live sessions (coins of one gift or combo):
+ * 1: Rose/TikTok/GG/Ice Cream, 5: Finger Heart, 10: Drip Brewing (Golden Hour),
+ * 20: Doughnut (Shop Party), 30: Hand Hearts (Honorary Owner), 50: Sunglasses/Corgi (Star Night),
+ * 100+: Money Gun/Galaxy/Lion (Legend + 2 dances).
  */
 export const GIFT_REWARD_LADDER: readonly GiftRewardRung[] = [
   { rank: 1, minCoins: 1, anchorGifts: ['Rose', 'TikTok', 'GG', 'Ice Cream Cone'], cheerBeats: 8, particleScale: 1 },
-  { rank: 2, minCoins: 5, anchorGifts: ['Finger Heart'], cheerBeats: 8, particleScale: 1 },
-  { rank: 3, minCoins: 10, anchorGifts: ['Drip Brewing'], cheerBeats: 12, particleScale: 1 },
-  { rank: 4, minCoins: 30, anchorGifts: ['Doughnut'], cheerBeats: 16, particleScale: 1.5, stingerId: 'sparkle' },
+  { rank: 2, minCoins: 5, anchorGifts: ['Finger Heart'], cheerBeats: 10, particleScale: 1.35, stingerId: 'sparkle' },
+  {
+    rank: 3,
+    minCoins: 10,
+    anchorGifts: ['Drip Brewing'],
+    cheerBeats: 12,
+    particleScale: 1.6,
+    stingerId: 'golden',
+    spectacle: { kind: 'GOLDEN_HOUR', durationMs: 45_000 },
+  },
+  {
+    rank: 4,
+    minCoins: 20,
+    anchorGifts: ['Doughnut'],
+    cheerBeats: 16,
+    particleScale: 1.85,
+    stingerId: 'party',
+    spectacle: { kind: 'SHOP_PARTY', durationMs: 60_000 },
+  },
   {
     rank: 5,
-    minCoins: 99,
+    minCoins: 30,
     anchorGifts: ['Hand Hearts'],
     cheerBeats: 16,
     particleScale: 2,
-    stingerId: 'golden',
-    spectacle: { kind: 'GOLDEN_HOUR', durationMs: 60_000 },
+    stingerId: 'crown',
+    spectacle: { kind: 'HONORARY_OWNER', durationMs: 90_000, honoraryOwnerMs: 15 * 60_000 },
   },
   {
     rank: 6,
-    minCoins: 199,
+    minCoins: 50,
     anchorGifts: ['Sunglasses', 'Corgi'],
-    cheerBeats: 16,
-    particleScale: 2,
-    stingerId: 'party',
-    spectacle: { kind: 'SHOP_PARTY', durationMs: 120_000 },
+    cheerBeats: 20,
+    particleScale: 2.2,
+    stingerId: 'galaxy',
+    spectacle: { kind: 'STAR_NIGHT', durationMs: 120_000, honoraryOwnerMs: 20 * 60_000 },
   },
   {
     rank: 7,
-    minCoins: 500,
-    anchorGifts: ['Money Gun'],
-    cheerBeats: 16,
-    particleScale: 2,
-    stingerId: 'crown',
-    spectacle: { kind: 'HONORARY_OWNER', durationMs: 120_000, honoraryOwnerMs: 30 * 60_000 },
-  },
-  {
-    rank: 8,
-    minCoins: 1000,
-    anchorGifts: ['Galaxy'],
+    minCoins: 100,
+    anchorGifts: ['Money Gun', 'Galaxy'],
     cheerBeats: 24,
-    particleScale: 2,
-    stingerId: 'galaxy',
-    spectacle: { kind: 'STAR_NIGHT', durationMs: 180_000, honoraryOwnerMs: 30 * 60_000 },
-    danceRoutines: 2,
-  },
-  {
-    rank: 9,
-    minCoins: 29_999,
-    anchorGifts: ['Lion'],
-    cheerBeats: 24,
-    particleScale: 2,
+    particleScale: 2.5,
     stingerId: 'legend',
-    spectacle: { kind: 'LEGEND', durationMs: 300_000, honoraryOwnerMs: 60 * 60_000 },
+    spectacle: { kind: 'LEGEND', durationMs: 180_000, honoraryOwnerMs: 30 * 60_000 },
     danceRoutines: 2,
   },
 ];
 
 /**
- * Combos of gifts cheaper than this (per gift, e.g. Rose 1 coin) never climb the reward ladder or grow the gift
- * effects: their stings, shows, confetti and frog cheer stay at one gift's price. Leaderboard, VIP and order
- * upgrades still count every coin.
+ * Unlock combo progression even for 1-coin gifts (e.g. spamming 10-30 Roses climbs into Golden Hour / Honorary Owner).
  */
-export const GIFT_COMBO_REWARD_MIN_UNIT_COINS = 5;
+export const GIFT_COMBO_REWARD_MIN_UNIT_COINS = 1;
+
+/** Automatic shop-wide perks while an Honorary Owner holds the shop sign. */
+export const HONORARY_OWNER_RULES = {
+  MIN_COINS: 30,
+  GOLDEN_HOUR_MIN_COINS: 10,
+  SHOP_PARTY_MIN_COINS: 20,
+  LEGEND_MIN_COINS: 100,
+  /** All drinks brew 25% faster while an Honorary Owner is active. */
+  BREW_SPEED_MULTIPLIER: 1.25,
+  /** Party shows (rank 2+, i.e. 20+ coins) nudge the active cup forward immediately as a shop treat. */
+  PARTY_ACTIVE_CUP_PROGRESS_BOOST: 15,
+  PARTY_ACTIVE_CUP_MAX_PROGRESS: 99,
+} as const;
+
+/** Cross-stage micro-flash, donor spotlight toast and chibi crowd cheer durations. */
+export const GIFT_SHOW_EFFECT_RULES = {
+  FLASH_DURATION_MS: 480,
+  SPOTLIGHT_DURATION_MS: 3600,
+  CROWD_CHEER_DURATION_MS: 4200,
+  /** Reward rank (1-based) from which the whole waiting crowd cheers/waves together; rank 1 cheers only the donor. */
+  CROWD_PARTY_MIN_RANK: 2,
+} as const;
 
 /** Longest gift dance made of repeated routines (one routine stays capped by GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS). */
 export const GIFT_DANCE_REPEAT_MAX_MS = 40_000;

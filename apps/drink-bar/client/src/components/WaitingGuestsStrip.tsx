@@ -1,7 +1,7 @@
 import { HOUSE_PICK_BADGE } from '@shared/quickOrder';
 import React, { useEffect, useLayoutEffect, useReducer, useState, useSyncExternalStore } from 'react';
 import { Crown, Heart, Sparkles } from 'lucide-react';
-import { GAMEPLAY_LIMITS, STAGE_METRICS } from '@shared/config';
+import { GAMEPLAY_LIMITS, GIFT_SHOW_EFFECT_RULES, STAGE_METRICS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { normalizeUserId } from '@shared/queue';
 import {
@@ -412,12 +412,41 @@ const ChibiBackViewHair: React.FC<{ styleIdx: number }> = ({ styleIdx }) => {
   }
 };
 
+const RaisedCheeringArm: React.FC<{
+  shirtColor: string;
+  shoulderX: number;
+  handX: number;
+}> = ({ shirtColor, shoulderX, handX }) => (
+  <g>
+    <line
+      x1={shoulderX}
+      y1="62"
+      x2={handX}
+      y2="41"
+      stroke={OUTLINE_COLOR}
+      strokeWidth={10 + CHIBI_STROKE_WIDTH * 2}
+      strokeLinecap="round"
+    />
+    <line
+      x1={shoulderX}
+      y1="62"
+      x2={handX}
+      y2="41"
+      stroke={shirtColor}
+      strokeWidth="10"
+      strokeLinecap="round"
+    />
+    <circle cx={handX} cy="41" r="4.3" fill={SKIN_COLOR} stroke={OUTLINE_COLOR} strokeWidth="2.1" />
+  </g>
+);
+
 const StandingChibiSvg: React.FC<{
   shirtColor: string;
   bottomColor: string;
   styleIdx: number;
   isSignature: boolean;
   isHappy?: boolean;
+  isPartyCheering?: boolean;
   isReaching?: boolean;
   holdingCupColor?: string;
   hasMultiCupTray?: boolean;
@@ -427,6 +456,7 @@ const StandingChibiSvg: React.FC<{
   styleIdx,
   isSignature,
   isHappy = false,
+  isPartyCheering = false,
   isReaching = false,
   holdingCupColor,
   hasMultiCupTray = false,
@@ -559,26 +589,32 @@ const StandingChibiSvg: React.FC<{
         strokeWidth={CHIBI_STROKE_WIDTH}
       />
 
-      {/* Left arm: angled forward towards bar counter */}
-      <rect
-        x="15"
-        y="60"
-        width="10"
-        height="19"
-        rx="5"
-        transform="rotate(12 20 62)"
-        fill={shirtColor}
-        stroke={OUTLINE_COLOR}
-        strokeWidth={CHIBI_STROKE_WIDTH}
-      />
-      <circle
-        cx="18"
-        cy="78"
-        r="4.2"
-        fill={SKIN_COLOR}
-        stroke={OUTLINE_COLOR}
-        strokeWidth="2.2"
-      />
+      {/* Left arm: raised cheerfully during party/dance, else angled forward towards bar counter */}
+      {isPartyCheering && !holdingCupColor && !isReaching ? (
+        <RaisedCheeringArm shirtColor={shirtColor} shoulderX={25} handX={12} />
+      ) : (
+        <>
+          <rect
+            x="15"
+            y="60"
+            width="10"
+            height="19"
+            rx="5"
+            transform="rotate(12 20 62)"
+            fill={shirtColor}
+            stroke={OUTLINE_COLOR}
+            strokeWidth={CHIBI_STROKE_WIDTH}
+          />
+          <circle
+            cx="18"
+            cy="78"
+            r="4.2"
+            fill={SKIN_COLOR}
+            stroke={OUTLINE_COLOR}
+            strokeWidth="2.2"
+          />
+        </>
+      )}
 
       {/* Right arm: reaching eagerly before handoff, OR holding finished iced drink cup directly from shoulder to wrist */}
       {holdingCupColor ? (
@@ -732,6 +768,8 @@ const StandingChibiSvg: React.FC<{
             strokeWidth="2.2"
           />
         </g>
+      ) : isPartyCheering ? (
+        <RaisedCheeringArm shirtColor={shirtColor} shoulderX={71} handX={84} />
       ) : (
         <g>
           <rect
@@ -893,6 +931,7 @@ interface GuestCharacterViewProps {
   isHeadOfQueue?: boolean;
   cupCount?: number;
   isHappy?: boolean;
+  isPartyCheering?: boolean;
   isReaching?: boolean;
   holdingCupColor?: string;
   bobClass?: string;
@@ -949,6 +988,7 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
   isHeadOfQueue = false,
   cupCount = 1,
   isHappy = false,
+  isPartyCheering = false,
   isReaching = false,
   holdingCupColor,
   bobClass = 'animate-guest-eager',
@@ -1006,6 +1046,7 @@ const GuestCharacterView: React.FC<GuestCharacterViewProps> = React.memo(({
           styleIdx={styleIdx}
           isSignature={isSignature}
           isHappy={isHappy}
+          isPartyCheering={isPartyCheering}
           isReaching={isReaching}
           holdingCupColor={holdingCupColor}
           hasMultiCupTray={cupCount > 1}
@@ -1385,9 +1426,26 @@ const OverflowGuestsChip: React.FC<{ groups: readonly GroupedWaitingOrder[] }> =
   );
 };
 
+function resolveGuestBobClass(
+  isDonorCheer: boolean,
+  isPartyCheer: boolean,
+  isEager: boolean
+): string {
+  if (isDonorCheer) return 'animate-guest-cheer-jump';
+  if (isPartyCheer) return 'animate-guest-crowd-cheer';
+  if (isEager) return 'animate-guest-eager';
+  return 'animate-guest-bob';
+}
+
 export const WaitingGuestsStrip: React.FC = () => {
   const language = useDrinkBarStore((s) => s.config.language);
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
+  const lastGiftCheerId = useDrinkBarStore((s) => s.lastGiftEvent?.id ?? '');
+  const lastGiftCheerAt = useDrinkBarStore((s) => s.lastGiftEvent?.fxAt ?? 0);
+  const lastGiftCheerRank = useDrinkBarStore((s) => s.lastGiftEvent?.rewardRank ?? 0);
+  const lastGiftCheerUserId = useDrinkBarStore((s) => s.lastGiftEvent?.userId ?? '');
+  const danceUntil = useDrinkBarStore((s) => s.danceUntil);
+  const [cheerNowMs, setCheerNowMs] = useState<number>(() => Date.now());
   const activeOrderId = useDrinkBarStore((s) => s.activeDrink?.orderId ?? null);
   const activeUserId = useDrinkBarStore((s) => s.activeDrink?.user.id ?? '');
   const activeNickname = useDrinkBarStore((s) => s.activeDrink?.user.nickname ?? '');
@@ -1525,6 +1583,27 @@ export const WaitingGuestsStrip: React.FC = () => {
     const timer = window.setTimeout(refreshAfterCupidHit, CUPID_TARGET_RULES.HIT_REACTION_MS);
     return () => window.clearTimeout(timer);
   }, [cupidHit]);
+
+  // Crowd cheer reaction window: re-renders once per new gift/rank-up or dance end (ignores intermediate combo ticks)
+  useEffect(() => {
+    const current = Date.now();
+    const giftCheerUntil = lastGiftCheerAt > 0 ? lastGiftCheerAt + GIFT_SHOW_EFFECT_RULES.CROWD_CHEER_DURATION_MS : 0;
+    const nextExpiry = Math.max(giftCheerUntil, danceUntil);
+    if (nextExpiry <= current) return undefined;
+    setCheerNowMs(current);
+    const timer = window.setTimeout(() => setCheerNowMs(Date.now()), nextExpiry - current + 25);
+    return () => window.clearTimeout(timer);
+  }, [lastGiftCheerId, lastGiftCheerAt, lastGiftCheerRank, danceUntil]);
+
+  const isDanceCrowdCheering = cheerNowMs < danceUntil;
+  const isGiftWindowActive = Boolean(
+    lastGiftCheerAt > 0 && cheerNowMs < lastGiftCheerAt + GIFT_SHOW_EFFECT_RULES.CROWD_CHEER_DURATION_MS
+  );
+  const isGiftCrowdCheering = Boolean(
+    isGiftWindowActive && lastGiftCheerRank >= GIFT_SHOW_EFFECT_RULES.CROWD_PARTY_MIN_RANK
+  );
+  const isPartyCrowdCheering = isDanceCrowdCheering || isGiftCrowdCheering;
+  const donorCheerUserKey = isGiftWindowActive && lastGiftCheerUserId ? lastGiftCheerUserId : null;
   const cupidHitUserKey =
     cupidHit && Date.now() - cupidHit.at < CUPID_TARGET_RULES.HIT_REACTION_MS ? cupidHit.userKey : null;
   const resolveCupidHitAt = (userKey: string): number | undefined =>
@@ -1573,6 +1652,13 @@ export const WaitingGuestsStrip: React.FC = () => {
                 regularGuestLabel={regularGuestBadge}
                 vipGuestLabel={vipGuestBadge}
                 cupCount={activeBrewingGuest.cupCount}
+                isHappy={activeBrewingGuest.userKey === donorCheerUserKey}
+                isPartyCheering={isPartyCrowdCheering || activeBrewingGuest.userKey === donorCheerUserKey}
+                bobClass={resolveGuestBobClass(
+                  activeBrewingGuest.userKey === donorCheerUserKey,
+                  isPartyCrowdCheering,
+                  true
+                )}
                 cupidHitAt={resolveCupidHitAt(activeBrewingGuest.userKey)}
               />
             </div>
@@ -1583,8 +1669,8 @@ export const WaitingGuestsStrip: React.FC = () => {
       {/* Active queued customers: step orderly forward along their assigned lane without crossing Left <-> Right */}
       {guests.map((guest, idx) => {
         const coord = computeLaneFloorCoord(guest.lane, guest.row);
-        const bobClass =
-          guest.isHeadOfQueue || guest.isHappy ? 'animate-guest-eager' : 'animate-guest-bob';
+        const isDonorCheer = guest.userKey === donorCheerUserKey;
+        const bobClass = resolveGuestBobClass(isDonorCheer, isPartyCrowdCheering, guest.isHeadOfQueue || guest.isHappy);
 
         return (
           <div
@@ -1619,7 +1705,8 @@ export const WaitingGuestsStrip: React.FC = () => {
                   vipGuestLabel={vipGuestBadge}
                   isHeadOfQueue={guest.isHeadOfQueue}
                   cupCount={guest.cupCount}
-                  isHappy={guest.isHappy}
+                  isHappy={guest.isHappy || isDonorCheer}
+                  isPartyCheering={isPartyCrowdCheering || isDonorCheer}
                   holdingCupColor={guest.holdingCupColor}
                   bobClass={bobClass}
                   bobDelaySec={idx * 0.28}

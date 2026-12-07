@@ -16,6 +16,7 @@ import {
   GIFT_SPECTACLE_LADDER,
   GIFT_COMBO_REWARD_MIN_UNIT_COINS,
   GIFT_SPECTACLE_RULES,
+  HONORARY_OWNER_RULES,
   SOCIAL_THANKS_RULES,
   DEFAULT_MISHAP_RATE,
   FLAN_FETCH,
@@ -606,6 +607,7 @@ export function createEmptyResetDrinkBarState(
     // Gift rewards end with the reset (the store merges this state, so every reward field must be listed)
     giftSpectacle: null,
     honoraryOwner: null,
+    lastGiftEvent: null,
     giftCheerAt: 0,
     giftCheerDurationMs: 0,
     socialThanks: null,
@@ -1402,13 +1404,21 @@ export function applyChatToState(
         nextState.followedUserIds?.includes(userId) ||
           nextState.unlockedToppingUserIds?.includes(userId)
       );
+      const ownerPerksEnabled = isHonoraryOwnerActive(nextState, now);
+      const finalToppings = ownerPerksEnabled
+        ? addFreeOwnerTopping(spec.toppings, spec.recipeId, orderIsHot)
+        : spec.toppings;
+      const finalSpecialName =
+        finalToppings.length !== spec.toppings.length
+          ? resolveOrderSpecialName(spec.recipeId, finalToppings, flavorShot, nextState.config.language)
+          : secretComboName;
 
       createdOrders.push({
         orderId: createOrderId('order'),
         user: { ...user, id: userId },
         recipeId: spec.recipeId,
-        toppings: spec.toppings,
-        secretComboName,
+        toppings: finalToppings,
+        secretComboName: finalSpecialName,
         ...(flavorShot ? { flavorShot } : {}),
         ...(spec.noBuiltInPearls ? { noBuiltInPearls: true } : {}),
         ...(lockedToppingsBySpec[i].length > 0 ? { lockedToppings: lockedToppingsBySpec[i] } : {}),
@@ -1446,11 +1456,17 @@ export function applyChatToState(
     }
 
     if (createdOrders.length > 0) {
+      const { orders: finalOrders, isOwnerOrder } = applyHonoraryOwnerOrderPerks(
+        createdOrders,
+        nextState,
+        userId,
+        now
+      );
       spamRecord.lastOrderAt = now;
       spamRecord.switchCount = 0;
-      spamRecord.totalOrdersPlaced = (spamRecord.totalOrdersPlaced ?? 0) + createdOrders.length;
+      spamRecord.totalOrdersPlaced = (spamRecord.totalOrdersPlaced ?? 0) + finalOrders.length;
       const totalUserCups = spamRecord.totalOrdersPlaced;
-      const firstOrder = createdOrders[0];
+      const firstOrder = finalOrders[0];
       const firstRequestedHot = Boolean(requestedSpecs[0]?.isHot || firstOrder.isHot);
       const prevHistory = nextState.customerHistory?.[userId];
       const isRegularCustomer = (prevHistory?.orderCount ?? 0) >= 1 && !isVirtualIdleGuest;
@@ -1458,8 +1474,8 @@ export function applyChatToState(
         isRegularCustomer && prevHistory?.lastRecipeId === firstOrder.recipeId
       );
       const nextHistoryEntry = {
-        orderCount: (prevHistory?.orderCount ?? 0) + createdOrders.length,
-        lastRecipeId: createdOrders[createdOrders.length - 1].recipeId,
+        orderCount: (prevHistory?.orderCount ?? 0) + finalOrders.length,
+        lastRecipeId: finalOrders[finalOrders.length - 1].recipeId,
       };
       const nextCustomerHistory = isVirtualIdleGuest
         ? nextState.customerHistory
@@ -1483,7 +1499,7 @@ export function applyChatToState(
             firstOrder.recipeId,
             nextState.config.language,
             totalUserCups,
-            createdOrders.length,
+            finalOrders.length,
             firstOrder.sugarLevel,
             firstOrder.iceLevel,
             firstRequestedHot,
@@ -1520,7 +1536,8 @@ export function applyChatToState(
       nextState = {
         ...nextState,
         inventory: workingInventory,
-        normalQueue: [...nextState.normalQueue, ...createdOrders],
+        vipQueue: isOwnerOrder ? insertVipOrdersByTier(nextState.vipQueue, finalOrders, 'SUPER') : nextState.vipQueue,
+        normalQueue: isOwnerOrder ? nextState.normalQueue : [...nextState.normalQueue, ...finalOrders],
         customerHistory: nextCustomerHistory,
         bartenderSpeech: nextSpeech,
       };
@@ -1551,14 +1568,14 @@ export function applyChatToState(
                 kind: 'order',
                 nickname: firstOrder.user.nickname,
                 recipeId: firstOrder.recipeId,
-                cups: createdOrders.map((o) => ({
+                cups: finalOrders.map((o) => ({
                   recipeId: o.recipeId,
                   toppings: [...o.toppings],
                   ...(o.secretComboName ? { secretComboName: o.secretComboName } : {}),
                   isHot: Boolean(o.isHot),
                 })),
                 totalUserCups,
-                batchCupsCount: createdOrders.length,
+                batchCupsCount: finalOrders.length,
                 sugarLevel: firstOrder.sugarLevel,
                 iceLevel: firstOrder.iceLevel,
                 isHot: firstRequestedHot,
@@ -2302,6 +2319,57 @@ function resolveGiftComboSummaryHint(burst: GiftBurst): QueueTtsHint | null {
 }
 
 /** Big-gift show rank (1-based) reached by `coins`; 0 when below the first rung. */
+function isHonoraryOwnerActive(state: DrinkBarLiveState, now: number): boolean {
+  return Boolean(state.honoraryOwner && now < state.honoraryOwner.until);
+}
+
+function isUserActiveHonoraryOwner(state: DrinkBarLiveState, userId: string, now: number): boolean {
+  return Boolean(isHonoraryOwnerActive(state, now) && state.honoraryOwner?.userId === userId);
+}
+
+function addFreeOwnerTopping(
+  toppings: readonly ToppingId[],
+  recipeId: RecipeId,
+  isHot?: boolean
+): ToppingId[] {
+  if (isHot || toppings.length >= GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP) {
+    return [...toppings];
+  }
+  const candidate = pickNextMissingTopping(toppings, undefined, recipeId);
+  if (candidate === 'boba_pearls' && isBobaExcludedRecipe(recipeId)) {
+    return [...toppings];
+  }
+  return mergeUniqueToppings(toppings, [candidate]).slice(0, GAMEPLAY_LIMITS.MAX_CHAT_TOPPINGS_PER_CUP);
+}
+
+function applyHonoraryOwnerOrderPerks(
+  orders: readonly DrinkOrder[],
+  state: DrinkBarLiveState,
+  userId: string,
+  now: number
+): { orders: DrinkOrder[]; isOwnerOrder: boolean } {
+  const isOwnerActive = isHonoraryOwnerActive(state, now);
+  const isOwnerOrder = isUserActiveHonoraryOwner(state, userId, now);
+  if (!isOwnerActive) {
+    return { orders: [...orders], isOwnerOrder: false };
+  }
+  const treated = orders.map((order) => {
+    const nextToppings = addFreeOwnerTopping(order.toppings, order.recipeId, order.isHot);
+    if (!isOwnerOrder) {
+      return nextToppings.length === order.toppings.length ? order : { ...order, toppings: nextToppings };
+    }
+    return {
+      ...order,
+      toppings: nextToppings,
+      isVip: true,
+      hasVipBadge: true,
+      isGlowUpgraded: true,
+      isSignature: true,
+    };
+  });
+  return { orders: treated, isOwnerOrder };
+}
+
 function resolveSpectacleRank(coins: number): number {
   let rank = 0;
   for (let i = 0; i < GIFT_SPECTACLE_LADDER.length; i += 1) {
@@ -2334,6 +2402,7 @@ function findLatestGiftBurst(
 function applyGiftSpectacle(
   state: DrinkBarLiveState,
   burst: GiftBurst,
+  user: ViewerProfile,
   now: number
 ): { state: DrinkBarLiveState; announce?: { kind: GiftSpectacleKind; nickname: string } } {
   const rank = resolveSpectacleRank(resolveGiftRewardCoins(burst));
@@ -2353,10 +2422,21 @@ function applyGiftSpectacle(
     running && runningRank === rank
       ? {
           ...running,
+          userId: user.id,
           nickname: burst.nickname,
+          ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+          coins: burst.coins,
           until: Math.min(running.startedAt + GIFT_SPECTACLE_RULES.MAX_DURATION_MS, running.until + spec.durationMs),
         }
-      : { kind: spec.kind, nickname: burst.nickname, startedAt: now, until: now + spec.durationMs };
+      : {
+          kind: spec.kind,
+          userId: user.id,
+          nickname: burst.nickname,
+          ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+          coins: burst.coins,
+          startedAt: now,
+          until: now + spec.durationMs,
+        };
 
   nextState = {
     ...nextState,
@@ -2364,13 +2444,43 @@ function applyGiftSpectacle(
     turboUntil: Math.max(nextState.turboUntil ?? 0, spectacle.until),
   };
   if (rank >= GIFT_SPECTACLE_RULES.PARTY_MIN_RANK) {
-    const glow = (o: DrinkOrder): DrinkOrder => (o.isGlowUpgraded ? o : { ...o, isGlowUpgraded: true });
-    nextState = { ...nextState, vipQueue: nextState.vipQueue.map(glow), normalQueue: nextState.normalQueue.map(glow) };
+    const treatOrder = (o: DrinkOrder): DrinkOrder => {
+      const nextToppings = addFreeOwnerTopping(o.toppings, o.recipeId, o.isHot);
+      return {
+        ...o,
+        isGlowUpgraded: true,
+        ...(nextToppings.length !== o.toppings.length ? { toppings: nextToppings } : {}),
+      };
+    };
+    const boostedActive =
+      nextState.activeDrink && nextState.activeDrink.phase === 'BREWING'
+        ? {
+            ...nextState.activeDrink,
+            progress: Math.min(
+              HONORARY_OWNER_RULES.PARTY_ACTIVE_CUP_MAX_PROGRESS,
+              nextState.activeDrink.progress + HONORARY_OWNER_RULES.PARTY_ACTIVE_CUP_PROGRESS_BOOST
+            ),
+          }
+        : nextState.activeDrink;
+    nextState = {
+      ...nextState,
+      activeDrink: boostedActive,
+      activeSlots: [boostedActive, null],
+      vipQueue: nextState.vipQueue.map(treatOrder),
+      normalQueue: nextState.normalQueue.map(treatOrder),
+    };
   }
   if (spec.honoraryOwnerMs) {
     nextState = {
       ...nextState,
-      honoraryOwner: { nickname: burst.nickname, until: now + spec.honoraryOwnerMs },
+      honoraryOwner: {
+        userId: user.id,
+        nickname: burst.nickname,
+        ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+        coins: burst.coins,
+        startedAt: now,
+        until: now + spec.honoraryOwnerMs,
+      },
     };
   }
   return { state: nextState, announce: { kind: spec.kind, nickname: burst.nickname } };
@@ -2391,14 +2501,36 @@ export function applyGiftToState(
 ): QueueTransitionResult {
   const result = applyGiftToStateCore(state, user, coins, now, eventId, giftName, combo);
   if (result.state === state) return result;
-  const burst = findLatestGiftBurst(result.state.giftBursts, normalizeUserId(user), giftName ?? '');
+  const normalizedId = normalizeUserId(user);
+  const burst = findLatestGiftBurst(result.state.giftBursts, normalizedId, giftName ?? '');
   if (!burst) return result;
   const reward = applyGiftRewardRank(result.state, burst);
   const rewardEffects: QueueStepSideEffects = { ...result.effects, ...reward.effects };
   const rankedBurst = findLatestGiftBurst(reward.state.giftBursts, burst.userId, burst.giftName) ?? burst;
-  const show = applyGiftSpectacle(reward.state, rankedBurst, now);
+  if (!rewardEffects.burstKind && (reward.effects.stinger || reward.effects.burstScale)) {
+    const tier = resolveGiftTier(rankedBurst.coins);
+    rewardEffects.burstKind = tier === 'LARGE' || tier === 'SUPER' ? 'signature' : 'topping';
+  }
+  const show = applyGiftSpectacle(reward.state, rankedBurst, { ...user, id: normalizedId }, now);
+  const burstId = `${normalizedId}_${rankedBurst.startedAt}`;
+  const prevFlash = state.lastGiftEvent?.id === burstId ? state.lastGiftEvent : null;
+  const nextRank = rankedBurst.rewardRank ?? 1;
+  const isNewFxTrigger = !prevFlash || nextRank > prevFlash.rewardRank || Boolean(show.announce);
+  const spectacleKind = show.announce?.kind ?? prevFlash?.spectacleKind;
+  const giftFlash: DrinkBarLiveState['lastGiftEvent'] = {
+    id: burstId,
+    userId: normalizedId,
+    nickname: user.nickname,
+    ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+    giftName: giftName ?? '',
+    coins: rankedBurst.coins,
+    rewardRank: nextRank,
+    ...(spectacleKind ? { spectacleKind } : {}),
+    fxAt: isNewFxTrigger ? now : prevFlash.fxAt,
+    at: now,
+  };
   return {
-    state: show.state,
+    state: { ...show.state, lastGiftEvent: giftFlash },
     effects: show.announce ? { ...rewardEffects, spectacle: show.announce } : rewardEffects,
   };
 }
@@ -3480,10 +3612,11 @@ function advanceDrinkBarTickCore(
   }
 
   const isTurboActive = now < (workingState.turboUntil ?? 0);
+  const isOwnerActive = isHonoraryOwnerActive(workingState, now);
   const crowdSpeedMultiplier = computeCrowdSpeedMultiplier(waitingCount);
-  const effectiveSpeedMultiplier = isTurboActive
-    ? crowdSpeedMultiplier * GAMEPLAY_LIMITS.TURBO_BREW_MULTIPLIER
-    : crowdSpeedMultiplier;
+  const turboMult = isTurboActive ? GAMEPLAY_LIMITS.TURBO_BREW_MULTIPLIER : 1;
+  const ownerMult = isOwnerActive ? HONORARY_OWNER_RULES.BREW_SPEED_MULTIPLIER : 1;
+  const effectiveSpeedMultiplier = crowdSpeedMultiplier * turboMult * ownerMult;
   const durationSec = Math.max(
     GAMEPLAY_LIMITS.MIN_BREW_DURATION_SEC,
     workingState.config.brewDurationSec

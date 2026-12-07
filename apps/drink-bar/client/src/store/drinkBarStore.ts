@@ -857,6 +857,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       prevStore.waveUntil === nextState.waveUntil &&
       prevStore.danceUntil === nextState.danceUntil &&
       prevStore.giftBursts === nextState.giftBursts &&
+      prevStore.lastGiftEvent === nextState.lastGiftEvent &&
       prevStore.socialThanks === nextState.socialThanks
     ) {
       return;
@@ -1997,6 +1998,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         giftBursts: s.giftBursts ?? [],
         giftSpectacle: s.giftSpectacle ?? null,
         honoraryOwner: s.honoraryOwner ?? null,
+        lastGiftEvent: s.lastGiftEvent ?? null,
         socialThanks: s.socialThanks ?? null,
         socialThanksLog: s.socialThanksLog ?? [],
         giftCheerAt: s.giftCheerAt,

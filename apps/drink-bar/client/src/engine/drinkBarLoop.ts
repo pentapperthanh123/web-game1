@@ -119,10 +119,12 @@ import { DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from '@shared/danceC
 import { drinkParticles, type CupStationId } from './particlePool';
 import { drawGiftComboBadge } from './drawGiftCombo';
 import {
+  drawGiftArrivalFlash,
   drawGiftSpectacleBackdrop,
   drawGiftSpectacleConfetti,
   drawGiftSpectacleFrame,
   isPartySpectacleActive,
+  resolveGiftShakeOffset,
 } from './drawGiftSpectacle';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
@@ -988,8 +990,13 @@ export class DrinkBarCanvasLoop {
     } else {
       drawBarBackdrop(ctx, this.elapsedSec, this.equipmentState, this.lastStepDtSec, true);
     }
-    // Layer 1b: big-gift show light (golden hour / party) behind the barista
+    const shake = resolveGiftShakeOffset(state.lastGiftEvent, nowEpoch);
+    if (shake.dx !== 0 || shake.dy !== 0) {
+      ctx.translate(shake.dx, shake.dy);
+    }
+    // Layer 1b: big-gift show light & gift arrival micro-flash behind the barista
     drawGiftSpectacleBackdrop(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
+    drawGiftArrivalFlash(ctx, state.lastGiftEvent, nowEpoch);
     setBaristaPartyOutfit(isPartySpectacleActive(state.giftSpectacle, nowEpoch));
     setBaristaTheme(this.equipmentState.themeId);
 

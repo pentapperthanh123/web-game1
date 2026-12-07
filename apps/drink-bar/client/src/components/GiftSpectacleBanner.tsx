@@ -54,17 +54,17 @@ export const GiftSpectacleBanner: React.FC = () => {
   const secondsLeft = Math.max(0, Math.ceil((spectacle.until - nowMs) / 1000));
 
   return (
-    <div className="absolute top-[48px] left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+    <div className="absolute top-[288px] left-1/2 -translate-x-1/2 z-30 pointer-events-none">
       <div
         key={spectacle.startedAt}
-        className={`animate-spectacle-pop inline-flex items-center gap-1.5 rounded-full border-[2px] border-[#3B2820] px-3 py-[5px] shadow-[0_2px_0_rgba(59,40,32,0.25)] whitespace-nowrap ${look.pillClass}`}
+        className={`animate-spectacle-pop inline-flex items-center gap-1.5 rounded-full border-[2px] border-[#3B2820] px-3 py-[3px] shadow-[0_2px_0_rgba(59,40,32,0.25)] whitespace-nowrap ${look.pillClass}`}
       >
-        <Icon className="w-4 h-4 shrink-0" strokeWidth={2.6} />
+        <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2.6} />
         {/* Nunito (not Fredoka) so the Vietnamese marks render */}
-        <span className="font-black text-[13px] tracking-wide leading-[1.3]">{msg[look.titleKey]}</span>
-        <span className="text-[12px] font-black opacity-60">·</span>
-        <span className="font-black text-[12.5px] leading-[1.3] max-w-[150px] truncate">{spectacle.nickname}</span>
-        <span className="rounded-full bg-[#FFFDF9]/80 border border-[#3B2820]/30 px-1.5 text-[11px] font-black leading-[1.4]">
+        <span className="font-black text-[11.5px] tracking-wide leading-[1.25]">{msg[look.titleKey]}</span>
+        <span className="text-[11px] font-black opacity-60">·</span>
+        <span className="font-black text-[11.5px] leading-[1.25] max-w-[110px] truncate">{spectacle.nickname}</span>
+        <span className="rounded-full bg-[#FFFDF9]/80 border border-[#3B2820]/30 px-1.5 text-[10px] font-black leading-[1.35]">
           {secondsLeft}s
         </span>
       </div>

@@ -40,6 +40,13 @@ export interface DrinkBarMessages {
   ctaToppingTitle: string;
   ctaToppingUnlockHint: string;
   ctaToppingUnlockSubHint: string;
+  ctaOwnerTitle: string;
+  ctaOwnerLineGolden: string;
+  ctaOwnerLineParty: string;
+  ctaOwnerLineCrown: string;
+  ctaOwnerActivePerks: string;
+  ctaOwnerDethroneHint: string;
+  giftCoinsUnit: string;
   toppingFollowHintSpeech: string;
   /** Locked viewer asked for toppings: {name} = nickname, {toppings} = topping names. */
   toppingFollowAddHint: string;
@@ -321,6 +328,13 @@ const EN_MESSAGES: DrinkBarMessages = {
   ctaToppingTitle: '+ TOPPING',
   ctaToppingUnlockHint: '🧋 Type: drink + topping',
   ctaToppingUnlockSubHint: 'Gõ: tên món + tên topping',
+  ctaOwnerTitle: 'OWNER',
+  ctaOwnerLineGolden: '10+: Golden Hour',
+  ctaOwnerLineParty: '20+: Shop Party',
+  ctaOwnerLineCrown: '30+: Shop Owner + Treat!',
+  ctaOwnerActivePerks: '🎁 Free Topping · +25% Speed',
+  ctaOwnerDethroneHint: '30+ coins to take crown!',
+  giftCoinsUnit: 'coins',
   toppingFollowHintSpeech: '💡 Regular Guests enjoy full extra toppings! (Khách Quen thêm full topping)',
   toppingFollowAddHint: '💡 {name}, Regular Guests get {toppings} free! (Khách Quen có thêm {toppings})',
   toppingFollowWelcomeSpeech: '🎉 Welcome Regular Guest! Full Topping unlocked!',
@@ -612,6 +626,13 @@ const VI_MESSAGES: DrinkBarMessages = {
   ctaToppingTitle: '+ TOPPING',
   ctaToppingUnlockHint: '🧋 Gõ: tên món + tên topping',
   ctaToppingUnlockSubHint: 'Type: drink + topping',
+  ctaOwnerTitle: 'CHỦ QUÁN',
+  ctaOwnerLineGolden: '10+ xu: Giờ Vàng',
+  ctaOwnerLineParty: '20+ xu: Tiệc Quán',
+  ctaOwnerLineCrown: '30+ xu: Chủ Quán · Khao Quán!',
+  ctaOwnerActivePerks: '🎁 Free Topping · +25% Tốc',
+  ctaOwnerDethroneHint: 'Tặng 30+ xu soán ngôi!',
+  giftCoinsUnit: 'xu',
   toppingFollowHintSpeech: '💡 Khách Quen được thêm full topping miễn phí nha!',
   toppingFollowAddHint: '💡 {name} ơi, Khách Quen được thêm {toppings} miễn phí nha!',
   toppingFollowWelcomeSpeech: '🎉 Chào mừng Khách Quen! Full Topping unlocked!',
@@ -2190,32 +2211,32 @@ export function formatTtsGiftSpectacleMessage(
   const cleanName = sanitizeTtsNickname(nickname, language);
   if (language === 'EN') {
     if (kind === 'STAR_NIGHT') {
-      return `Wow, a galaxy from ${cleanName}! Star night over the whole shop, and ${cleanName} is our honorary owner now!`;
+      return `Wow, star night from ${cleanName}! Fireworks over the shop, and ${cleanName} is our honorary owner now!`;
     }
     if (kind === 'LEGEND') {
-      return `A legend has arrived! ${cleanName}, thank you so much! This café will remember your name all night long!`;
+      return `A legend has arrived! ${cleanName}, thank you so much! Free toppings and faster brewing while this café carries your name!`;
     }
     if (kind === 'GOLDEN_HOUR') {
-      return `Golden hour, thanks to ${cleanName}! Every drink is brewed double fast for a whole minute!`;
+      return `Golden hour, thanks to ${cleanName}! Every drink is brewed super fast for everyone!`;
     }
     if (kind === 'SHOP_PARTY') {
       return `Party time! ${cleanName} just threw a party for the whole shop! Every waiting cup gets the glow upgrade!`;
     }
-    return `Everyone, please welcome ${cleanName}, our honorary shop owner! This café carries your name now!`;
+    return `Everyone, welcome ${cleanName}, our honorary shop owner! Free toppings and faster brewing for the whole shop!`;
   }
   if (kind === 'STAR_NIGHT') {
-    return `Trời ơi cả dải ngân hà từ ${cleanName}! Đêm ngàn sao cho cả quán, và ${cleanName} là chủ quán danh dự luôn nha!`;
+    return `Quá đỉnh luôn ${cleanName} ơi! Đêm ngàn sao pháo hoa rực rỡ, và ${cleanName} là chủ quán danh dự luôn nha!`;
   }
   if (kind === 'LEGEND') {
-    return `Huyền thoại xuất hiện rồi cả nhà ơi! Cảm ơn ${cleanName} rất rất nhiều! Cả đêm nay quán mang tên bạn luôn!`;
+    return `Huyền thoại xuất hiện rồi cả nhà ơi! Cảm ơn ${cleanName} rất nhiều! Quán mang tên bạn, khao topping và pha siêu tốc luôn nha!`;
   }
   if (kind === 'GOLDEN_HOUR') {
-    return `Giờ vàng bắt đầu nhờ ${cleanName} nè cả nhà! Một phút pha siêu tốc cho tất cả mọi người luôn!`;
+    return `Giờ vàng bắt đầu nhờ ${cleanName} nè cả nhà! Quán pha siêu tốc cho tất cả mọi người luôn!`;
   }
   if (kind === 'SHOP_PARTY') {
-    return `Quẩy thôi! ${cleanName} vừa mở tiệc cho cả quán rồi! Ly nào đang chờ cũng được nâng cấp phát sáng hết nha!`;
+    return `Quẩy thôi! ${cleanName} vừa mở tiệc khao cả quán rồi! Ly nào đang chờ cũng được nâng cấp phát sáng hết nha!`;
   }
-  return `Xin chào chủ quán danh dự ${cleanName}! Từ giờ quán mang tên của bạn luôn nha cả nhà ơi!`;
+  return `Xin chào chủ quán danh dự ${cleanName}! Quán mang tên bạn, cả nhà được khao topping và pha nhanh hơn luôn nha!`;
 }
 
 export function formatTtsTop1ThroneChangedMessage(

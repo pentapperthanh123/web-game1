@@ -5,8 +5,8 @@ import { roundedRectPath } from './drawBarScene';
 /** Combo counter ("Lan x12") under the barista's speech banner while a gift combo is running. */
 const COMBO_BADGE = {
   CENTER_X: 360,
-  CENTER_Y: 138,
-  HEIGHT: 26,
+  CENTER_Y: 142,
+  HEIGHT: 25,
   PAD_X: 12,
   GAP_PX: 6,
   RADIUS: 13,

@@ -93,12 +93,10 @@ const QUICK_CHAT_PRESETS: readonly string[] = [
 ];
 
 /** One test button per dance (same order and names as the stage dance board). */
-/** Button tint per gift reward rank (R1..R9, see GIFT_REWARD_LADDER); shows from R5 get warmer colors. */
+/** Button tint per gift reward rank (R1..R7, see GIFT_REWARD_LADDER); shows from R3 get warmer colors. */
 const GIFT_RUNG_BUTTON_CLASSES: readonly string[] = [
   'bg-[#FFFDF9] hover:bg-[#F3ECE6]',
   'bg-[#FDE0C6] hover:bg-[#FBD1AC]',
-  'bg-[#D9F0F6] hover:bg-[#C3E7F0]',
-  'bg-[#E3F4D7] hover:bg-[#D0EBBE]',
   'bg-[#FFE799] hover:bg-[#FCDA6A]',
   'bg-[#FFD1E1] hover:bg-[#FDBBD1]',
   'bg-[#F3D5FF] hover:bg-[#E9B9FC]',
@@ -106,7 +104,7 @@ const GIFT_RUNG_BUTTON_CLASSES: readonly string[] = [
   'bg-[#FFD24A] hover:bg-[#F5C21E]',
 ];
 
-/** Roses in the combo test: enough to climb R1 -> R4 (Doughnut price) inside one combo. */
+/** Roses in the combo test: enough to climb R1 -> R5 (Honorary Owner 30 xu) inside one combo. */
 const ROSE_COMBO_TEST_COUNT = 30;
 
 const DANCE_BUTTON_CLASSES: Readonly<Record<DanceStyle, string>> = {

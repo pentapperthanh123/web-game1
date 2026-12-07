@@ -7,6 +7,7 @@ import { LeftGiftAndQueuePanel } from './components/LeftGiftAndQueuePanel';
 import { SafeZoneGuide } from './components/SafeZoneGuide';
 import { ScaledStage } from './components/ScaledStage';
 import { GiftSpectacleBanner } from './components/GiftSpectacleBanner';
+import { GiftSpotlightToast } from './components/GiftSpotlightToast';
 import { TopHeaderAndShelf } from './components/TopHeaderAndShelf';
 import { WaitingGuestsStrip } from './components/WaitingGuestsStrip';
 import { drawFinishedDrinkProduct } from './engine/drawDrinkCup';
@@ -153,6 +154,7 @@ const DrinkBarStage: React.FC = () => {
       {/* Zone 1 (y: 0 -> 120): Edge-to-edge 2-Tier Header & Centered Slim Menu Ribbon */}
       <TopHeaderAndShelf />
       <GiftSpectacleBanner />
+      <GiftSpotlightToast />
       <LeftGiftAndQueuePanel />
 
       {/* Zone 2 (x: 12 -> 154, y: 176 -> 410): Left Order & Donate-to-Dance CTA Guide */}
