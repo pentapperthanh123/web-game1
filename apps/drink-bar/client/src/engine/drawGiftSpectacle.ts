@@ -1,44 +1,61 @@
-import { GIFT_SPECTACLE_LADDER, GIFT_SPECTACLE_RULES, STAGE_METRICS } from '@shared/config';
+import {
+  GIFT_SHOW_EFFECT_RULES,
+  GIFT_SPECTACLE_LADDER,
+  GIFT_SPECTACLE_RULES,
+  STAGE_METRICS,
+} from '@shared/config';
 import { resolveSpectacleHitMs } from '@shared/giftStingers';
-import type { GiftSpectacle } from '@shared/types';
+import type { GiftFlashEvent, GiftSpectacle } from '@shared/types';
 
-/** Big-gift show layers: golden light behind the barista, confetti in front (party ranks only). */
+/** Big-gift show layers: golden embers/aura/star-night behind the barista, confetti in front (party ranks only). */
 const SPECTACLE_FX = {
-  WASH_COLOR: '#FFC440',
-  WASH_ALPHA: 0.08,
-  RAY_COLORS_GOLD: ['#FFE08A', '#FFF1C2'],
-  RAY_COLORS_PARTY: ['#FFE08A', '#FFC2D6'],
-  RAY_COUNT: 9,
-  RAY_HALF_WIDTH_RAD: 0.07,
-  RAY_LENGTH_PX: 1250,
-  RAY_ALPHA: 0.2,
-  RAY_SPIN_RAD_PER_SEC: 0.12,
-  RAY_ORIGIN_Y: -60,
-  CONFETTI_COUNT: 30,
+  EMBER_COUNT: 18,
+  EMBER_COLOR: '#FFE694',
+  EMBER_RISE_PX_PER_SEC: 46,
+  OWNER_AURA_RANK: 3,
+  OWNER_AURA_X: 360,
+  OWNER_AURA_Y: 468,
+  OWNER_AURA_R: 132,
+  CONFETTI_COUNT: 46,
   CONFETTI_COLORS: ['#FFD24A', '#FF7EB6', '#70D6FF', '#A8E06C', '#FFFFFF'],
-  CONFETTI_FALL_PX_PER_SEC: 150,
-  CONFETTI_SWAY_PX: 26,
-  CONFETTI_W: 8,
-  CONFETTI_H: 4.5,
-  /** Star night (rank 4+): night tint, twinkling stars and soft fireworks over the upper stage. */
+  CONFETTI_FALL_PX_PER_SEC: 165,
+  CONFETTI_SWAY_PX: 30,
+  CONFETTI_W: 9,
+  CONFETTI_H: 5,
+  /** Star night (rank 4+): night tint, twinkling stars and layered fireworks over the upper stage. */
   STAR_RANK: 4,
   NIGHT_TINT: '#1B1446',
-  NIGHT_TINT_ALPHA: 0.16,
-  STAR_COUNT: 36,
+  NIGHT_TINT_ALPHA: 0.22,
+  STAR_COUNT: 48,
   STAR_COLOR: '#FFF6C8',
-  STAR_AREA_H_SHARE: 0.42,
-  STAR_TWINKLE_HZ: 1.4,
-  STAR_MAX_R: 2.4,
-  FIREWORK_INTERVAL_SEC: 1.6,
-  FIREWORK_LIFE_SEC: 1.3,
-  FIREWORK_SPARKS: 16,
-  FIREWORK_RADIUS_PX: 70,
+  STAR_AREA_H_SHARE: 0.44,
+  STAR_TWINKLE_HZ: 1.6,
+  STAR_MAX_R: 2.8,
+  FIREWORK_INTERVAL_SEC: 1.05,
+  FIREWORK_LIFE_SEC: 1.35,
+  FIREWORK_SPARKS: 20,
+  FIREWORK_RADIUS_PX: 84,
   FIREWORK_COLORS: ['#FFD24A', '#FF7EB6', '#70D6FF', '#C9A7F5'],
-  /** Legend (rank 5): pulsing gold frame around the whole stage. */
+  /** Legend (rank 5): pulsing gold frame + corner sparkles around the whole stage. */
   LEGEND_RANK: 5,
   FRAME_COLOR: '#FFD24A',
   FRAME_WIDTH_PX: 10,
-  FRAME_PULSE_HZ: 0.8,
+  FRAME_PULSE_HZ: 0.9,
+  CORNER_STAR_INSET_PX: 22,
+  CORNER_STAR_R: 12,
+  /** Micro-flash centered behind the counter on every gift arrival (1+ coins). */
+  FLASH_CENTER_X: 360,
+  FLASH_CENTER_Y: 488,
+  FLASH_BASE_RADIUS: 185,
+  FLASH_RING_MAX_R: 280,
+  FLASH_SHAKE_MIN_RANK: 3,
+  FLASH_SHAKE_DURATION_MS: 340,
+  FLASH_SHAKE_MAX_PX: 5.5,
+  FLASH_GOLD_MIN_RANK: 3,
+  FLASH_RGB_GOLD: '255, 224, 130',
+  FLASH_RGB_PINK: '255, 190, 214',
+  FLASH_STROKE_GOLD: '#FFD24A',
+  FLASH_STROKE_PINK: '#FF8FB8',
 } as const;
 
 // Per-piece random traits generated once, so the per-frame code allocates nothing.
@@ -55,6 +72,14 @@ const STAR_SEEDS = new Float32Array(SPECTACLE_FX.STAR_COUNT * STAR_FIELDS);
 for (let i = 0; i < STAR_SEEDS.length; i += 1) {
   const h = Math.sin(i * 57.31 + 4.7) * 24634.6345;
   STAR_SEEDS[i] = h - Math.floor(h);
+}
+
+// Golden rising embers for Golden Hour and above.
+const EMBER_FIELDS = 3; // x, phase, radius
+const EMBER_SEEDS = new Float32Array(SPECTACLE_FX.EMBER_COUNT * EMBER_FIELDS);
+for (let i = 0; i < EMBER_SEEDS.length; i += 1) {
+  const h = Math.sin(i * 41.13 + 7.9) * 31947.213;
+  EMBER_SEEDS[i] = h - Math.floor(h);
 }
 
 /** Stable 0..1 pseudo-random value for firework slot `slot` and field `field` (no allocation, no state). */
@@ -88,7 +113,7 @@ export function isPartySpectacleActive(spectacle: GiftSpectacle | null | undefin
   return resolveSpectacleRank(spectacle) >= GIFT_SPECTACLE_RULES.PARTY_MIN_RANK;
 }
 
-/** Warm golden wash plus slowly turning light rays from above, drawn behind the barista. */
+/** Stage backdrop effects behind the barista (embers, owner halo, star night — no top-down light rays). */
 export function drawGiftSpectacleBackdrop(
   ctx: CanvasRenderingContext2D,
   spectacle: GiftSpectacle | null | undefined,
@@ -98,31 +123,120 @@ export function drawGiftSpectacleBackdrop(
   const alpha = resolveSpectacleAlpha(spectacle, now);
   if (alpha <= 0 || !spectacle) return;
   const F = SPECTACLE_FX;
-  const rayColors = resolveSpectacleRank(spectacle) >= GIFT_SPECTACLE_RULES.PARTY_MIN_RANK ? F.RAY_COLORS_PARTY : F.RAY_COLORS_GOLD;
-  const cx = STAGE_METRICS.WIDTH * 0.5;
+  const rank = resolveSpectacleRank(spectacle);
+  drawGoldenEmbers(ctx, alpha, elapsedSec);
+  if (rank >= F.OWNER_AURA_RANK) drawOwnerCrownAura(ctx, alpha, elapsedSec);
+  if (rank >= F.STAR_RANK) drawStarNight(ctx, alpha, elapsedSec);
+}
 
+/** Gentle golden particles rising through the shop air during any show. */
+function drawGoldenEmbers(ctx: CanvasRenderingContext2D, alpha: number, elapsedSec: number): void {
+  const F = SPECTACLE_FX;
+  const spanY = STAGE_METRICS.GUESTS_BOTTOM_Y - 120;
   ctx.save();
-  ctx.globalAlpha = alpha * F.WASH_ALPHA;
-  ctx.fillStyle = F.WASH_COLOR;
-  ctx.fillRect(0, 0, STAGE_METRICS.WIDTH, STAGE_METRICS.HEIGHT);
-
-  ctx.globalAlpha = alpha * F.RAY_ALPHA;
-  const spin = elapsedSec * F.RAY_SPIN_RAD_PER_SEC;
-  for (let i = 0; i < F.RAY_COUNT; i += 1) {
-    // Fan the rays over the lower half-circle (pointing down into the shop)
-    const a = Math.PI * (0.08 + (0.84 * i) / (F.RAY_COUNT - 1)) + Math.sin(spin + i) * 0.05;
-    ctx.fillStyle = rayColors[i % rayColors.length];
+  ctx.fillStyle = F.EMBER_COLOR;
+  for (let i = 0; i < F.EMBER_COUNT; i += 1) {
+    const base = i * EMBER_FIELDS;
+    const x =
+      EMBER_SEEDS[base] * STAGE_METRICS.WIDTH +
+      Math.sin(elapsedSec * 1.4 + EMBER_SEEDS[base + 1] * 6.28) * 14;
+    const travel = (elapsedSec * F.EMBER_RISE_PX_PER_SEC + EMBER_SEEDS[base + 1] * spanY) % spanY;
+    const y = STAGE_METRICS.GUESTS_BOTTOM_Y - travel;
+    const pulse = 0.45 + 0.55 * Math.sin(elapsedSec * 3.1 + i);
+    ctx.globalAlpha = alpha * 0.55 * pulse;
     ctx.beginPath();
-    ctx.moveTo(cx, F.RAY_ORIGIN_Y);
-    ctx.lineTo(cx + Math.cos(a - F.RAY_HALF_WIDTH_RAD) * F.RAY_LENGTH_PX, F.RAY_ORIGIN_Y + Math.sin(a - F.RAY_HALF_WIDTH_RAD) * F.RAY_LENGTH_PX);
-    ctx.lineTo(cx + Math.cos(a + F.RAY_HALF_WIDTH_RAD) * F.RAY_LENGTH_PX, F.RAY_ORIGIN_Y + Math.sin(a + F.RAY_HALF_WIDTH_RAD) * F.RAY_LENGTH_PX);
-    ctx.closePath();
+    ctx.arc(x, y, 1.5 + EMBER_SEEDS[base + 2] * 2.2, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
+}
 
-  const rank = resolveSpectacleRank(spectacle);
-  if (rank >= F.STAR_RANK) drawStarNight(ctx, alpha, elapsedSec);
+/** Royal golden halo behind the barista while an Honorary Owner / Star Night / Legend show runs. */
+function drawOwnerCrownAura(ctx: CanvasRenderingContext2D, alpha: number, elapsedSec: number): void {
+  const F = SPECTACLE_FX;
+  const pulse = 0.85 + 0.15 * Math.sin(elapsedSec * 2.8);
+  ctx.save();
+  const grad = ctx.createRadialGradient(
+    F.OWNER_AURA_X,
+    F.OWNER_AURA_Y,
+    24,
+    F.OWNER_AURA_X,
+    F.OWNER_AURA_Y,
+    F.OWNER_AURA_R * pulse
+  );
+  grad.addColorStop(0, 'rgba(255, 224, 120, 0.36)');
+  grad.addColorStop(0.55, 'rgba(247, 190, 72, 0.16)');
+  grad.addColorStop(1, 'rgba(247, 190, 72, 0)');
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(F.OWNER_AURA_X, F.OWNER_AURA_Y, F.OWNER_AURA_R * pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Subtle stage camera kick for medium/large gifts (10+ coins), decaying cleanly over 340ms. */
+export function resolveGiftShakeOffset(
+  lastGiftEvent: GiftFlashEvent | null | undefined,
+  now: number
+): { dx: number; dy: number } {
+  if (!lastGiftEvent || lastGiftEvent.rewardRank < SPECTACLE_FX.FLASH_SHAKE_MIN_RANK) {
+    return { dx: 0, dy: 0 };
+  }
+  const age = now - lastGiftEvent.fxAt;
+  if (age < 0 || age >= SPECTACLE_FX.FLASH_SHAKE_DURATION_MS) return { dx: 0, dy: 0 };
+  const decay = 1 - age / SPECTACLE_FX.FLASH_SHAKE_DURATION_MS;
+  const amp =
+    Math.min(SPECTACLE_FX.FLASH_SHAKE_MAX_PX, 2.2 + (lastGiftEvent.rewardRank - 2) * 0.85) *
+    decay *
+    decay;
+  return {
+    dx: Math.sin(age * 0.09) * amp * 0.6,
+    dy: Math.cos(age * 0.13) * amp,
+  };
+}
+
+/** Micro-flash spotlight & expanding ring on every gift arrival (even 1-coin gifts). */
+export function drawGiftArrivalFlash(
+  ctx: CanvasRenderingContext2D,
+  lastGiftEvent: GiftFlashEvent | null | undefined,
+  now: number
+): void {
+  if (!lastGiftEvent) return;
+  const age = now - lastGiftEvent.fxAt;
+  if (age < 0 || age >= GIFT_SHOW_EFFECT_RULES.FLASH_DURATION_MS) return;
+  const F = SPECTACLE_FX;
+  const t = age / GIFT_SHOW_EFFECT_RULES.FLASH_DURATION_MS;
+  const rankBoost = Math.min(1.6, 0.85 + lastGiftEvent.rewardRank * 0.14);
+  const fade = (1 - t) * (1 - t);
+
+  ctx.save();
+  const radius = F.FLASH_BASE_RADIUS * rankBoost * (0.75 + 0.45 * t);
+  const grad = ctx.createRadialGradient(
+    F.FLASH_CENTER_X,
+    F.FLASH_CENTER_Y,
+    12,
+    F.FLASH_CENTER_X,
+    F.FLASH_CENTER_Y,
+    radius
+  );
+  const isGoldFlash = lastGiftEvent.rewardRank >= F.FLASH_GOLD_MIN_RANK;
+  const flashRgb = isGoldFlash ? F.FLASH_RGB_GOLD : F.FLASH_RGB_PINK;
+  grad.addColorStop(0, `rgba(${flashRgb}, ${(0.42 * fade).toFixed(3)})`);
+  grad.addColorStop(1, `rgba(${flashRgb}, 0)`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(F.FLASH_CENTER_X, F.FLASH_CENTER_Y, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  const ringR = 32 + F.FLASH_RING_MAX_R * rankBoost * (1 - (1 - t) * (1 - t));
+  ctx.globalAlpha = 0.65 * fade;
+  ctx.strokeStyle = isGoldFlash ? F.FLASH_STROKE_GOLD : F.FLASH_STROKE_PINK;
+  ctx.lineWidth = 3 + (1 - t) * 3;
+  ctx.beginPath();
+  ctx.arc(F.FLASH_CENTER_X, F.FLASH_CENTER_Y, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** Night tint, twinkling stars and soft fireworks over the upper stage (behind the barista). */
@@ -150,28 +264,47 @@ function drawStarNight(ctx: CanvasRenderingContext2D, alpha: number, elapsedSec:
     ctx.fill();
   }
 
-  // One firework per slot at a stable random spot; the previous slot can still be fading
+  // Two fireworks per slot window at higher cadence so Star Night / Legend feel celebratory
   const slotNow = Math.floor(elapsedSec / F.FIREWORK_INTERVAL_SEC);
-  for (let slot = slotNow - 1; slot <= slotNow; slot += 1) {
+  for (let slot = slotNow - 2; slot <= slotNow; slot += 1) {
     const age = elapsedSec - slot * F.FIREWORK_INTERVAL_SEC;
     if (age < 0 || age >= F.FIREWORK_LIFE_SEC) continue;
     const t = age / F.FIREWORK_LIFE_SEC;
-    const cx = (0.15 + 0.7 * slotRandom(slot, 1)) * STAGE_METRICS.WIDTH;
-    const cy = (0.25 + 0.5 * slotRandom(slot, 2)) * areaH;
+    const cx = (0.14 + 0.72 * slotRandom(slot, 1)) * STAGE_METRICS.WIDTH;
+    const cy = (0.22 + 0.52 * slotRandom(slot, 2)) * areaH;
     const radius = F.FIREWORK_RADIUS_PX * (1 - (1 - t) * (1 - t));
     ctx.globalAlpha = alpha * (1 - t);
-    ctx.fillStyle = F.FIREWORK_COLORS[slot & 3];
+    ctx.fillStyle = F.FIREWORK_COLORS[Math.abs(slot) & 3];
     for (let k = 0; k < F.FIREWORK_SPARKS; k += 1) {
       const a = (Math.PI * 2 * k) / F.FIREWORK_SPARKS;
+      const sx = cx + Math.cos(a) * radius;
+      const sy = cy + Math.sin(a) * radius + t * t * 20;
       ctx.beginPath();
-      ctx.arc(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius + t * t * 18, 2.2 * (1 - t * 0.5), 0, Math.PI * 2);
+      ctx.arc(sx, sy, 2.4 * (1 - t * 0.45), 0, Math.PI * 2);
       ctx.fill();
+      if (k % 2 === 0) {
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * radius * 0.62, cy + Math.sin(a) * radius * 0.62 + t * t * 12, 1.5 * (1 - t * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
   ctx.restore();
 }
 
-/** Legend: pulsing gold frame around the whole stage, in front of everything. */
+function drawFourPointStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y);
+  ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Legend: pulsing gold frame + 4-corner twinkling sparkle stars around the whole stage. */
 export function drawGiftSpectacleFrame(
   ctx: CanvasRenderingContext2D,
   spectacle: GiftSpectacle | null | undefined,
@@ -181,13 +314,26 @@ export function drawGiftSpectacleFrame(
   const alpha = resolveSpectacleAlpha(spectacle, now);
   if (alpha <= 0 || !spectacle || resolveSpectacleRank(spectacle) < SPECTACLE_FX.LEGEND_RANK) return;
   const F = SPECTACLE_FX;
-  const pulse = 0.6 + 0.4 * Math.sin(elapsedSec * Math.PI * 2 * F.FRAME_PULSE_HZ);
+  const pulse = 0.62 + 0.38 * Math.sin(elapsedSec * Math.PI * 2 * F.FRAME_PULSE_HZ);
   ctx.save();
   ctx.globalAlpha = alpha * pulse;
   ctx.strokeStyle = F.FRAME_COLOR;
   ctx.lineWidth = F.FRAME_WIDTH_PX;
   const inset = F.FRAME_WIDTH_PX * 0.5;
   ctx.strokeRect(inset, inset, STAGE_METRICS.WIDTH - F.FRAME_WIDTH_PX, STAGE_METRICS.HEIGHT - F.FRAME_WIDTH_PX);
+
+  const corners: readonly [number, number][] = [
+    [F.CORNER_STAR_INSET_PX, F.CORNER_STAR_INSET_PX + 80],
+    [STAGE_METRICS.WIDTH - F.CORNER_STAR_INSET_PX, F.CORNER_STAR_INSET_PX + 80],
+    [F.CORNER_STAR_INSET_PX, STAGE_METRICS.SAFE_CHAT_START_Y - F.CORNER_STAR_INSET_PX],
+    [STAGE_METRICS.WIDTH - F.CORNER_STAR_INSET_PX, STAGE_METRICS.SAFE_CHAT_START_Y - F.CORNER_STAR_INSET_PX],
+  ];
+  for (let i = 0; i < corners.length; i += 1) {
+    const [cx, cy] = corners[i];
+    const starScale = 0.72 + 0.38 * Math.sin(elapsedSec * 4.4 + i * 1.4);
+    ctx.globalAlpha = alpha * (0.75 + 0.25 * starScale);
+    drawFourPointStar(ctx, cx, cy, F.CORNER_STAR_R * starScale, '#FFF6C8');
+  }
   ctx.restore();
 }
 

@@ -4,15 +4,18 @@ import { GAMEPLAY_LIMITS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { getDrinkBarTheme } from '@shared/themes';
 import { useDrinkBarStore } from '../store/drinkBarStore';
+import { DonorAvatarBadge } from './DonorAvatarBadge';
 
 const TICKER_MAX_CHARS = 32;
 
-function formatClockHms(ms: number): string {
+function formatClockDateTime(ms: number): string {
   const date = new Date(ms);
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mo = String(date.getMonth() + 1).padStart(2, '0');
   const hh = String(date.getHours()).padStart(2, '0');
   const mm = String(date.getMinutes()).padStart(2, '0');
   const ss = String(date.getSeconds()).padStart(2, '0');
-  return `${hh}:${mm}:${ss}`;
+  return `${dd}/${mo} · ${hh}:${mm}:${ss}`;
 }
 
 function formatTickerText(text: string, kind: 'join' | 'chat' | 'gift' | 'like'): string {
@@ -83,15 +86,25 @@ export const TopHeaderAndShelf: React.FC = () => {
     >
       {/* Left Brand Title & Done Counter */}
       <div className="flex items-center gap-2 min-w-0">
-        <span
-          className="w-6 h-6 rounded-full border-[2px] border-[#3B2820] flex items-center justify-center shrink-0 transition-colors duration-300"
-          style={{ backgroundColor: theme.palette.headerAccent }}
-        >
-          <Coffee className="w-3.5 h-3.5 text-[#3B2820]" strokeWidth={2.6} />
-        </span>
         {isOwnerSignActive && honoraryOwner ? (
-          <span className="inline-flex items-center gap-1 min-w-0 font-black text-[14px] tracking-wide leading-[1.3] text-[#6B1F8A] truncate">
-            <Crown className="w-3.5 h-3.5 shrink-0 text-[#B57400]" strokeWidth={2.8} />
+          <DonorAvatarBadge
+            nickname={honoraryOwner.nickname}
+            avatarUrl={honoraryOwner.avatarUrl}
+            sizePx={26}
+            hasCrown
+            borderColor="#D99526"
+            bgColor="#FFF1C2"
+          />
+        ) : (
+          <span
+            className="w-6 h-6 rounded-full border-[2px] border-[#3B2820] flex items-center justify-center shrink-0 transition-colors duration-300"
+            style={{ backgroundColor: theme.palette.headerAccent }}
+          >
+            <Coffee className="w-3.5 h-3.5 text-[#3B2820]" strokeWidth={2.6} />
+          </span>
+        )}
+        {isOwnerSignActive && honoraryOwner ? (
+          <span className="inline-flex items-center gap-1 min-w-0 font-black text-[13.5px] tracking-wide leading-[1.3] text-[#6B1F8A] truncate">
             <span className="truncate">{msg.honoraryBrandTitle.replace('{name}', honoraryOwner.nickname.toUpperCase())}</span>
           </span>
         ) : (
@@ -133,7 +146,7 @@ export const TopHeaderAndShelf: React.FC = () => {
       <div className="flex items-center gap-1.5 shrink-0">
         <span className="inline-flex items-center gap-1 rounded-full bg-[#FFFDF9] border-[1.5px] border-[#3B2820]/30 px-2 py-[3px] text-[10.5px] font-black leading-none text-[#3B2820] tabular-nums shrink-0">
           <Clock className="w-3 h-3 text-[#C5834B] shrink-0" strokeWidth={2.5} />
-          {formatClockHms(clockMs)}
+          {formatClockDateTime(clockMs)}
         </span>
         <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFDF9] border-[1.5px] border-[#3B2820]/30 px-2.5 py-[3px] shrink-0">
           <Users className="w-3.5 h-3.5 text-[#3B2820] shrink-0" strokeWidth={2.4} />

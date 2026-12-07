@@ -505,9 +505,27 @@ export type GiftStingerId = 'sparkle' | 'golden' | 'party' | 'crown' | 'galaxy' 
 /** The big-gift show running on stage (active while now < until). */
 export interface GiftSpectacle {
   kind: GiftSpectacleKind;
+  userId?: string;
   nickname: string;
+  avatarUrl?: string;
+  coins?: number;
   startedAt: number;
   until: number;
+}
+
+/** Recent gift arrival for stage micro-flash, donor spotlight toast and chibi crowd cheer (synced across stages). */
+export interface GiftFlashEvent {
+  id: string;
+  userId: string;
+  nickname: string;
+  avatarUrl?: string;
+  giftName: string;
+  coins: number;
+  rewardRank: number;
+  spectacleKind?: GiftSpectacleKind;
+  /** Timestamp of the last arrival/rank-up FX (flash + shake); intermediate combo ticks keep this steady. */
+  fxAt: number;
+  at: number;
 }
 
 export type SocialActionKind = 'FOLLOW' | 'SHARE';
@@ -529,9 +547,13 @@ export interface SocialThanksLogEntry {
   at: number;
 }
 
-/** Donor whose name is on the shop sign ("QUÁN CỦA Lan") until `until`. */
+/** Donor whose name is on the shop sign ("QUÁN CỦA Lan") until `until`, granting shop-wide owner perks. */
 export interface HonoraryOwner {
+  userId?: string;
   nickname: string;
+  avatarUrl?: string;
+  coins?: number;
+  startedAt?: number;
   until: number;
 }
 
@@ -599,6 +621,7 @@ export interface DrinkBarLiveState {
   giftBursts?: GiftBurst[];
   giftSpectacle?: GiftSpectacle | null;
   honoraryOwner?: HonoraryOwner | null;
+  lastGiftEvent?: GiftFlashEvent | null;
   socialThanks?: SocialThanksBatch | null;
   socialThanksLog?: SocialThanksLogEntry[];
   /** Last gift (time + tier): the sunflower frog mascot cheers for a few seconds after it (synced to every stage). */
