@@ -83,6 +83,7 @@ import {
 import type {
   ActiveDrink,
   BartenderMood,
+  CustomerHistoryEntry,
   DanceStyle,
   DrinkBarConfig,
   DrinkBarLiveState,
@@ -1501,7 +1502,7 @@ export function applyChatToState(
       const isSameRecipeAsLast = Boolean(
         isRegularCustomer && prevHistory?.lastRecipeId === firstOrder.recipeId
       );
-      const nextHistoryEntry = {
+      const nextHistoryEntry: CustomerHistoryEntry = {
         orderCount: (prevHistory?.orderCount ?? 0) + finalOrders.length,
         lastRecipeId: finalOrders[finalOrders.length - 1].recipeId,
       };
