@@ -821,16 +821,6 @@ function hasAnyKeys(obj: Record<string, unknown>): boolean {
 
 export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
   let activeBatchPeakByUserKey: Record<string, number> = {};
-  let knownBulletinOrderIds = new Set<string>(
-    [
-      initialBase.activeDrink,
-      ...(initialBase.activeSlots ?? []),
-      ...initialBase.vipQueue,
-      ...initialBase.normalQueue,
-    ]
-      .filter((order): order is ActiveDrink | DrinkOrder => Boolean(order))
-      .map((order) => order.orderId)
-  );
 
   const commitLiveState = (
     nextState: DrinkBarLiveState,
@@ -1482,7 +1472,6 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.setOrderStormActive(false);
       drinkBarTts.setTurboActive(false);
       drinkBarTts.stopAll();
-      knownBulletinOrderIds.clear();
       set({
         ...emptyState,
         manekiExcitedUntil: 0,
@@ -1509,7 +1498,6 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       drinkBarTts.setOrderStormActive(false);
       drinkBarTts.setTurboActive(false);
       drinkBarTts.stopAll();
-      knownBulletinOrderIds.clear();
       set({
         ...emptyState,
         manekiExcitedUntil: 0,

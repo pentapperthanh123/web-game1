@@ -143,14 +143,6 @@ import {
   type SignatureMoveMutableState,
 } from './danceProfiles';
 import {
-  applySignatureMoveMotion,
-  evaluateLangLaChoreography,
-  resolveDanceBeatClock,
-  type DanceBeatClock,
-  type LangLaFrameOutput,
-  type SignatureMoveMutableState,
-} from './danceProfiles';
-import {
   drawChibiHand,
   drawDanceHand,
   drawDanceSparkleStar,
