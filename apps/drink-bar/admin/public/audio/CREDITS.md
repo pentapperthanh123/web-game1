@@ -59,7 +59,7 @@ copyrighted and can get the live muted.
 | dance-lang_la.mp3 | Làng Lá (GG) | Naruto "Silhouette" hand-sign challenge: signs, ninja run, clone seal |
 | dance-apt.mp3 | Chồng Tay APT (Ice Cream Cone) | "APT." hand-stack game: hands stacking floor by floor, head shake, cross |
 | dance-cuoi_ngua.mp3 | Cưỡi Ngựa (Finger Heart) | "Gangnam Style" horse dance: reins gallop, lasso, sunglasses |
-| dance-super_spin.mp3 | Vũ Đạo Idol (Drip Brewing) | YOASOBI "Idol": star wink V-sign, wotagei light sticks, spin |
+| dance-super_spin.mp3 | Vũ Đạo Idol (Drip Brewing) | YOASOBI "Idol": star wink V-sign, wotagei light sticks, spin; Act 2 aegyo set |
 
 Parked dances (code kept, not on the board): `dance-meo_meo.mp3`, `dance-rua_tay.mp3`, `dance-groove_wave.mp3`,
 `dance-chat_thit.mp3`, `dance-tinh_tang.mp3`, `dance-party_hype.mp3`.
@@ -91,3 +91,15 @@ built-in synth tracks keep the moves and sounds best in sync.
 `apps/drink-bar/scripts/render-sfx.mjs` (no third-party recordings, no attribution needed). Re-render with
 `node apps/drink-bar/scripts/render-sfx.mjs`. To use a real recording instead, replace the file under the same
 name (mp3); if you do, add its source and license here.
+
+# Gift reward stings (in-house)
+
+`shared/audio/stinger-*.mp3` (sparkle, golden, party, crown, galaxy, legend) are synthesized in-house by
+`scripts/render-stingers.mjs`: no third-party recordings, no attribution needed. Re-render with
+`node apps/drink-bar/scripts/render-stingers.mjs`, then re-measure `hitMs` / `durationMs` with
+`PYTHONUTF8=1 python -I apps/drink-bar/scripts/analyze-audio.py --stingers` and update `shared/giftStingers.ts`.
+
+`shared/audio/dance-super_spin.mp3` ships the original Pixabay track above (more energy on stream).
+`scripts/render-dance-idol.mjs` keeps an in-house alternative (160 BPM, 48 beats = 18 s, section A for the idol act,
+kawaii section B for the aegyo act). Running it OVERWRITES the shipped track; if you switch, also set the
+`super_spin` catalog entry back to `loopEndSec: 18`, `musicGain: 1` and drop `musicStartSec`.

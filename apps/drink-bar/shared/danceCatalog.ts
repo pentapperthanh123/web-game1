@@ -33,8 +33,17 @@ export interface DanceCatalogEntry {
    * `admin/public/audio/dance-<style>.mp3`. Missing file = built-in synth track.
    */
   musicFile: string;
-  /** Optional start offset (sec) into the audio file so full songs jump straight to the hook/chorus. */
+  /**
+   * Optional start offset (sec) into the audio file: a beat of the file (measured with
+   * scripts/analyze-audio.py) so beat 0 of the choreography lands on a beat of the music.
+   */
   musicStartSec?: number;
+  /**
+   * Optional loop region (sec) used when the file is shorter than the dance. It must span a whole number of
+   * bars, otherwise the second pass is off-beat. Defaults: from `musicStartSec` to the end of the file.
+   */
+  loopStartSec?: number;
+  loopEndSec?: number;
   /** Optional gain multiplier to balance volume across different MP3 files (defaults to 1). */
   musicGain?: number;
 }
@@ -54,10 +63,12 @@ export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
     giftNames: ['rose', 'hoa hong'],
     giftCoins: 1,
     manualTier: 'SMALL',
-    bpm: 120,
+    // Measured tempo of dance-heart_sway.mp3 (was 120, which put the moves off-beat)
+    bpm: 144,
     routineBeats: 16,
     accentColors: ['#F0788C', '#FF5E7E', '#FF8FA3'],
     musicFile: resolveBundledDanceAudio(() => new URL('./audio/dance-heart_sway.mp3', import.meta.url).href, '/audio/dance-heart_sway.mp3'),
+    musicStartSec: 0.265,
     musicGain: 1,
   },
   { style: 'hay_hay', isActive: true, giftNames: ['tiktok'], giftCoins: 1, manualTier: 'SMALL', bpm: 128, routineBeats: 16, accentColors: ['#FF5C8A', '#5CE1E6', '#FFD166'], musicFile: '/audio/dance-hay_hay.mp3' },
@@ -67,10 +78,12 @@ export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
     giftNames: ['gg'],
     giftCoins: 1,
     manualTier: 'SMALL',
-    bpm: 120,
+    bpm: 130.09,
     routineBeats: 40,
     accentColors: ['#7BD389', '#A8E06C', '#FFE27A'],
     musicFile: resolveBundledDanceAudio(() => new URL('./audio/dance-lang_la.mp3', import.meta.url).href, '/audio/dance-lang_la.mp3'),
+    // Skip the 10 s beatless intro: start on the first beat
+    musicStartSec: 10.18,
     musicGain: 1,
   },
   {
@@ -79,11 +92,12 @@ export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
     giftNames: ['ice cream cone', 'kem oc que'],
     giftCoins: 1,
     manualTier: 'SMALL',
-    bpm: 148,
+    bpm: 149,
     routineBeats: 48,
     accentColors: ['#FF4F8B', '#FFD23F', '#3DDBD9'],
     musicFile: resolveBundledDanceAudio(() => new URL('./audio/dance-apt.mp3', import.meta.url).href, '/audio/dance-apt.mp3'),
-    musicStartSec: 5.8,
+    // Beat nearest the old 5.8 s hook start (5.8 fell between two beats)
+    musicStartSec: 5.962,
     musicGain: 0.78,
   },
   {
@@ -92,10 +106,14 @@ export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
     giftNames: ['finger heart', 'ban tim'],
     giftCoins: 5,
     manualTier: 'MEDIUM',
-    bpm: 132,
+    // The 9.067 s file is a 20-beat loop: this tempo makes the routine (40 beats) exactly two loops
+    bpm: 132.35,
     routineBeats: 40,
     accentColors: ['#FFB547', '#FF6B6B', '#5CC8FF'],
     musicFile: resolveBundledDanceAudio(() => new URL('./audio/dance-cuoi_ngua.mp3', import.meta.url).href, '/audio/dance-cuoi_ngua.mp3'),
+    musicStartSec: 0.053,
+    loopStartSec: 0,
+    loopEndSec: 9.067,
     musicGain: 1.25,
   },
   { style: 'meo_meo', isActive: false, giftNames: [], giftCoins: 1, manualTier: 'SMALL', bpm: 116, routineBeats: 16, accentColors: ['#FFB3C7', '#FFE0EC', '#C9A7F5'], musicFile: '/audio/dance-meo_meo.mp3' },
@@ -114,6 +132,10 @@ export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
     routineBeats: 48,
     accentColors: ['#FFD166', '#FF7EB6', '#70D6FF'],
     musicFile: resolveBundledDanceAudio(() => new URL('./audio/dance-super_spin.mp3', import.meta.url).href, '/audio/dance-super_spin.mp3'),
+    // Original high-energy track (10.03 s, ~160.8 BPM, beat 1 at 0.262 s, measured with scripts/analyze-audio.py).
+    // It is shorter than the 18 s routine, so it loops on a 24-beat boundary (6 bars) to stay on the downbeat.
+    musicStartSec: 0.262,
+    loopEndSec: 9.218,
     musicGain: 0.78,
   },
 ];
@@ -138,13 +160,28 @@ export const DANCE_CUES = {
     CAMERA_HEART_COUNT: 7,
   },
   HAY: { SHOUT_COUNTS: [0, 1, 6], PIKKI_COUNTS: [2, 3], WIPER_COUNT: 4, BACK_CLAP_COUNT: 5 },
+  /**
+   * Act 1 (counts 0-11): star wink, point, cheeks, wotagei light sticks, spin, heart crown.
+   * Act 2 (counts 12-23, the music loop's second pass): an aegyo set with no light sticks and no Act 1 move,
+   * so the routine never looks like it plays twice.
+   */
   IDOL: {
     V_WINK_COUNTS: [0, 1],
-    POINT_COUNTS: [2, 21],
-    CHEEK_COUNT: 3,
-    WOTA_COUNTS: [4, 5, 6, 17, 19],
-    SPIN_COUNTS: [8, 20],
+    POINT_COUNTS: [2],
+    CHEEK_COUNTS: [3, 14, 16, 22],
+    WOTA_COUNTS: [4, 5, 6],
+    SPIN_COUNTS: [8],
     FINALE_COUNTS: [10, 23],
+    /** Bunny-ear hop and side hop kick. */
+    HOP_COUNTS: [12, 18],
+    /** "Nyan nyan" cat paws. */
+    CAT_PAW_COUNT: 13,
+    /** Hands over the face, then peekaboo. */
+    SHY_COUNT: 15,
+    /** Blown kisses: hearts fly from the hand. */
+    KISS_COUNTS: [17, 23],
+    /** Alternating double finger hearts. */
+    HEART_FLICK_COUNT: 21,
   },
   HORSE: {
     GALLOP_COUNTS: [0, 1, 3, 5, 10, 14, 17],

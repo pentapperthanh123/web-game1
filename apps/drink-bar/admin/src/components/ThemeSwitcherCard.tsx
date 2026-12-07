@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Check, Palette } from 'lucide-react';
 import { getMessages } from '@shared/i18n';
 import {
@@ -7,6 +7,8 @@ import {
   type DrinkBarThemeId,
 } from '@shared/themes';
 import type { Language } from '@shared/types';
+import { WINDOW_TIME_MODES, type WindowTimeMode } from '@shared/windowTimePhase';
+import { triggerWindowTimeMode } from '../services/adminBridge';
 
 interface ThemeSwitcherCardProps {
   activeThemeId: DrinkBarThemeId;
@@ -24,6 +26,13 @@ export const ThemeSwitcherCard: React.FC<ThemeSwitcherCardProps> = ({
   onSelectTheme,
 }) => {
   const msg = getMessages(language);
+  // Test only: the overlay forgets a forced sky on reload, so this starts on `auto` too
+  const [windowTimeMode, setWindowTimeMode] = useState<WindowTimeMode>('auto');
+
+  const selectWindowTimeMode = (mode: WindowTimeMode) => {
+    setWindowTimeMode(mode);
+    triggerWindowTimeMode(mode);
+  };
 
   return (
     <section
@@ -81,6 +90,28 @@ export const ThemeSwitcherCard: React.FC<ThemeSwitcherCardProps> = ({
             );
           })}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={msg.windowTimeLabel}>
+        <span className="text-[10.5px] font-black text-[#7A5F52] mr-1">{msg.windowTimeLabel}</span>
+        {WINDOW_TIME_MODES.map((mode) => {
+          const isActive = mode === windowTimeMode;
+          return (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => selectWindowTimeMode(mode)}
+              className={`bar-btn px-2 py-1 text-[10.5px] font-black cursor-pointer transition-all ${
+                isActive
+                  ? 'bg-[#DDEFFC] text-[#3B2820] ring-2 ring-[#3B2820]/25'
+                  : 'bg-[#FFFDF9] hover:bg-[#F1F6FA] text-[#6B5044]'
+              }`}
+            >
+              {msg.windowTimeModes[mode]}
+            </button>
+          );
+        })}
       </div>
     </section>
   );

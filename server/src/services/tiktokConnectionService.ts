@@ -680,12 +680,16 @@ export function createTikTokConnectionService(
         const sentAtMs = Number(data.createTime);
         const lagLabel = sentAtMs > 0 ? ` (TikTok→server ${Date.now() - sentAtMs}ms)` : '';
         console.log(`[TikTok Live] 💬 Chat from @${uniqueId}: "${comment}"${lagLabel}`);
+        // A viewer who followed before this live is only known as a follower from the chat event itself
+        const { followRole, isFollower } = resolveMemberFollowerInfo(data);
         tiktokPipeline.handleChat({
           uniqueId,
           nickname,
           userAvatarUrl: extractAvatarUrlFromTikTokEvent(data),
           comment,
           fansLevel: extractFansLevelFromTikTokEvent(data),
+          followRole,
+          isFollower,
         });
         ctx.io.emit('tiktok:pipeline-stats', tiktokPipeline.getStats());
       } catch (err: unknown) {

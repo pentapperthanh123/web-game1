@@ -43,7 +43,7 @@
     "dev:salon:admin": "pnpm --filter salon-studio-admin dev",
     "build:salon": "pnpm --filter salon-studio-client build && pnpm --filter salon-studio-admin build",
     "dev:drink": "pnpm --parallel --filter drink-bar-client --filter drink-bar-admin dev",
-    "dev:drink:all": "pnpm --parallel --filter server --filter drink-bar-client --filter drink-bar-admin dev",
+    "dev:drink:all": "pnpm captcha:launch & pnpm --parallel --filter server --filter drink-bar-client --filter drink-bar-admin dev",
     "dev:drink:client": "pnpm --filter drink-bar-client dev",
     "dev:drink:admin": "pnpm --filter drink-bar-admin dev",
     "build:drink": "pnpm --filter drink-bar-client build && pnpm --filter drink-bar-admin build",
@@ -52,6 +52,10 @@
     "pregenerate:tts": "node scripts/sfx/pregenerate-caster-tts.mjs",
     "pregenerate:viet-tts": "node scripts/sfx/pregenerate-caster-tts.mjs --provider=VIET_TTS",
     "pregenerate:clean": "node scripts/sfx/pregenerate-clean-tts.mjs",
-    "viet-tts:docker": "docker compose -f scripts/viet-tts/docker-compose.yml up -d --build"
+    "viet-tts:docker": "docker compose -f scripts/viet-tts/docker-compose.yml up -d --build",
+    "captcha:setup": "cd tools/tiktok-captcha-solver && .\\run.bat setup",
+    "captcha:start": "cd tools/tiktok-captcha-solver && .\\run.bat start",
+    "captcha:launch": "cd tools/tiktok-captcha-solver && start \"TikTok Captcha Solver\" /min cmd /c .\\run.bat start",
+    "captcha:test": "cd tools/tiktok-captcha-solver && .\\run.bat test"
   }
 }

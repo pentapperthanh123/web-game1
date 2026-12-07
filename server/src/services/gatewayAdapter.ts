@@ -13,6 +13,8 @@ export interface GatewayUser {
   nickname: string;
   avatarUrl?: string;
   fansLevel?: number;
+  followRole?: number;
+  isFollower?: boolean;
 }
 
 export interface GatewayEvent {
@@ -100,6 +102,8 @@ export class GatewayAdapter {
             userAvatarUrl: user.avatarUrl,
             comment: text,
             fansLevel: user.fansLevel,
+            followRole: user.followRole,
+            isFollower: user.isFollower,
           });
           this.ctx.io.emit('tiktok:pipeline-stats', this.pipeline.getStats());
           break;

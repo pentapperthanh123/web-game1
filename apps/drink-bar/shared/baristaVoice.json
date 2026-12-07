@@ -36,7 +36,7 @@
         "Sảnh chờ đang vắng nè, mọi người comment tên món để mình pha nha!",
         "Hôm nay bạn muốn uống trà sữa, matcha hay cà phê muối nè?",
         "Quán có đủ món giải khát, comment tên món yêu thích của bạn đi nào!",
-        "Thả tim nhẹ để quán tăng tốc pha chế và quẩy cùng nhau nhé cả nhà!",
+        "Quán đang mở nhạc chill lắm nè, mọi người comment món mình thích để mình pha liền nhé!",
         "Đừng ngại gọi món nha, mình đang rảnh tay pha liền cho bạn luôn!",
         "Chưa biết uống gì thì gõ chữ me hoặc random, quán chọn giúp một ly liền nha!"
       ],
@@ -44,18 +44,18 @@
         "Buồn ngủ quá à… mình gật gù xíu, gõ tên nước trên menu để gọi mình dậy nha!"
       ],
       "likeCheer": [
-        "Ôi tim bay ngập quầy luôn nè, pha nhanh hết tốc lực luôn nha cả nhà!",
-        "Cảm ơn mấy bạn yêu thả tim nhiệt tình quá trời, tăng tốc pha nước liền nè!",
-        "Tim hồng nhiều xỉu luôn á, quầy pha siêu tốc phục vụ mấy bạn yêu nha!"
+        "Ôi quán đang rộn ràng quá trời luôn nè, pha nhanh hết tốc lực luôn nha cả nhà!",
+        "Cảm ơn mấy bạn yêu ủng hộ nhiệt tình quá trời, tăng tốc pha nước liền nè!",
+        "Không khí quầy bar sôi động xỉu luôn á, quầy pha siêu tốc phục vụ mấy bạn yêu nha!"
       ],
       "turbo": [
-        "Đủ 100 tim rồi cả nhà ơi! Bật chế độ siêu nhân pha nước tốc độ ánh sáng giải cứu hàng chờ nè!",
-        "Tuyệt vời ông mặt trời, cán mốc 100 tim rồi! Barista bật tăng tốc siêu cấp phục vụ mọi người luôn nha!",
-        "100 tim bùng nổ luôn! Kích hoạt chế độ Siêu Tốc pha nước vèo vèo cho cả nhà nè!"
+        "Quán lên tinh thần cực sung rồi cả nhà ơi! Bật chế độ siêu nhân pha nước tốc độ ánh sáng giải cứu hàng chờ nè!",
+        "Tuyệt vời ông mặt trời, quán vào guồng tăng tốc rồi! Barista bật chế độ siêu cấp phục vụ mọi người luôn nha!",
+        "Năng lượng bùng nổ luôn! Kích hoạt chế độ Siêu Tốc pha nước vèo vèo cho cả nhà nè!"
       ],
       "rushRecruit": [
         "Trời ơi bão đơn mệt xỉu luôn rồi! Chủ quán ơi tuyển thêm nhân viên gấp đi chứ một mình tui gánh hết nổi!",
-        "Ối giời ơi tay chân rụng rời rồi nè! Ai muốn ứng tuyển pha chế nạp CV lẹ lẹ với thả tim cứu tui nha!",
+        "Ối giời ơi tay chân rụng rời rồi nè! Ai muốn ứng tuyển pha chế nhắn liền một câu để tụi mình tuyển thêm đồng đội nha!",
         "Cứu tui với cả nhà ơi! Quán đông như đi hội mà có mỗi một nhân viên, tuyển thêm phụ quầy gấp chủ quán ơi!",
         "Tuyển dụng khẩn cấp luôn nè: cần đồng đội biết múc trân châu không rớt hạt nào! Ai ứng tuyển thả nhẹ bình luận nha!"
       ],
@@ -108,7 +108,7 @@
         "Đủ số ly rồi nè, đợi ly trước xong rồi gọi tiếp nha!"
       ],
       "toppingHintGeneric": [
-        "Theo dõi kênh hoặc chia sẻ live để được thêm topping miễn phí nha!"
+        "Khách quen của quán lúc nào cũng được ưu tiên thêm topping miễn phí đầy ly nha!"
       ],
       "welcomeGeneric": [
         "Cảm ơn bạn nha, đã mở khóa topping miễn phí rồi nè!"
@@ -151,7 +151,7 @@
         "The lobby is quiet right now, comment a drink name and I will make it for you!",
         "What are you craving today, milk tea, matcha or salted coffee?",
         "We have every refreshing drink you like, comment your favorite one!",
-        "Tap some hearts so the bar brews faster and we can all party together!",
+        "The bar vibe is super chill right now, comment your favorite drink and I will shake it up!",
         "Do not be shy, order away, my hands are free to make yours right now!",
         "Can't decide? Type me or random and the barista picks a drink for you!"
       ],
@@ -159,18 +159,18 @@
         "So sleepy... I will nod off for a bit, type a drink from the menu to wake me up!"
       ],
       "likeCheer": [
-        "So many hearts! Brewing at turbo cute speed right now!",
-        "Thank you for the likes cuties, shaking even faster!"
+        "So much energy in the room! Brewing at turbo cute speed right now!",
+        "Thank you for cheering us on cuties, shaking even faster!"
       ],
       "turbo": [
-        "100 hearts reached! Activating Turbo Barista Mode to clear the queue super fast!",
-        "Boom! 100 likes unlocked Super Speed Mode! Brewing at maximum power right now!"
+        "Full energy mode reached! Activating Turbo Barista Mode to clear the queue super fast!",
+        "Boom! Super Speed Mode is live! Brewing at maximum power right now!"
       ],
       "rushRecruit": [
-        "Whoa, rush hour is wild! Boss please hire another barista, or drop hearts to recharge me!",
+        "Whoa, rush hour is wild! Boss please hire another barista before I pass out behind the counter!",
         "My arms are turning into noodles! Who wants to send a CV and cover this shift right now?",
-        "Calling all bubble tea pros! Send your resume or spam hearts to keep me going!",
-        "One poor barista against the whole chat! Drop your CV or double-tap hearts fast, everyone!"
+        "Calling all bubble tea pros! Drop a quick line in chat to help cover this shift with me!",
+        "One poor barista against the whole chat! Send your resume in chat to cover a shift with me!"
       ],
       "rushRaisePay": [
         "Wait, did someone say double overtime pay?! Boss raise my salary right now, this queue is huge!",
@@ -221,7 +221,7 @@
         "That is enough cups for now, order again once your drink is done!"
       ],
       "toppingHintGeneric": [
-        "Join the bar crew or invite a friend to the live to unlock free toppings!"
+        "Regular guests at the bar always get extra free toppings in every cup!"
       ],
       "welcomeGeneric": [
         "Thank you, free toppings unlocked!"

@@ -6,7 +6,7 @@ import { RECIPE_BREW_PHASES, RECIPE_MAP } from '@shared/recipes';
 import type { BrewToolType, FruitGarnishType, RecipeId } from '@shared/types';
 import { roundedRectPath } from './drawBarScene';
 import { drawCrownAndSplash, drawTaperedWavyPourStream } from './pourFx';
-import { drawMatchaWhiskFoamFx, drawShakerFrostAndMist } from './toolFx';
+import { drawMatchaWhiskFoamFx, drawShakenShakerContents, drawShakerFrostAndMist } from './toolFx';
 
 export const CUP1_CX = 360;
 export const CUP2_CX = 360;
@@ -1361,7 +1361,11 @@ export interface RealisticBobaShakerOptions {
   elapsedSec: number;
   /** Strainer lid and cap taken off (shaker being filled): only the open body is drawn. */
   isLidOff?: boolean;
+  /** Froth colour on top of the drink (the recipe's prep foam); a milk-tea cream when not given. */
+  foamColor?: string;
 }
+
+const SHAKER_DEFAULT_FOAM = 'rgba(255, 248, 232, 0.72)';
 
 /**
  * Shared realistic 3-piece tapered 700ml boba-shop shaker (PC frosted body, ml ticks, ice/foam slosh, dome strainer lid).
@@ -1371,7 +1375,16 @@ export function drawRealisticBobaShaker(
   ctx: CanvasRenderingContext2D,
   opts: RealisticBobaShakerOptions
 ): void {
-  const { liquidColor, fillRatio, isCapClosed, isPouringTilted, isShaking, elapsedSec, isLidOff = false } = opts;
+  const {
+    liquidColor,
+    fillRatio,
+    isCapClosed,
+    isPouringTilted,
+    isShaking,
+    elapsedSec,
+    isLidOff = false,
+    foamColor = SHAKER_DEFAULT_FOAM,
+  } = opts;
   const clampedFill = clamp01(fillRatio);
 
   ctx.save();
@@ -1407,32 +1420,33 @@ export function drawRealisticBobaShaker(
   buildBodyPath();
   ctx.clip();
 
-  if (clampedFill > 0.03) {
+  if (clampedFill > 0.03 && isShaking && !isPouringTilted) {
+    drawShakenShakerContents(ctx, liquidColor, foamColor, 21 - Math.max(4, 35 * clampedFill), 22, elapsedSec);
+  } else if (clampedFill > 0.03) {
     const innerHeight = 35;
     const fillH = Math.max(4, innerHeight * clampedFill);
-    const sloshTilt = isShaking ? Math.sin(elapsedSec * 24) * 3.5 : 0;
 
     // When tilted pouring, liquid pools toward top mouth (-16); upright pools at bottom (+21)
     const liqTopY = isPouringTilted ? -16 : 21 - fillH;
     const liqBotY = isPouringTilted ? -16 + fillH : 22;
 
     ctx.beginPath();
-    ctx.moveTo(-14, liqTopY + sloshTilt);
-    ctx.lineTo(14, liqTopY - sloshTilt);
+    ctx.moveTo(-14, liqTopY);
+    ctx.lineTo(14, liqTopY);
     ctx.lineTo(14, liqBotY);
     ctx.lineTo(-14, liqBotY);
     ctx.closePath();
     ctx.fillStyle = liquidColor;
     ctx.fill();
 
-    // Creamy milk-tea froth head band
+    // Froth head band in the drink's own foam colour
     if (!isPouringTilted) {
-      ctx.fillStyle = 'rgba(255, 248, 232, 0.72)';
+      ctx.fillStyle = foamColor;
       ctx.beginPath();
-      ctx.moveTo(-14, liqTopY + sloshTilt);
-      ctx.lineTo(14, liqTopY - sloshTilt);
-      ctx.lineTo(14, liqTopY - sloshTilt + 4.2);
-      ctx.lineTo(-14, liqTopY + sloshTilt + 4.2);
+      ctx.moveTo(-14, liqTopY);
+      ctx.lineTo(14, liqTopY);
+      ctx.lineTo(14, liqTopY + 4.2);
+      ctx.lineTo(-14, liqTopY + 4.2);
       ctx.closePath();
       ctx.fill();
     }
@@ -1442,10 +1456,9 @@ export function drawRealisticBobaShaker(
     ctx.strokeStyle = 'rgba(59, 40, 32, 0.35)';
     ctx.lineWidth = 1.2;
     const iceBaseY = isPouringTilted ? -10 : liqTopY + 7;
-    const iceBounce = isShaking ? Math.cos(elapsedSec * 26) * 3.5 : 0;
     for (let i = 0; i < 2; i += 1) {
       const ix = i === 0 ? -4.5 : 3.5;
-      const iy = iceBaseY + i * 4 + (i === 0 ? iceBounce : -iceBounce);
+      const iy = iceBaseY + i * 4;
       ctx.save();
       ctx.translate(ix, iy);
       ctx.rotate(i === 0 ? -0.25 : 0.3);

@@ -42,6 +42,9 @@ __pycache__/
 venv/
 server/.tts-venv/
 server/data/tts-cache/
+tools/tiktok-captcha-solver/debug/
+tools/tiktok-captcha-solver/config.local.json
+tools/tiktok-captcha-solver/.chrome-profile/
 .git/
 .agents/.session/
 .claude/

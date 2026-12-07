@@ -3,6 +3,7 @@ import { BARISTA_FACE_TIMING, DRINK_BAR_PALETTE, ORDER_STORM } from '@shared/con
 import { isMishapHolding, resolveMishapProgress } from '@shared/mishaps';
 import { getBrewStep, isJuiceJuicingSubstep, isJuiceShakenRecipe, RECIPE_MAP } from '@shared/recipes';
 import type { ActiveDrink, BaristaExpression, BartenderMood, MishapKind } from '@shared/types';
+import { drawTalkingMouth } from './talkingMouth';
 
 export type OrderStormLevel = 0 | 1 | 2;
 
@@ -299,11 +300,14 @@ function drawBlush(ctx: CanvasRenderingContext2D, fill: string, rx: number, ry: 
 /**
  * Eyes + mouth + blush for every non-normal expression, in head-local coordinates
  * (eyes at x = ±14, y = 5; mouth around y = 14; blush at x = ±20, y = 12).
+ * While the barista speaks, the mouth follows the voice instead (drawTalkingMouth).
  */
 export function drawExpressionFace(
   ctx: CanvasRenderingContext2D,
   expression: BaristaExpression,
-  elapsedSec: number
+  elapsedSec: number,
+  /** Voice loudness 0..1: while speaking, every expression swaps its mouth for the lip-sync one. */
+  mouthOpen = 0
 ): void {
   ctx.save();
   ctx.strokeStyle = OUTLINE;
@@ -327,18 +331,20 @@ export function drawExpressionFace(
       ctx.arc(-12.0, 6.4, 0.9, 0, Math.PI * 2);
       ctx.arc(16.0, 6.4, 0.9, 0, Math.PI * 2);
       ctx.fill();
-      // Cheerful curved smile with playful tongue tip poking out while concentrating
-      ctx.lineWidth = 2.3;
-      ctx.beginPath();
-      ctx.moveTo(-4.8, 13.6);
-      ctx.quadraticCurveTo(0, 16.4, 4.8, 13.4);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(4.8, 14.5, 2.3, -0.2, Math.PI * 0.95, false);
-      ctx.fillStyle = TONGUE_FILL;
-      ctx.fill();
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec)) {
+        // Cheerful curved smile with playful tongue tip poking out while concentrating
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        ctx.moveTo(-4.8, 13.6);
+        ctx.quadraticCurveTo(0, 16.4, 4.8, 13.4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(4.8, 14.5, 2.3, -0.2, Math.PI * 0.95, false);
+        ctx.fillStyle = TONGUE_FILL;
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
       break;
     }
     case 'shaking': {
@@ -355,15 +361,17 @@ export function drawExpressionFace(
       ctx.lineTo(10, 5.5);
       ctx.lineTo(19, 9.5);
       ctx.stroke();
-      // Gritted "w" mouth
-      ctx.lineWidth = 2.3;
-      ctx.beginPath();
-      ctx.moveTo(-7, 13);
-      ctx.lineTo(-3.5, 16.2);
-      ctx.lineTo(0, 13.4);
-      ctx.lineTo(3.5, 16.2);
-      ctx.lineTo(7, 13);
-      ctx.stroke();
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec, 'flustered')) {
+        // Gritted "w" mouth
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        ctx.moveTo(-7, 13);
+        ctx.lineTo(-3.5, 16.2);
+        ctx.lineTo(0, 13.4);
+        ctx.lineTo(3.5, 16.2);
+        ctx.lineTo(7, 13);
+        ctx.stroke();
+      }
       break;
     }
     case 'happy': {
@@ -376,23 +384,25 @@ export function drawExpressionFace(
       ctx.beginPath();
       ctx.arc(14, 6, 5.5, Math.PI * 1.15, Math.PI * 1.85, false);
       ctx.stroke();
-      // Open "D" grin with tongue
-      ctx.beginPath();
-      ctx.moveTo(-7, 12);
-      ctx.lineTo(7, 12);
-      ctx.arc(0, 12, 7, 0, Math.PI, false);
-      ctx.closePath();
-      ctx.fillStyle = MOUTH_FILL;
-      ctx.fill();
-      ctx.save();
-      ctx.clip();
-      ctx.beginPath();
-      ctx.ellipse(0, 18, 4.4, 3, 0, 0, Math.PI * 2);
-      ctx.fillStyle = TONGUE_FILL;
-      ctx.fill();
-      ctx.restore();
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec)) {
+        // Open "D" grin with tongue
+        ctx.beginPath();
+        ctx.moveTo(-7, 12);
+        ctx.lineTo(7, 12);
+        ctx.arc(0, 12, 7, 0, Math.PI, false);
+        ctx.closePath();
+        ctx.fillStyle = MOUTH_FILL;
+        ctx.fill();
+        ctx.save();
+        ctx.clip();
+        ctx.beginPath();
+        ctx.ellipse(0, 18, 4.4, 3, 0, 0, Math.PI * 2);
+        ctx.fillStyle = TONGUE_FILL;
+        ctx.fill();
+        ctx.restore();
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
       break;
     }
     case 'panicked': {
@@ -427,13 +437,15 @@ export function drawExpressionFace(
       ctx.arc(-14 + jitterX, 4 + jitterY, 1.7, 0, Math.PI * 2);
       ctx.arc(14 + jitterX, 4 + jitterY, 1.7, 0, Math.PI * 2);
       ctx.fill();
-      // "O" mouth
-      ctx.beginPath();
-      ctx.ellipse(0, 16, 3.4, 4.6, 0, 0, Math.PI * 2);
-      ctx.fillStyle = MOUTH_FILL;
-      ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec, 'flustered')) {
+        // "O" mouth
+        ctx.beginPath();
+        ctx.ellipse(0, 16, 3.4, 4.6, 0, 0, Math.PI * 2);
+        ctx.fillStyle = MOUTH_FILL;
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
       break;
     }
     case 'dizzy': {
@@ -454,14 +466,16 @@ export function drawExpressionFace(
         }
         ctx.stroke();
       }
-      // Wobbly "~" mouth
-      ctx.lineWidth = 2.3;
-      ctx.beginPath();
-      ctx.moveTo(-8, 14.5);
-      ctx.quadraticCurveTo(-5.3, 11.5, -2.7, 14.5);
-      ctx.quadraticCurveTo(0, 17.5, 2.7, 14.5);
-      ctx.quadraticCurveTo(5.3, 11.5, 8, 14.5);
-      ctx.stroke();
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec, 'flustered')) {
+        // Wobbly "~" mouth
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        ctx.moveTo(-8, 14.5);
+        ctx.quadraticCurveTo(-5.3, 11.5, -2.7, 14.5);
+        ctx.quadraticCurveTo(0, 17.5, 2.7, 14.5);
+        ctx.quadraticCurveTo(5.3, 11.5, 8, 14.5);
+        ctx.stroke();
+      }
       break;
     }
     case 'exhausted': {
@@ -477,14 +491,16 @@ export function drawExpressionFace(
         ctx.lineTo(ex - 3.8, 8.8);
       }
       ctx.stroke();
-      // Panting open mouth
-      const pant = Math.abs(Math.sin(elapsedSec * 6));
-      ctx.beginPath();
-      ctx.ellipse(0, 15.5, 3.4, 2.4 + pant * 1.8, 0, 0, Math.PI * 2);
-      ctx.fillStyle = MOUTH_FILL;
-      ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
+      if (!drawTalkingMouth(ctx, mouthOpen, elapsedSec, 'flustered')) {
+        // Panting open mouth
+        const pant = Math.abs(Math.sin(elapsedSec * 6));
+        ctx.beginPath();
+        ctx.ellipse(0, 15.5, 3.4, 2.4 + pant * 1.8, 0, 0, Math.PI * 2);
+        ctx.fillStyle = MOUTH_FILL;
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
       break;
     }
     case 'normal':

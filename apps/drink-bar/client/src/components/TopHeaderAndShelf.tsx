@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Coffee, Crown, Heart, PauseCircle, Sparkles, Users, Zap } from 'lucide-react';
-import { GAMEPLAY_LIMITS, resolveNextLikeMilestoneTarget } from '@shared/config';
+import { Clock, Coffee, Crown, PauseCircle, Sparkles, Users, Zap } from 'lucide-react';
+import { GAMEPLAY_LIMITS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
 import { getDrinkBarTheme } from '@shared/themes';
 import { useDrinkBarStore } from '../store/drinkBarStore';
@@ -28,7 +28,6 @@ export const TopHeaderAndShelf: React.FC = () => {
   const vipCount = useDrinkBarStore((s) => s.vipQueue.length);
   const sessionVipCount = useDrinkBarStore((s) => s.sessionVipCount ?? 0);
   const normalCount = useDrinkBarStore((s) => s.normalQueue.length);
-  const heartGoalProgress = useDrinkBarStore((s) => s.heartGoalProgress ?? 0);
   const turboUntil = useDrinkBarStore((s) => s.turboUntil ?? 0);
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
   const honoraryOwner = useDrinkBarStore((s) => s.honoraryOwner ?? null);
@@ -76,9 +75,6 @@ export const TopHeaderAndShelf: React.FC = () => {
   const turboRemainingMs = Math.max(0, turboUntil - nowMs);
   const isTurboActive = turboRemainingMs > 0;
   const turboSecondsLeft = Math.ceil(turboRemainingMs / 1000);
-  const heartCount = Math.max(0, Math.floor(heartGoalProgress));
-  // Progress toward the next milestone of the like cycle: x/100 → x/500 → x/1000
-  const heartTarget = resolveNextLikeMilestoneTarget(heartCount);
 
   return (
     <header
@@ -125,12 +121,6 @@ export const TopHeaderAndShelf: React.FC = () => {
           </span>
         )}
 
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF0F5] border-[1.5px] border-[#3B2820]/30 px-2 py-[3px] text-[10.5px] font-black leading-none text-[#B02A58] shrink-0">
-          <Heart className="w-3 h-3 text-[#F43F5E] fill-[#F43F5E]" strokeWidth={2.5} />
-          {heartCount}/{heartTarget}
-        </span>
-
-        {/* Hearts keep counting during Turbo, so its countdown sits next to the heart pill */}
         {isTurboActive && (
           <span className="inline-flex items-center gap-1 rounded-full bg-[#FFE799] border-[1.5px] border-[#3B2820]/50 px-2 py-[3px] text-[10.5px] font-black leading-none text-[#8A4B00] animate-pulse shrink-0">
             <Zap className="w-3 h-3 text-[#D97706] fill-[#F59E0B]" strokeWidth={2.5} />

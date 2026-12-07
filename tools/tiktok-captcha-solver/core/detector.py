@@ -1,0 +1,299 @@
+"""Find a TikTok captcha dialog in a screenshot and map its parts.
+
+Pure OpenCV heuristics, no templates:
+1. find_panel_candidates: bright (white) panels of dialog size on a darker app.
+2. analyze_layout: inside a panel, the textured image, the slider track/handle
+   below it, or the confirm button, plus the inner circle of a rotate captcha.
+A panel counts as a captcha only if it has an image AND (a slider OR a button).
+"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from core.types import Box, CaptchaLayout, Circle
+
+PANEL_BRIGHTNESS_MIN = 232
+PANEL_CLOSE_KERNEL_PX = 5
+MIN_DIALOG_WIDTH_PX = 240
+DIALOG_SCREEN_FRACTION_RANGE = (0.015, 0.85)
+DIALOG_ASPECT_RANGE = (0.55, 1.9)
+PANEL_FILL_RANGE = (0.12, 0.92)
+
+BORDER_SAMPLE_PX = 4
+STRONG_DIFF_THRESHOLD = 30
+WEAK_DIFF_THRESHOLD = 10
+IMAGE_OPEN_KERNEL_PX = 5
+MIN_BOX_AREA_FRACTION = 0.0015
+MIN_IMAGE_AREA_FRACTION = 0.12
+MIN_IMAGE_TEXTURE_STD = 10.0  # only rejects flat panels; real captcha photos sit far above
+MIN_HEADER_HEIGHT_PX = 12
+
+TRACK_MIN_WIDTH_FRACTION = 0.6  # of image width
+TRACK_HEIGHT_RANGE = (0.08, 0.4)  # of image height
+TRACK_MIN_ASPECT = 4.0
+HANDLE_ASPECT = 1.4  # handle width / track height
+HANDLE_MAX_TRACK_FRACTION = 0.25
+# A captcha's slider sits right under its picture and spans it. Without this, any wide input box beside a
+# picture (e.g. a remote-desktop chat box over the LIVE Studio window) passed for a slider.
+TRACK_MIN_IMAGE_OVERLAP = 0.6  # shared horizontal span / the narrower of picture and track
+TRACK_MAX_GAP_FRACTION = 0.5  # gap between picture bottom and track top / picture height
+# A captcha dialog keeps a white margin round its slider. A bar flush with the panel's left, right or bottom edge
+# is the panel's own frame (e.g. the toolbar at the bottom of a game preview in LIVE Studio), not a slider.
+TRACK_MIN_EDGE_MARGIN_PX = 2
+
+BUTTON_MIN_ASPECT = 1.8
+BUTTON_WIDTH_RANGE = (0.12, 0.65)  # of dialog width
+BUTTON_MIN_HEIGHT_PX = 18
+BUTTON_MIN_SATURATION = 70
+BUTTON_MIN_UNIFORM_FRACTION = 0.55
+BUTTON_UNIFORM_TOLERANCE = 25
+BUTTON_TOP_SLACK_PX = 4
+BUTTON_IMAGE_SPAN_SLACK = 0.05  # of picture width: the Confirm button sits under the picture, inside its span
+
+ROTATE_IMAGE_ASPECT_RANGE = (0.8, 1.25)
+CIRCLE_RADIUS_RANGE = (0.18, 0.45)  # of the image's shorter side
+CIRCLE_CENTER_TOLERANCE = 0.15  # of the image's shorter side
+HOUGH_DP = 1.2
+HOUGH_CANNY_HIGH = 100
+HOUGH_ACCUMULATOR = 28
+HOUGH_BLUR_KERNEL_PX = 5
+# A rotate captcha's inner disc shows a seam (and often a halo) all the way round; a Hough hit on an
+# ordinary photo (e.g. a slide puzzle) only follows a short arc. Measured: real disc ~1.0, false hit ~0.1.
+CIRCLE_MIN_EDGE_COVERAGE = 0.4
+CIRCLE_EDGE_CANNY_THRESHOLDS = (50, 150)
+CIRCLE_EDGE_BAND_PX = 2
+CIRCLE_EDGE_SAMPLES = 360
+
+ANNOTATION_COLORS = {
+    "image": (0, 200, 0),
+    "header": (200, 200, 0),
+    "slider_track": (255, 128, 0),
+    "slider_handle": (0, 128, 255),
+    "confirm_button": (255, 0, 255),
+    "circle": (0, 255, 255),
+}
+ANNOTATION_THICKNESS = 2
+
+
+def _in_range(value: float, bounds: tuple[float, float]) -> bool:
+    return bounds[0] <= value <= bounds[1]
+
+
+def _boxes_from_mask(mask: np.ndarray, min_area: float) -> list[Box]:
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    boxes = [Box(*cv2.boundingRect(contour)) for contour in contours]
+    return [box for box in boxes if box.area >= min_area]
+
+
+def find_panel_candidates(screen_bgr: np.ndarray) -> list[Box]:
+    """Bright dialog-sized panels, largest first."""
+    gray = cv2.cvtColor(screen_bgr, cv2.COLOR_BGR2GRAY)
+    mask = np.where(gray >= PANEL_BRIGHTNESS_MIN, 255, 0).astype(np.uint8)
+    kernel = np.ones((PANEL_CLOSE_KERNEL_PX, PANEL_CLOSE_KERNEL_PX), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    screen_area = gray.shape[0] * gray.shape[1]
+
+    candidates: list[Box] = []
+    for box in _boxes_from_mask(mask, screen_area * DIALOG_SCREEN_FRACTION_RANGE[0]):
+        if box.w < MIN_DIALOG_WIDTH_PX:
+            continue
+        if not _in_range(box.area / screen_area, DIALOG_SCREEN_FRACTION_RANGE):
+            continue
+        if not _in_range(box.aspect, DIALOG_ASPECT_RANGE):
+            continue
+        fill = cv2.countNonZero(box.crop(mask)) / box.area
+        if _in_range(fill, PANEL_FILL_RANGE):
+            candidates.append(box)
+    return sorted(candidates, key=lambda candidate: candidate.area, reverse=True)
+
+
+def estimate_background_color(dialog_bgr: np.ndarray) -> np.ndarray:
+    border = BORDER_SAMPLE_PX
+    samples = np.concatenate(
+        [
+            dialog_bgr[:border].reshape(-1, 3),
+            dialog_bgr[-border:].reshape(-1, 3),
+            dialog_bgr[:, :border].reshape(-1, 3),
+            dialog_bgr[:, -border:].reshape(-1, 3),
+        ]
+    )
+    return np.median(samples, axis=0)
+
+
+def color_distance(image_bgr: np.ndarray, color: np.ndarray) -> np.ndarray:
+    return np.abs(image_bgr.astype(np.int16) - color.astype(np.int16)).max(axis=2).astype(np.uint8)
+
+
+def _pick_image_box(distance: np.ndarray, dialog_gray: np.ndarray) -> Box | None:
+    strong = np.where(distance >= STRONG_DIFF_THRESHOLD, 255, 0).astype(np.uint8)
+    kernel = np.ones((IMAGE_OPEN_KERNEL_PX, IMAGE_OPEN_KERNEL_PX), np.uint8)
+    strong = cv2.morphologyEx(strong, cv2.MORPH_OPEN, kernel)
+    dialog_area = dialog_gray.shape[0] * dialog_gray.shape[1]
+    textured = [
+        box
+        for box in _boxes_from_mask(strong, dialog_area * MIN_IMAGE_AREA_FRACTION)
+        if float(box.crop(dialog_gray).std()) >= MIN_IMAGE_TEXTURE_STD
+    ]
+    if not textured:
+        return None
+    return max(textured, key=lambda box: box.area)
+
+
+def _pick_slider_track(distance: np.ndarray, image: Box) -> Box | None:
+    controls_top = image.bottom
+    region = distance[controls_top:]
+    if region.size == 0:
+        return None
+    weak = np.where(region >= WEAK_DIFF_THRESHOLD, 255, 0).astype(np.uint8)
+    min_area = distance.size * MIN_BOX_AREA_FRACTION
+    for box in sorted(_boxes_from_mask(weak, min_area), key=lambda item: item.y):
+        if box.w < image.w * TRACK_MIN_WIDTH_FRACTION or box.aspect < TRACK_MIN_ASPECT:
+            continue
+        if not _in_range(box.h / image.h, TRACK_HEIGHT_RANGE) or not _is_under_image(box, image):
+            continue
+        if _touches_panel_edge(box, region.shape):
+            continue
+        return box.shifted(0, controls_top)
+    return None
+
+
+def _touches_panel_edge(track_in_controls: Box, controls_shape: tuple[int, ...]) -> bool:
+    controls_height, controls_width = controls_shape[:2]
+    margin = TRACK_MIN_EDGE_MARGIN_PX
+    return (
+        track_in_controls.x < margin
+        or track_in_controls.right > controls_width - margin
+        or track_in_controls.bottom > controls_height - margin
+    )
+
+
+def _is_under_image(track_in_controls: Box, image: Box) -> bool:
+    """track_in_controls: y measured from the picture's bottom edge."""
+    overlap = min(track_in_controls.right, image.right) - max(track_in_controls.x, image.x)
+    is_aligned = overlap >= TRACK_MIN_IMAGE_OVERLAP * min(track_in_controls.w, image.w)
+    return is_aligned and track_in_controls.y <= image.h * TRACK_MAX_GAP_FRACTION
+
+
+def handle_from_track(track: Box) -> Box:
+    handle_width = int(min(track.h * HANDLE_ASPECT, track.w * HANDLE_MAX_TRACK_FRACTION))
+    return Box(track.x, track.y, handle_width, track.h)
+
+
+def _is_button_like(crop_bgr: np.ndarray) -> bool:
+    hsv = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2HSV)
+    if float(hsv[:, :, 1].mean()) >= BUTTON_MIN_SATURATION:
+        return True
+    gray = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY)
+    uniform = np.abs(gray.astype(np.int16) - int(np.median(gray))) <= BUTTON_UNIFORM_TOLERANCE
+    return float(uniform.mean()) >= BUTTON_MIN_UNIFORM_FRACTION
+
+
+def _pick_confirm_button(dialog_bgr: np.ndarray, distance: np.ndarray, image: Box) -> Box | None:
+    dialog_height, dialog_width = distance.shape
+    strong = np.where(distance >= STRONG_DIFF_THRESHOLD, 255, 0).astype(np.uint8)
+    min_area = distance.size * MIN_BOX_AREA_FRACTION
+    buttons = []
+    for box in _boxes_from_mask(strong, min_area):
+        if box.y < image.bottom - BUTTON_TOP_SLACK_PX or box.h < BUTTON_MIN_HEIGHT_PX:
+            continue
+        if box.aspect < BUTTON_MIN_ASPECT or not _in_range(box.w / dialog_width, BUTTON_WIDTH_RANGE):
+            continue
+        slack = image.w * BUTTON_IMAGE_SPAN_SLACK
+        if box.x < image.x - slack or box.right > image.right + slack:
+            continue
+        if _is_button_like(box.crop(dialog_bgr)):
+            buttons.append(box)
+    if not buttons:
+        return None
+    return max(buttons, key=lambda box: (box.right, box.area))
+
+
+def circle_edge_coverage(gray: np.ndarray, cx: float, cy: float, radius: float) -> float:
+    """Share of the circle (0..1) that runs along an edge, within a couple of pixels."""
+    edges = cv2.Canny(gray, *CIRCLE_EDGE_CANNY_THRESHOLDS)
+    band = 2 * CIRCLE_EDGE_BAND_PX + 1
+    edges = cv2.dilate(edges, np.ones((band, band), np.uint8))
+    angles = np.linspace(0, 2 * np.pi, CIRCLE_EDGE_SAMPLES, endpoint=False)
+    xs = np.clip((cx + radius * np.cos(angles)).astype(int), 0, gray.shape[1] - 1)
+    ys = np.clip((cy + radius * np.sin(angles)).astype(int), 0, gray.shape[0] - 1)
+    return float((edges[ys, xs] > 0).mean())
+
+
+def detect_inner_circle(dialog_bgr: np.ndarray, image: Box) -> Circle | None:
+    crop = image.crop(dialog_bgr)
+    gray = cv2.medianBlur(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), HOUGH_BLUR_KERNEL_PX)
+    short_side = min(image.w, image.h)
+    circles = cv2.HoughCircles(
+        gray,
+        cv2.HOUGH_GRADIENT,
+        dp=HOUGH_DP,
+        minDist=short_side,
+        param1=HOUGH_CANNY_HIGH,
+        param2=HOUGH_ACCUMULATOR,
+        minRadius=int(short_side * CIRCLE_RADIUS_RANGE[0]),
+        maxRadius=int(short_side * CIRCLE_RADIUS_RANGE[1]),
+    )
+    if circles is None:
+        return None
+    center_x, center_y = image.w / 2, image.h / 2
+    tolerance = short_side * CIRCLE_CENTER_TOLERANCE
+    for cx, cy, radius in circles[0]:
+        if abs(cx - center_x) > tolerance or abs(cy - center_y) > tolerance:
+            continue
+        if circle_edge_coverage(gray, cx, cy, radius) < CIRCLE_MIN_EDGE_COVERAGE:
+            continue  # an arc in the photo, not the rotate disc
+        return Circle(float(cx + image.x), float(cy + image.y), float(radius))
+    return None
+
+
+def analyze_layout(dialog_bgr: np.ndarray) -> CaptchaLayout:
+    background = estimate_background_color(dialog_bgr)
+    distance = color_distance(dialog_bgr, background)
+    dialog_gray = cv2.cvtColor(dialog_bgr, cv2.COLOR_BGR2GRAY)
+    image = _pick_image_box(distance, dialog_gray)
+    if image is None:
+        return CaptchaLayout()
+
+    dialog_width = dialog_bgr.shape[1]
+    header = Box(0, 0, dialog_width, image.y) if image.y >= MIN_HEADER_HEIGHT_PX else None
+    track = _pick_slider_track(distance, image)
+    if track is not None:
+        circle = None
+        if _in_range(image.aspect, ROTATE_IMAGE_ASPECT_RANGE):
+            circle = detect_inner_circle(dialog_bgr, image)
+        return CaptchaLayout(
+            image=image, header=header, slider_track=track, slider_handle=handle_from_track(track), inner_circle=circle
+        )
+    confirm = _pick_confirm_button(dialog_bgr, distance, image)
+    return CaptchaLayout(image=image, header=header, confirm_button=confirm)
+
+
+class CaptchaDetector:
+    """Locates a complete captcha layout inside a screen capture."""
+
+    def detect(self, screen_bgr: np.ndarray, use_whole_capture: bool = False) -> tuple[Box, CaptchaLayout] | None:
+        height, width = screen_bgr.shape[:2]
+        candidates = find_panel_candidates(screen_bgr)
+        if use_whole_capture:
+            candidates.append(Box(0, 0, width, height))
+        for box in candidates:
+            layout = analyze_layout(box.crop(screen_bgr))
+            if layout.is_complete:
+                return box, layout
+        return None
+
+
+def draw_layout(frame_bgr: np.ndarray, layout: CaptchaLayout) -> np.ndarray:
+    annotated = frame_bgr.copy()
+    for name in ("image", "header", "slider_track", "slider_handle", "confirm_button"):
+        box: Box | None = getattr(layout, name)
+        if box is None:
+            continue
+        cv2.rectangle(annotated, (box.x, box.y), (box.right, box.bottom), ANNOTATION_COLORS[name], ANNOTATION_THICKNESS)
+    circle = layout.inner_circle
+    if circle is not None:
+        center = (int(circle.cx), int(circle.cy))
+        cv2.circle(annotated, center, int(circle.radius), ANNOTATION_COLORS["circle"], ANNOTATION_THICKNESS)
+    return annotated

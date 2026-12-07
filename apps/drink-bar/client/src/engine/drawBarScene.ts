@@ -46,6 +46,7 @@ import {
   drawMotionArcs,
   drawRealisticBobaShaker,
 } from './brewEffects';
+import { drawFloatingHeart } from './drawDanceHands';
 import { drawFrogMascot } from './drawFrogMascot';
 import {
   isFrogMascotEnabled,
@@ -74,9 +75,11 @@ import {
   drawThemeWallRight,
   drawThemeWallTop,
   drawThemeWindowScene,
+  drawThemeWindowSkyLife,
   stepThemeAmbientParticles,
 } from './themeDecorRegistry';
-import { drawJuicerSplashFx } from './toolFx';
+import { drawJuicerSplashFx, drawShakerSpeedLines } from './toolFx';
+import { getWindowTimeScene } from './windowTimeState';
 
 const { WIDTH, HEIGHT, COUNTER_TOP_Y, COUNTER_END_Y } = STAGE_METRICS;
 const COUNTER_SURFACE_HEIGHT = 48;
@@ -250,13 +253,15 @@ export interface BarEquipmentState {
   frogCheer: FrogCheerFrame | null;
   /** Cupid arrow hit swoon animation playing now, null otherwise. */
   frogCupidHit: FrogCupidHitFrame | null;
+  /** Maneki-neko hit by the Cupid arrow: reaction progress 0..1, or -1 when none plays. */
+  catCupidHitT: number;
   /** A brewing mishap is playing (the frog panics while shaking). */
   isMishapActive: boolean;
   /** Active visual concept theme (`default` | `noel`, extensible). */
   themeId: DrinkBarThemeId;
   /** Currently visible MENU category tab for synced Slide 3 recommendations. */
   activeMenuCategory: DrinkCategoryId;
-  /** High-priority bilingual bulletin override (unlock / new order), or null for default loop. */
+  /** High-priority bilingual bulletin override (topping unlock), or null for default loop. */
   activeBulletinPair: BulletinPair | null;
 }
 
@@ -301,6 +306,7 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   frogTestMode: null,
   frogCheer: null,
   frogCupidHit: null,
+  catCupidHitT: -1,
   isMishapActive: false,
   themeId: DEFAULT_DRINK_BAR_THEME_ID,
   activeMenuCategory: DRINK_CATEGORIES[0].id,
@@ -331,6 +337,8 @@ export function roundedRectPath(
 
 let cachedRestingBackdropCanvas: HTMLCanvasElement | null = null;
 let cachedBackdropThemeId: DrinkBarThemeId | null = null;
+/** Time-of-day scene the cached backdrop was baked with (window sky + lamp glow): re-baked when it changes. */
+let cachedBackdropWindowKey = '';
 const cachedCounterStructureByLang: Partial<Record<Language, HTMLCanvasElement>> = {};
 let cachedCounterThemeId: DrinkBarThemeId | null = null;
 let cachedRestingCounterPropsCanvas: HTMLCanvasElement | null = null;
@@ -353,6 +361,7 @@ function renderBackdropInternal(
 ): void {
   const theme = getDrinkBarTheme(equip.themeId);
   const { palette, slots } = theme;
+  const windowScene = getWindowTimeScene();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -446,7 +455,7 @@ function renderBackdropInternal(
   }
 
   // 2.8 Theme hero wall anchors (baked in offscreen cache)
-  drawThemeWindowScene(ctx, slots.windowScene);
+  drawThemeWindowScene(ctx, slots.windowScene, windowScene);
   drawThemeCornerProp(ctx, slots.cornerProp, 166, 638);
   drawThemeWallRight(ctx, slots.wallRight, 548, 486);
 
@@ -538,8 +547,8 @@ function renderBackdropInternal(
 
   // 5. Two balanced warm pastel pendant lamps centered symmetrically between left/right boards & above shelf
   const glowPulse = includeTwinkleSparkles ? 0.92 + Math.sin(elapsedSec * 1.8) * 0.08 : 0.96;
-  drawPendantLamp(ctx, 246, 86, 46, glowPulse, theme);
-  drawPendantLamp(ctx, 474, 86, 46, glowPulse, theme);
+  drawPendantLamp(ctx, 246, 86, 46, glowPulse, theme, windowScene.lampLevel, windowScene.lampWarmth);
+  drawPendantLamp(ctx, 474, 86, 46, glowPulse, theme, windowScene.lampLevel, windowScene.lampWarmth);
 
   // Subtle warm pastel wainscot accent near counter top
   const wainscotGrad = ctx.createLinearGradient(0, 558, 0, COUNTER_TOP_Y);
@@ -723,17 +732,14 @@ function drawNonLoopingAmbientVariation(
   ctx.arc(480, 224, 54 + lampPulse * 6, 0, Math.PI * 2);
   ctx.fill();
 
-  // 3. Occasional drifting cloud / passerby silhouette outside window (8s–20s pause)
+  // 3. Occasional drifting cloud / light wisp outside window (8s–20s pause)
   if (!ambientDriftState.active && elapsedSec >= ambientDriftState.nextTriggerSec) {
     ambientDriftState.active = true;
     ambientDriftState.startSec = elapsedSec;
     ambientDriftState.durationSec = 5.5 + Math.random() * 3.5;
-    ambientDriftState.kind = Math.random() < 0.65 ? 0 : 1;
+    ambientDriftState.kind = 0;
     ambientDriftState.direction = Math.random() < 0.5 ? 1 : -1;
-    ambientDriftState.yOffset =
-      ambientDriftState.kind === 0
-        ? 245 + Math.random() * 45
-        : COUNTER_TOP_Y - 42;
+    ambientDriftState.yOffset = 245 + Math.random() * 45;
   }
 
   if (ambientDriftState.active) {
@@ -748,22 +754,13 @@ function drawNonLoopingAmbientVariation(
       const x = startX + (endX - startX) * progress;
       const fade = Math.sin(progress * Math.PI);
 
-      if (ambientDriftState.kind === 0) {
-        // Soft sunlit cloud / light wisp
-        ctx.fillStyle = `rgba(255, 253, 245, ${(0.22 * fade).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(x, ambientDriftState.yOffset, 24, 0, Math.PI * 2);
-        ctx.arc(x + 20, ambientDriftState.yOffset - 6, 18, 0, Math.PI * 2);
-        ctx.arc(x - 18, ambientDriftState.yOffset + 2, 16, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Distant soft passerby silhouette
-        ctx.fillStyle = `rgba(90, 62, 52, ${(0.08 * fade).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(x, ambientDriftState.yOffset - 18, 12, 0, Math.PI * 2);
-        ctx.ellipse(x, ambientDriftState.yOffset + 12, 16, 26, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Soft sunlit cloud / light wisp
+      ctx.fillStyle = `rgba(255, 253, 245, ${(0.22 * fade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, ambientDriftState.yOffset, 24, 0, Math.PI * 2);
+      ctx.arc(x + 20, ambientDriftState.yOffset - 6, 18, 0, Math.PI * 2);
+      ctx.arc(x - 18, ambientDriftState.yOffset + 2, 16, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -778,10 +775,15 @@ export function drawBarBackdrop(
   skipVipLeaderboard = false
 ): void {
   const theme = getDrinkBarTheme(equip.themeId);
-  if (cachedBackdropThemeId !== theme.id) {
+  const windowScene = getWindowTimeScene();
+  if (cachedBackdropThemeId !== theme.id || cachedBackdropWindowKey !== windowScene.key) {
     cachedRestingBackdropCanvas = null;
     cachedBackdropThemeId = theme.id;
+    cachedBackdropWindowKey = windowScene.key;
   }
+  // Noel snow falls from the night sky only; the clouds / stars of the other phases move instead
+  const ambientParticle =
+    theme.slots.ambientParticle === 'snow' && !windowScene.isSnowing ? 'none' : theme.slots.ambientParticle;
   const activeRecipe = equip.activeRecipeId ? RECIPE_MAP[equip.activeRecipeId] : null;
   const activePipeline = activeRecipe?.recipeType ?? null;
   const isDispensingReady =
@@ -839,16 +841,18 @@ export function drawBarBackdrop(
         drawLikePartyWallLights(ctx, elapsedSec);
       }
       drawNonLoopingAmbientVariation(ctx, elapsedSec, dtSec);
-      drawThemeForegroundLights(ctx, theme.slots.foregroundLights, elapsedSec);
-      stepThemeAmbientParticles(ctx, theme.slots.ambientParticle, dtSec, elapsedSec);
+      drawThemeForegroundLights(ctx, theme.slots.foregroundLights, elapsedSec, windowScene.lampWarmth);
+      drawThemeWindowSkyLife(ctx, theme.slots.windowScene, windowScene, elapsedSec);
+      stepThemeAmbientParticles(ctx, ambientParticle, dtSec, elapsedSec);
       return;
     }
   }
 
   renderBackdropInternal(ctx, elapsedSec, equip, true, skipVipLeaderboard);
   drawNonLoopingAmbientVariation(ctx, elapsedSec, dtSec);
-  drawThemeForegroundLights(ctx, theme.slots.foregroundLights, elapsedSec);
-  stepThemeAmbientParticles(ctx, theme.slots.ambientParticle, dtSec, elapsedSec);
+  drawThemeForegroundLights(ctx, theme.slots.foregroundLights, elapsedSec, windowScene.lampWarmth);
+  drawThemeWindowSkyLife(ctx, theme.slots.windowScene, windowScene, elapsedSec);
+  stepThemeAmbientParticles(ctx, ambientParticle, dtSec, elapsedSec);
 }
 
 // Café-menu styled VIP podium board (rank 2 | rank 1 | rank 3), tuned to the pastel bar palette
@@ -1916,13 +1920,21 @@ function drawShelfOatsideCarton(
   ctx.restore();
 }
 
+/** Extra amber halo the pendant lamps add once the sun goes down (scaled by the scene's lamp warmth). */
+const PENDANT_WARM_GLOW = {
+  RADIUS_SCALE: 1.2,
+  ALPHA: 0.3,
+} as const;
+
 function drawPendantLamp(
   ctx: CanvasRenderingContext2D,
   anchorX: number,
   anchorY: number,
   cordLen: number,
   glowPulse: number,
-  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID)
+  theme: DrinkBarThemeConfig = getDrinkBarTheme(DEFAULT_DRINK_BAR_THEME_ID),
+  lampLevel = 1,
+  lampWarmth = 1
 ): void {
   const { palette } = theme;
   const lampX = anchorX;
@@ -1932,7 +1944,10 @@ function drawPendantLamp(
   const rimY = domeTopY + domeHeight;
   const bulbCenterY = rimY + 6;
 
+  // Halo + light cone follow the window's time of day: soft in daylight, full and amber-warm after sunset
   const haloRadius = 74 * glowPulse;
+  ctx.save();
+  ctx.globalAlpha = lampLevel;
   const glow = ctx.createRadialGradient(lampX, bulbCenterY, 5, lampX, bulbCenterY, haloRadius);
   glow.addColorStop(0, palette.lampGlowInner);
   glow.addColorStop(0.45, palette.lampGlowMid);
@@ -1941,6 +1956,16 @@ function drawPendantLamp(
   ctx.beginPath();
   ctx.arc(lampX, bulbCenterY, haloRadius, 0, Math.PI * 2);
   ctx.fill();
+  if (lampWarmth > 0.02) {
+    const warmRadius = haloRadius * PENDANT_WARM_GLOW.RADIUS_SCALE;
+    const warm = ctx.createRadialGradient(lampX, bulbCenterY, 4, lampX, bulbCenterY, warmRadius);
+    warm.addColorStop(0, `rgba(255, 196, 112, ${(PENDANT_WARM_GLOW.ALPHA * lampWarmth).toFixed(3)})`);
+    warm.addColorStop(1, 'rgba(255, 196, 112, 0)');
+    ctx.fillStyle = warm;
+    ctx.beginPath();
+    ctx.arc(lampX, bulbCenterY, warmRadius, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const coneGrad = ctx.createLinearGradient(lampX, rimY + 2, lampX, rimY + 190);
   coneGrad.addColorStop(0, 'rgba(255, 245, 212, 0.12)');
@@ -1953,6 +1978,7 @@ function drawPendantLamp(
   ctx.lineTo(lampX - 74, rimY + 190);
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
 
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = OUTLINE_MEDIUM;
@@ -2280,6 +2306,7 @@ export function drawBarCounter(
     const shakerLiquidColor = counterRecipe
       ? (counterRecipe.layers.prepLiquidColor ?? counterRecipe.baseColor)
       : '#D89E68';
+    const shakerFoamColor = counterRecipe?.layers.prepFoamColor;
 
     drawDoubleShakerMachine(
       ctx,
@@ -2291,7 +2318,8 @@ export function drawBarCounter(
       shakerLiquidColor,
       isShakerBoost,
       elapsedSec,
-      equip.isShakerLidOff
+      equip.isShakerLidOff,
+      shakerFoamColor
     );
     drawSugarJarAndButton(ctx, 108, COUNTER_TOP_Y + 16, equip.isPressingSugarButton, elapsedSec);
     drawCounterBrownSugarBottle(ctx, 148, COUNTER_TOP_Y + 16, equip.isHoldingBrownSugarBottle);
@@ -2371,6 +2399,7 @@ export function drawBarCounter(
     equip.danceStyle,
     equip.danceBeatPulse,
     equip.danceBeatPhase,
+    equip.catCupidHitT,
     theme.slots.characterHat,
     theme.slots.characterNeck
   );
@@ -2705,7 +2734,8 @@ function drawDoubleShakerMachine(
   shakerLiquidColor: string,
   isFastBoost: boolean,
   elapsedSec: number,
-  isLidOff = false
+  isLidOff = false,
+  shakerFoamColor?: string
 ): void {
   const w = 88;
   const h = 104;
@@ -2767,7 +2797,18 @@ function drawDoubleShakerMachine(
     return;
   }
 
-  drawClampedShaker(ctx, rightColX, baseY, isShaking, isFastBoost, shakerLiquidColor, shakerFillRatio, elapsedSec, isLidOff);
+  drawClampedShaker(
+    ctx,
+    rightColX,
+    baseY,
+    isShaking,
+    isFastBoost,
+    shakerLiquidColor,
+    shakerFillRatio,
+    elapsedSec,
+    isLidOff,
+    shakerFoamColor
+  );
   ctx.restore();
 }
 
@@ -2781,7 +2822,8 @@ function drawClampedShaker(
   liquidColor: string,
   fillRatio: number,
   elapsedSec: number,
-  isLidOff = false
+  isLidOff = false,
+  foamColor?: string
 ): void {
   const shakePhase = resolveShakerMachinePhase(isFastBoost, elapsedSec);
   const shakeDy = isShaking ? Math.sin(shakePhase) * SHAKER_MACHINE_MOTION.AMP_PX : 0;
@@ -2792,7 +2834,7 @@ function drawClampedShaker(
   ctx.rotate(shakeRot);
 
   if (isShaking) {
-    drawMotionArcs(ctx, 18, 12);
+    drawShakerSpeedLines(ctx, shakePhase);
   }
 
   // Realistic 3-piece tapered 700ml boba shaker clamped in the shaker arm
@@ -2804,6 +2846,7 @@ function drawClampedShaker(
     isShaking,
     elapsedSec,
     isLidOff,
+    foamColor,
   });
 
   // Top & bottom mechanical stainless shaker machine clamping brackets (top clamp swings up while filling)
@@ -3144,11 +3187,13 @@ function drawManekiNeko(
   danceStyle: DanceStyle | null,
   danceBeatPulse: number,
   danceBeatPhase: number,
+  cupidHitT: number,
   hatVariant: ThemeCharacterHatVariant = 'none',
   neckVariant: ThemeCharacterNeckVariant = 'none'
 ): void {
   const isExcited = excitedProgress > 0.01;
   const isDancing = danceStyle !== null;
+  const isCupidHit = cupidHitT >= 0;
 
   // Smooth squash & bounce: dance BPM locks directly while dancing; otherwise regular excited/idle wave
   let bounceY = 0;
@@ -3183,6 +3228,7 @@ function drawManekiNeko(
   ctx.stroke();
 
   ctx.translate(cx, baseY - 3 + bounceY);
+  if (isCupidHit) ctx.rotate(resolveManekiCupidSwoonAngle(cupidHitT));
   ctx.scale(scaleX, scaleY);
 
   // 2. Cute curved cream tail peeking from right side
@@ -3312,7 +3358,12 @@ function drawManekiNeko(
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.fillStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.lineWidth = 2.0;
-  if (isExcited) {
+  if (isCupidHit) {
+    // Love-struck: heart eyes pulsing with the swoon
+    const pulse = 1 + Math.sin(cupidHitT * Math.PI * 10) * 0.12;
+    drawFloatingHeart(ctx, -6, -32.5, 3.4 * pulse, '#FF5E7E');
+    drawFloatingHeart(ctx, 6, -32.5, 3.4 * pulse, '#FF5E7E');
+  } else if (isExcited) {
     ctx.beginPath();
     ctx.arc(-6, -32.2, 2.7, Math.PI * 1.12, Math.PI * 1.88, false);
     ctx.stroke();
@@ -3378,6 +3429,37 @@ function drawManekiNeko(
     isDancing ? Math.sin(danceBeatPhase * 0.5) * 0.06 : 0
   );
 
+  ctx.restore();
+
+  if (isCupidHit) drawManekiCupidHearts(ctx, cx, baseY - 3 + bounceY, cupidHitT);
+}
+
+const MANEKI_CUPID_SWOON = {
+  /** Head tilt peak (rad) and its wobble, both fading out over the reaction. */
+  TILT_RAD: 0.22,
+  WOBBLE_CYCLES: 3,
+  HEARTS: 4,
+  HEART_RISE_PX: 46,
+  HEART_COLORS: ['#FF5E7E', '#F0788C', '#FF8FA3'],
+} as const;
+
+/** Dreamy side-to-side swoon after the Cupid hit, fading back to upright. */
+function resolveManekiCupidSwoonAngle(t: number): number {
+  const S = MANEKI_CUPID_SWOON;
+  return Math.sin(t * Math.PI * 2 * S.WOBBLE_CYCLES) * S.TILT_RAD * (1 - t);
+}
+
+/** Small hearts floating up from the cat's head while it swoons. */
+function drawManekiCupidHearts(ctx: CanvasRenderingContext2D, cx: number, baseY: number, t: number): void {
+  const S = MANEKI_CUPID_SWOON;
+  ctx.save();
+  for (let i = 0; i < S.HEARTS; i += 1) {
+    const local = (t * 2 + i / S.HEARTS) % 1;
+    ctx.globalAlpha = Math.sin(local * Math.PI) * (1 - t * 0.6);
+    const x = cx + Math.sin(local * Math.PI * 2 + i * 1.9) * 12 + (i - 1.5) * 7;
+    const y = baseY - 48 - local * S.HEART_RISE_PX;
+    drawFloatingHeart(ctx, x, y, 3.2 + (i % 2) * 1.2, S.HEART_COLORS[i % S.HEART_COLORS.length]);
+  }
   ctx.restore();
 }
 

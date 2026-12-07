@@ -55,6 +55,9 @@ export interface TikTokChatInput {
   userAvatarUrl?: string;
   comment: string;
   fansLevel?: number;
+  /** TikTok follow relation to the host (0 none, 1 follower, 2 friend): unlocks follower perks in chat games. */
+  followRole?: number;
+  isFollower?: boolean;
 }
 
 export interface TikTokGiftInput {

@@ -6,11 +6,15 @@ import {
   QUICK_RANDOM_ORDER_RULES,
 } from './quickOrder';
 import { canRecipeTakeFlavorShot, formatFlavorMixName } from './flavors';
+import { resolveGiftCheerDurationMs, resolveGiftRewardRung } from './giftStingers';
 import {
   DEFAULT_DRINK_BAR_CONFIG,
+  DIALOGUE_RULES,
   GAMEPLAY_LIMITS,
   GIFT_COMBO_RULES,
+  GIFT_DANCE_REPEAT_MAX_MS,
   GIFT_SPECTACLE_LADDER,
+  GIFT_COMBO_REWARD_MIN_UNIT_COINS,
   GIFT_SPECTACLE_RULES,
   SOCIAL_THANKS_RULES,
   DEFAULT_MISHAP_RATE,
@@ -85,6 +89,7 @@ import type {
   GiftBurst,
   GiftSpectacle,
   GiftSpectacleKind,
+  GiftStingerId,
   SocialActionKind,
   SocialThanksBatch,
   FinishedDrink,
@@ -159,7 +164,8 @@ export interface QueueTtsHint {
   mishapKind?: MishapKind;
   nickname: string;
   recipeId?: RecipeId;
-  recipeIds?: RecipeId[];
+  /** order: every cup of the comment, so cup 2+ is spoken with its own mix name / toppings too. */
+  cups?: OrderCupSummary[];
   danceStyle?: DanceStyle;
   tier?: GiftTier;
   isManual?: boolean;
@@ -187,11 +193,20 @@ export interface QueueTtsHint {
   lockedToppings?: ToppingId[];
 }
 
+export interface OrderCupSummary {
+  recipeId: RecipeId;
+  toppings: ToppingId[];
+  secretComboName?: string;
+  isHot: boolean;
+}
+
 export interface PendingDancePlan {
   tier: GiftTier;
   style: DanceStyle;
   durationMs: number;
   thanksText: string;
+  /** Gift dances: the donor (normalized user id), see DrinkBarLiveState.danceDonorUserId. */
+  donorUserId?: string;
 }
 
 export interface QueueStepSideEffects {
@@ -200,6 +215,10 @@ export interface QueueStepSideEffects {
   pendingDance?: PendingDancePlan;
   /** A big-gift show just started (announced on top of the gift's own thank-you). */
   spectacle?: { kind: GiftSpectacleKind; nickname: string };
+  /** A gift combo reached a new reward rung: play its sting (the show announcement waits for it). */
+  stinger?: { id: GiftStingerId };
+  /** Gift burst size multiplier of the reward rung (1 = normal burst). */
+  burstScale?: number;
   prewarmDonate?: {
     nickname: string;
     danceStyle: DanceStyle;
@@ -581,7 +600,17 @@ export function createEmptyResetDrinkBarState(
     danceStartedAt: 0,
     danceTier: 'SMALL',
     danceStyle: 'heart_sway',
+    danceSource: undefined,
+    danceDonorUserId: null,
     pendingDances: [],
+    // Gift rewards end with the reset (the store merges this state, so every reward field must be listed)
+    giftSpectacle: null,
+    honoraryOwner: null,
+    giftCheerAt: 0,
+    giftCheerDurationMs: 0,
+    socialThanks: null,
+    lastLiveTicker: null,
+    ordersSinceMishap: 0,
     vipLeaderboard: [],
     giftBursts: [],
     guestBubbles: [],
@@ -633,6 +662,37 @@ export function unlockUserToppingsInState(
   return {
     ...state,
     unlockedToppingUserIds: current.filter((id) => id !== cleanUserId),
+  };
+}
+
+/** The viewer's cup with toppings held back for a Follow/Share, now given them. Other cups are returned as-is. */
+function grantLockedToppingsOnOrder<T extends DrinkOrder>(order: T, userId: string, language: Language): T {
+  if (!order.lockedToppings?.length || normalizeUserId(order.user) !== userId) return order;
+  const { lockedToppings, ...rest } = order;
+  const toppings = mergeUniqueToppings(order.toppings, lockedToppings);
+  const secretComboName =
+    resolveOrderSpecialName(order.recipeId, toppings, order.flavorShot, language) ?? order.secretComboName;
+  return { ...rest, toppings, ...(secretComboName ? { secretComboName } : {}) } as T;
+}
+
+/**
+ * A viewer who ordered toppings before following ("matcha + trân châu trắng", then Follow) gets them on the cups
+ * still waiting, and on the cup being brewed: the follow often lands a few seconds after the order.
+ */
+function grantLockedToppingsToUser(state: DrinkBarLiveState, userId: string): DrinkBarLiveState {
+  const language = state.config.language;
+  const grant = <T extends DrinkOrder>(order: T): T => grantLockedToppingsOnOrder(order, userId, language);
+  const grantIfBrewing = (drink: ActiveDrink | null): ActiveDrink | null =>
+    drink && drink.phase === 'BREWING' ? grant(drink) : drink;
+  const activeDrink = grantIfBrewing(state.activeDrink);
+  return {
+    ...state,
+    vipQueue: state.vipQueue.map(grant),
+    normalQueue: state.normalQueue.map(grant),
+    activeDrink,
+    activeSlots: state.activeSlots.map((slot) =>
+      slot && activeDrink && slot.orderId === activeDrink.orderId ? activeDrink : grantIfBrewing(slot)
+    ) as DrinkBarLiveState['activeSlots'],
   };
 }
 
@@ -983,13 +1043,15 @@ export function applyChatToState(
 
   // Check if there are other viewers currently waiting in queue (ít người / không có hàng chờ)
   const otherQueuedCount = countOtherUsersQueuedOrders(state, userId);
+  const userOrderCount = countUserActiveAndQueuedOrders(state, userId);
   const isQueueFreeForUser = otherQueuedCount === 0;
+  const hasNoPendingOrder = userOrderCount === 0;
 
   // Multi-window Duplicate Chat check (tracks last 3 normalized chat tokens):
-  // When no other viewers are waiting in queue, allow repeated drink orders after a brief 1.2s gap;
-  // otherwise enforce full DUPLICATE_CHAT_COOLDOWN_MS (10s)
+  // When no other viewers are waiting OR this viewer's previous drink is already done,
+  // allow ordering the same drink again after 1.2s; otherwise enforce DUPLICATE_CHAT_COOLDOWN_MS (10s).
   const duplicateCooldownMs =
-    isQueueFreeForUser && parsed.isOrderIntent
+    (isQueueFreeForUser || hasNoPendingOrder) && parsed.isOrderIntent
       ? 1200
       : GAMEPLAY_LIMITS.DUPLICATE_CHAT_COOLDOWN_MS;
 
@@ -1053,7 +1115,6 @@ export function applyChatToState(
   }
 
   const isAlreadyQueued = isUserAlreadyInQueue(nextState, userId);
-  const userOrderCount = countUserActiveAndQueuedOrders(nextState, userId);
   const maxPerUser = nextState.config.maxOrdersPerUser ?? 1;
 
   // The host's per-viewer cap applies even when nobody else is waiting yet: a viewer spamming the
@@ -1080,11 +1141,14 @@ export function applyChatToState(
       ? prevUnlocked
       : [...prevUnlocked, userId].slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED);
     if (nextFollowers !== prevFollowers || nextUnlocked !== prevUnlocked) {
-      nextState = {
-        ...nextState,
-        followedUserIds: nextFollowers,
-        unlockedToppingUserIds: nextUnlocked,
-      };
+      nextState = grantLockedToppingsToUser(
+        {
+          ...nextState,
+          followedUserIds: nextFollowers,
+          unlockedToppingUserIds: nextUnlocked,
+        },
+        userId
+      );
     }
   }
   const isUserFollower =
@@ -1109,10 +1173,11 @@ export function applyChatToState(
         parsed.noBuiltInPearls
     );
 
-  // Order cooldown: 1.2s when queue is free to allow continuous ordering, 5s when other people are queued
-  const orderCooldownMs = isQueueFreeForUser
-    ? 1200
-    : GAMEPLAY_LIMITS.ORDER_SPAM_COOLDOWN_MS;
+  // Order cooldown: 1.2s when queue is free or viewer's previous drink is done, else ORDER_SPAM_COOLDOWN_MS
+  const orderCooldownMs =
+    isQueueFreeForUser || hasNoPendingOrder
+      ? 1200
+      : GAMEPLAY_LIMITS.ORDER_SPAM_COOLDOWN_MS;
 
   const isOrderOnCooldown =
     spamRecord.lastOrderAt > 0 &&
@@ -1179,24 +1244,28 @@ export function applyChatToState(
               toppings: isQuickRandomOrder ? pickHousePickTreat() : [...(parsed.toppings ?? [])],
               flavorShot: undefined as FlavorShotId | undefined,
               noBuiltInPearls: false,
-              isHousePick: isQuickRandomOrder,
+              // No drink named ("me", "order", "tùy quán"): the bar chose it, so say so
+              isHousePick: true,
             },
           ];
 
     const requestedAnyTopping = requestedSpecs.some((s) => s.toppings.length > 0);
     let hadFollowHint = false;
     let lockedOrderToppings: ToppingId[] = [];
+    // Per requested cup: toppings held back until the viewer follows / shares
+    const lockedToppingsBySpec: ToppingId[][] = requestedSpecs.map(() => []);
 
     if (requestedAnyTopping && !isUserUnlocked) {
-      for (const spec of requestedSpecs) {
-        // A topping the bar adds to its own pick is a treat, not the viewer's request
-        if (spec.isHousePick) continue;
+      for (const [specIndex, spec] of requestedSpecs.entries()) {
+        // A topping the bar adds to its own quick pick is a treat, not the viewer's request
+        if (spec.isHousePick && isQuickRandomOrder) continue;
         // Pearl choice on a drink with built-in pearls stays free; every other topping needs Follow/Share
         const freeToppings = resolveFreePearlChoice(Boolean(RECIPE_MAP[spec.recipeId]?.hasBoba), spec.toppings);
         const stripped = spec.toppings.filter((id) => !freeToppings.includes(id));
         if (stripped.length > 0) {
           hadFollowHint = true;
           lockedOrderToppings = mergeUniqueToppings(lockedOrderToppings, stripped);
+          lockedToppingsBySpec[specIndex] = stripped;
         }
         spec.toppings = freeToppings;
       }
@@ -1272,6 +1341,29 @@ export function applyChatToState(
       };
     }
 
+    if (isOrderOnCooldown && !isSingleFlavorSwitchAttempt && remainingUserQuota > 0 && maxAllowedThisTurn > 0) {
+      const canNotifyCooldown =
+        spamRecord.lastRejectAt === 0 ||
+        now - spamRecord.lastRejectAt >= GAMEPLAY_LIMITS.ORDER_SPAM_COOLDOWN_MS;
+      if (!canNotifyCooldown) {
+        return { state: nextState, effects: {} };
+      }
+      spamRecord.lastRejectAt = now;
+      return {
+        state: {
+          ...nextState,
+          bartenderSpeech: {
+            text:
+              nextState.config.language === 'EN'
+                ? 'Give me a sec before your next cup! 🙏'
+                : 'Đợi 1 xíu rồi gọi tiếp nha! 🙏',
+            expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+          },
+        },
+        effects: { sfxToPlay: 'chime' },
+      };
+    }
+
     if (!isOrderOnCooldown && remainingUserQuota > 0 && maxAllowedThisTurn > 0) {
       const maxToEnqueue = Math.min(requestedSpecs.length, maxAllowedThisTurn);
 
@@ -1319,6 +1411,7 @@ export function applyChatToState(
         secretComboName,
         ...(flavorShot ? { flavorShot } : {}),
         ...(spec.noBuiltInPearls ? { noBuiltInPearls: true } : {}),
+        ...(lockedToppingsBySpec[i].length > 0 ? { lockedToppings: lockedToppingsBySpec[i] } : {}),
         ...(spec.isHousePick ? { isHousePick: true } : {}),
         sugarLevel: spec.sugarLevel,
         iceLevel: orderIceLevel,
@@ -1458,7 +1551,12 @@ export function applyChatToState(
                 kind: 'order',
                 nickname: firstOrder.user.nickname,
                 recipeId: firstOrder.recipeId,
-                recipeIds: createdOrders.map((o) => o.recipeId),
+                cups: createdOrders.map((o) => ({
+                  recipeId: o.recipeId,
+                  toppings: [...o.toppings],
+                  ...(o.secretComboName ? { secretComboName: o.secretComboName } : {}),
+                  isHot: Boolean(o.isHot),
+                })),
                 totalUserCups,
                 batchCupsCount: createdOrders.length,
                 sugarLevel: firstOrder.sugarLevel,
@@ -1894,6 +1992,7 @@ function startLikeDanceOnState(
     danceTier: resolveTierForDanceStyle(style),
     danceStyle: style,
     danceSource: 'like',
+    danceDonorUserId: null,
     lastEventAt: now,
   };
 }
@@ -2165,10 +2264,14 @@ function applyGiftComboTick(
   };
   const prevTier = resolveGiftTier(burst.coins);
   const tier = resolveGiftTier(updatedBurst.coins);
+  // The frog cheer follows the reward coins: a cheap-gift combo stays at one gift's price
+  const effectCoins = resolveGiftRewardCoins(updatedBurst);
+  const effectTier = resolveGiftTier(effectCoins);
   let nextState: DrinkBarLiveState = {
     ...state,
     giftBursts: (state.giftBursts ?? []).map((b) => (b === burst ? updatedBurst : b)),
-    giftCheerTier: tier,
+    giftCheerTier: effectTier,
+    giftCheerDurationMs: resolveGiftCheerDurationMs(effectCoins, resolveActiveDanceStyle(state, now)),
     lastEventAt: now,
   };
   if (TIER_RANK[tier] > TIER_RANK[prevTier]) {
@@ -2181,7 +2284,8 @@ function applyGiftComboTick(
     vipUsers: recordVipUserInMap(nextState.vipUsers, burst.userId, tier),
   };
 
-  const effects: QueueStepSideEffects = { burstKind: tier === 'LARGE' || tier === 'SUPER' ? 'signature' : 'topping' };
+  // Combo ticks add no burst on the cup (the first gift of the combo already burst once)
+  const effects: QueueStepSideEffects = {};
   if (isTop1ThroneChanged) {
     effects.ttsHint = { kind: 'leaderboard_top1_changed', nickname: user.nickname };
   } else if (updatedBurst.isFinal) {
@@ -2232,7 +2336,7 @@ function applyGiftSpectacle(
   burst: GiftBurst,
   now: number
 ): { state: DrinkBarLiveState; announce?: { kind: GiftSpectacleKind; nickname: string } } {
-  const rank = resolveSpectacleRank(burst.coins);
+  const rank = resolveSpectacleRank(resolveGiftRewardCoins(burst));
   if (rank <= (burst.spectacleRank ?? 0)) return { state };
 
   const markedBurst: GiftBurst = { ...burst, spectacleRank: rank };
@@ -2263,10 +2367,10 @@ function applyGiftSpectacle(
     const glow = (o: DrinkOrder): DrinkOrder => (o.isGlowUpgraded ? o : { ...o, isGlowUpgraded: true });
     nextState = { ...nextState, vipQueue: nextState.vipQueue.map(glow), normalQueue: nextState.normalQueue.map(glow) };
   }
-  if (spec.kind === 'HONORARY_OWNER') {
+  if (spec.honoraryOwnerMs) {
     nextState = {
       ...nextState,
-      honoraryOwner: { nickname: burst.nickname, until: now + GIFT_SPECTACLE_RULES.HONORARY_OWNER_MS },
+      honoraryOwner: { nickname: burst.nickname, until: now + spec.honoraryOwnerMs },
     };
   }
   return { state: nextState, announce: { kind: spec.kind, nickname: burst.nickname } };
@@ -2289,11 +2393,54 @@ export function applyGiftToState(
   if (result.state === state) return result;
   const burst = findLatestGiftBurst(result.state.giftBursts, normalizeUserId(user), giftName ?? '');
   if (!burst) return result;
-  const show = applyGiftSpectacle(result.state, burst, now);
-  if (show.state === result.state) return result;
+  const reward = applyGiftRewardRank(result.state, burst);
+  const rewardEffects: QueueStepSideEffects = { ...result.effects, ...reward.effects };
+  const rankedBurst = findLatestGiftBurst(reward.state.giftBursts, burst.userId, burst.giftName) ?? burst;
+  const show = applyGiftSpectacle(reward.state, rankedBurst, now);
   return {
     state: show.state,
-    effects: show.announce ? { ...result.effects, spectacle: show.announce } : result.effects,
+    effects: show.announce ? { ...rewardEffects, spectacle: show.announce } : rewardEffects,
+  };
+}
+
+/**
+ * Coins a combo counts for the reward ladder, the shows and the gift effects: the whole combo, except a combo of
+ * cheap gifts (under GIFT_COMBO_REWARD_MIN_UNIT_COINS each, e.g. roses), which stays at one gift's price.
+ */
+function resolveGiftRewardCoins(burst: GiftBurst): number {
+  const unitCoins = burst.count > 0 ? burst.coins / burst.count : burst.coins;
+  return unitCoins < GIFT_COMBO_REWARD_MIN_UNIT_COINS ? unitCoins : burst.coins;
+}
+
+/** Dance music playing now (gift, like or Admin dance), used to time the frog cheer in beats. */
+function resolveActiveDanceStyle(state: DrinkBarLiveState, now: number): DanceStyle | null {
+  return now < state.danceUntil && state.danceStartedAt > 0 ? state.danceStyle : null;
+}
+
+/** One routine, or whole repeated routines for a gift whose first tick reaches a `danceRoutines` rung. */
+function resolveGiftDanceDurationMs(style: DanceStyle, coins: number): number {
+  const routineMs = getDanceDurationMs(style);
+  const routines = resolveGiftRewardRung(coins).danceRoutines ?? 1;
+  return routines > 1 && routineMs * routines <= GIFT_DANCE_REPEAT_MAX_MS ? routineMs * routines : routineMs;
+}
+
+/**
+ * Marks the reward rung a combo just reached (once per combo and rank): its sting plays and the gift burst
+ * grows with the rung. Ticks that stay on the same rung change nothing.
+ */
+function applyGiftRewardRank(
+  state: DrinkBarLiveState,
+  burst: GiftBurst
+): { state: DrinkBarLiveState; effects: QueueStepSideEffects } {
+  const rung = resolveGiftRewardRung(resolveGiftRewardCoins(burst));
+  if (rung.rank <= (burst.rewardRank ?? 0)) return { state, effects: {} };
+  const markedBurst: GiftBurst = { ...burst, rewardRank: rung.rank };
+  const effects: QueueStepSideEffects = {};
+  if (rung.stingerId) effects.stinger = { id: rung.stingerId };
+  if (rung.particleScale > 1) effects.burstScale = rung.particleScale;
+  return {
+    state: { ...state, giftBursts: (state.giftBursts ?? []).map((b) => (b === burst ? markedBurst : b)) },
+    effects,
   };
 }
 
@@ -2318,7 +2465,12 @@ function applyGiftToStateCore(
 
   // Step 0: Unlock toppings for donor; remember the gift id; the frog mascot cheers for it
   state = unlockUserToppingsInState(state, userId, true);
-  state = { ...state, giftCheerAt: now, giftCheerTier: tier };
+  state = {
+    ...state,
+    giftCheerAt: now,
+    giftCheerTier: tier,
+    giftCheerDurationMs: resolveGiftCheerDurationMs(coins, resolveActiveDanceStyle(state, now)),
+  };
   if (eventId) {
     state = {
       ...state,
@@ -2389,7 +2541,7 @@ function applyGiftToStateCore(
   // Step 4: Queue or trigger TikTok Dance — if already dancing, queue as pending so current song & thank-you finish completely first
   // Each board gift has its own dance; other gifts pick one from the same price group (same pick on every stage)
   const nextStyle = resolveDanceStyleForGift(giftName, coins, eventId ?? `${userId}_${now}`);
-  const danceDurationMs = getDanceDurationMs(nextStyle);
+  const danceDurationMs = resolveGiftDanceDurationMs(nextStyle, coins);
   const thanksText = formatShortThanks(
     normalizedUser.nickname,
     state.config.language,
@@ -2436,6 +2588,7 @@ function applyGiftToStateCore(
       durationMs: danceDurationMs,
       thanksText,
       isManual: false,
+      donorUserId: userId,
       createdAt: now,
     };
     const nextPendingDances = [...(state.pendingDances ?? []), pendingItem];
@@ -2528,7 +2681,8 @@ function applyGiftToStateCore(
     thanksText,
     burstKind,
     giftTtsHint,
-    now
+    now,
+    userId
   );
 }
 
@@ -2653,7 +2807,8 @@ function buildPendingDancePreActivation(
   thanksText: string,
   burstKind: NonNullable<QueueStepSideEffects['burstKind']>,
   ttsHint: NonNullable<QueueStepSideEffects['ttsHint']>,
-  now: number
+  now: number,
+  donorUserId?: string
 ): QueueTransitionResult {
   const speechHoldUntil = now + GAMEPLAY_LIMITS.TTS_WATCHDOG_MS;
   return {
@@ -2677,6 +2832,7 @@ function buildPendingDancePreActivation(
         tier,
         durationMs,
         thanksText,
+        donorUserId,
       },
       ttsHint,
     },
@@ -2688,7 +2844,8 @@ export function activatePendingDanceOnState(
   plan: PendingDancePlan,
   now: number
 ): QueueTransitionResult {
-  const cappedDurationMs = Math.min(GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS, plan.durationMs);
+  // A big gift's dance may be two routines (resolveGiftDanceDurationMs); one routine is already capped
+  const cappedDurationMs = Math.min(GIFT_DANCE_REPEAT_MAX_MS, plan.durationMs);
   const danceUntil = now + cappedDurationMs;
   return {
     state: {
@@ -2704,6 +2861,7 @@ export function activatePendingDanceOnState(
       danceTier: plan.tier,
       danceStyle: plan.style,
       danceSource: 'gift',
+      danceDonorUserId: plan.donorUserId ?? null,
       lastEventAt: now,
     },
     effects: {
@@ -3141,8 +3299,8 @@ export function applySocialToState(
     kind === 'FOLLOW' && !prevFollowers.includes(userId)
       ? [...prevFollowers, userId].slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED)
       : prevFollowers;
-  // Both Follow & Share unlock full toppings for the active session
-  const unlockedState = unlockUserToppingsInState(state, userId, true);
+  // Both Follow & Share unlock full toppings for the active session, including cups already ordered
+  const unlockedState = grantLockedToppingsToUser(unlockUserToppingsInState(state, userId, true), userId);
   const nextState: DrinkBarLiveState = {
     ...unlockedState,
     followedUserIds: nextFollowedUserIds,
@@ -3150,6 +3308,8 @@ export function applySocialToState(
     socialThanksLog: log,
     giftCheerAt: now,
     giftCheerTier: 'SMALL',
+    // Follow / share cheers keep the short fixed length (not the last gift's beat length)
+    giftCheerDurationMs: undefined,
     bartenderSpeech: isDancing
       ? state.bartenderSpeech
       : {
@@ -3302,7 +3462,8 @@ function advanceDrinkBarTickCore(
         tier: nextDance.tier,
         isManual: Boolean(nextDance.isManual),
       },
-      now
+      now,
+      nextDance.donorUserId
     );
   }
 

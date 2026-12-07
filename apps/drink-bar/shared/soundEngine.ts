@@ -1,6 +1,7 @@
 import { BARISTA_LIP_SYNC } from './baristaVoice';
 import { BgmShuffleBag } from './bgmShuffle';
-import { GAMEPLAY_LIMITS, LANG_LA_DANCE, SFX_LEVELS, SFX_SAMPLES } from './config';
+import { GAMEPLAY_LIMITS, GIFT_STINGER_RULES, LANG_LA_DANCE, SFX_LEVELS, SFX_SAMPLES } from './config';
+import { GIFT_STINGER_IDS, GIFT_STINGERS } from './giftStingers';
 import { DANCE_BEATS_PER_COUNT, DANCE_CATALOG, DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from './danceCatalog';
 import { isDanceSfxKind, playDanceSfx } from './danceSfxSynth';
 import {
@@ -9,7 +10,7 @@ import {
   type DrinkBarThemeId,
   type ThemeBgmProfile,
 } from './themes';
-import type { DanceStyle, GiftTier, SfxKind } from './types';
+import type { DanceStyle, GiftStingerId, GiftTier, SfxKind } from './types';
 
 const MIC_DUCK_FACTOR = 0.25;
 const CHAT_THROTTLE_MS = 140;
@@ -232,6 +233,10 @@ export class WebAudioSoundEngine {
   private samplesPreloadStarted = false;
   /** Optional dance tracks dropped in as admin/public/audio/dance-<style>.mp3 (decoded once; missing = synth track). */
   private readonly danceTrackBuffers = new Map<DanceStyle, AudioBuffer>();
+  /** Gift reward stings (shared/audio/stinger-<id>.mp3), decoded once; missing = synth fanfare. */
+  private readonly stingerBuffers = new Map<GiftStingerId, AudioBuffer>();
+  private activeStinger: { rank: number; endsAtCtxSec: number; gain: GainNode } | null = null;
+  private lastSparkleStingerAtMs = 0;
   private activeDanceMusicStyle: DanceStyle | null = null;
   private danceMusicStartCtxSec = 0;
   private activeMusicNodes: AudioNode[] = [];
@@ -245,6 +250,7 @@ export class WebAudioSoundEngine {
     tier: GiftTier;
     danceStyle?: DanceStyle;
     pitchScale: number;
+    danceDurationMs?: number;
   } | null = null;
 
   constructor() {
@@ -337,7 +343,7 @@ export class WebAudioSoundEngine {
     const pending = this.pendingPlayAfterUnlock;
     if (!pending) return;
     this.pendingPlayAfterUnlock = null;
-    this.play(pending.kind, pending.tier, pending.danceStyle, pending.pitchScale);
+    this.play(pending.kind, pending.tier, pending.danceStyle, pending.pitchScale, pending.danceDurationMs);
   }
 
   public setSfxEnabled(enabled: boolean): void {
@@ -973,6 +979,17 @@ export class WebAudioSoundEngine {
           // No custom file: this dance keeps its built-in synth track
         });
     }
+    for (const id of GIFT_STINGER_IDS) {
+      void fetch(GIFT_STINGERS[id].file)
+        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => {
+          this.stingerBuffers.set(id, buffer);
+        })
+        .catch(() => {
+          // Missing file: this sting falls back to the synth fanfare
+        });
+    }
     for (const [kind, sample] of Object.entries(SFX_SAMPLES) as [SfxKind, { url: string }][]) {
       if (!sample.url) continue;
       void fetch(sample.url)
@@ -984,6 +1001,68 @@ export class WebAudioSoundEngine {
         .catch(() => {
           // Missing file: this kind keeps its synth fallback
         });
+    }
+  }
+
+  /**
+   * Plays a gift reward sting on the music bus, ducking the dance music and BGM under it. A sting never cuts
+   * one of a higher (or the same) rank that is still playing; a lower one playing is faded out. The lowest
+   * sting (sparkle) repeats at most every GIFT_STINGER_RULES.SAME_RANK_THROTTLE_MS. Muted with the music.
+   */
+  public playGiftStinger(id: GiftStingerId): void {
+    if (this.hostAudioSuspended || !this.musicEnabled) return;
+    const ctx = this.ensureRunningContext();
+    if (!ctx || !this.musicGain) return;
+    const spec = GIFT_STINGERS[id];
+    const now = ctx.currentTime;
+    const playing = this.activeStinger && now < this.activeStinger.endsAtCtxSec ? this.activeStinger : null;
+    if (playing && spec.rank <= playing.rank) return;
+    if (id === 'sparkle') {
+      const nowMs = Date.now();
+      if (nowMs - this.lastSparkleStingerAtMs < GIFT_STINGER_RULES.SAME_RANK_THROTTLE_MS) return;
+      this.lastSparkleStingerAtMs = nowMs;
+    }
+    if (playing) {
+      playing.gain.gain.cancelScheduledValues(now);
+      playing.gain.gain.setTargetAtTime(0.0001, now, GIFT_STINGER_RULES.DUCK_RAMP_SEC);
+    }
+
+    const buffer = this.stingerBuffers.get(id);
+    if (!buffer) {
+      this.playSignatureFanfare(ctx);
+      return;
+    }
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = buffer;
+    gain.gain.setValueAtTime(spec.gain, now);
+    source.connect(gain);
+    gain.connect(this.musicGain);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start(now);
+    const endsAtCtxSec = now + buffer.duration;
+    this.activeStinger = { rank: spec.rank, endsAtCtxSec, gain };
+    this.duckMusicUnderStinger(now, endsAtCtxSec);
+  }
+
+  /** Dance track and BGM dip to MUSIC_DUCK_GAIN for the sting and come back as it ends. */
+  private duckMusicUnderStinger(startSec: number, endSec: number): void {
+    const { MUSIC_DUCK_GAIN, DUCK_RAMP_SEC } = GIFT_STINGER_RULES;
+    const restoreAt = Math.max(startSec, endSec - DUCK_RAMP_SEC * 4);
+    const track = this.activeTrackGain;
+    if (track) {
+      track.gain.cancelScheduledValues(startSec);
+      track.gain.setTargetAtTime(MUSIC_DUCK_GAIN, startSec, DUCK_RAMP_SEC);
+      track.gain.setTargetAtTime(1, restoreAt, DUCK_RAMP_SEC * 2);
+    }
+    if (this.bgmGain && !this.isBgmSuppressedByDance()) {
+      const base = GAMEPLAY_LIMITS.CAFE_BGM_BASE_GAIN;
+      this.bgmGain.gain.cancelScheduledValues(startSec);
+      this.bgmGain.gain.setTargetAtTime(base * MUSIC_DUCK_GAIN, startSec, DUCK_RAMP_SEC);
+      this.bgmGain.gain.setTargetAtTime(base, restoreAt, DUCK_RAMP_SEC * 3);
     }
   }
 
@@ -1047,12 +1126,14 @@ export class WebAudioSoundEngine {
 
   /**
    * Returns true if AudioContext was running (played locally), false if blocked/suspended.
+   * `danceDurationMs` (dance_jingle only): the dance's planned length; the music plays whole routines for it.
    */
   public play(
     kind: SfxKind,
     tier: GiftTier = 'MEDIUM',
     danceStyle?: DanceStyle,
-    pitchScale = 1
+    pitchScale = 1,
+    danceDurationMs?: number
   ): boolean {
     if (this.hostAudioSuspended) return true;
     if (kind === 'dance_jingle') {
@@ -1065,9 +1146,9 @@ export class WebAudioSoundEngine {
         SUPER: 'super_spin',
       };
       const resolvedStyle = danceStyle ?? styleMap[tier];
-      const played = this.playDanceJingle(tier, resolvedStyle);
+      const played = this.playDanceJingle(resolvedStyle, danceDurationMs);
       if (!played) {
-        this.pendingPlayAfterUnlock = { kind, tier, danceStyle: resolvedStyle, pitchScale };
+        this.pendingPlayAfterUnlock = { kind, tier, danceStyle: resolvedStyle, pitchScale, danceDurationMs };
       }
       return played;
     }
@@ -1708,7 +1789,7 @@ export class WebAudioSoundEngine {
     return Math.max(0, this.ctx.currentTime - this.danceMusicStartCtxSec);
   }
 
-  private playDanceJingle(tier: GiftTier, style: DanceStyle): boolean {
+  private playDanceJingle(style: DanceStyle, danceDurationMs?: number): boolean {
     const ctx = this.ensureRunningContext();
     if (!ctx || !this.masterGain || !this.musicGain) return false;
 
@@ -1724,7 +1805,10 @@ export class WebAudioSoundEngine {
     const entry = DANCE_CATALOG_MAP[style];
     const customTrack = this.danceTrackBuffers.get(style);
     const startOffsetSec = entry.musicStartSec ?? 0;
-    const totalSec = getDanceRoutineMs(style) / 1000;
+    const routineMs = getDanceRoutineMs(style);
+    // Whole routines only (a big gift dances twice), so the music always stops on the routine's last bar
+    const routineCount = danceDurationMs ? Math.max(1, Math.round(danceDurationMs / routineMs)) : 1;
+    const totalSec = (routineMs * routineCount) / 1000;
     const now = ctx.currentTime + 0.015;
     const beatSec = 60 / entry.bpm;
 
@@ -1745,14 +1829,12 @@ export class WebAudioSoundEngine {
 
     // A bundled or dropped-in mp3 for this dance wins over the built-in synth track
     if (customTrack) {
-      this.scheduleCustomDanceTrack(
-        ctx,
-        customTrack,
-        now,
-        totalSec,
+      this.scheduleCustomDanceTrack(ctx, customTrack, now, totalSec, beatSec, {
         startOffsetSec,
-        entry.musicGain ?? 1
-      );
+        loopStartSec: entry.loopStartSec,
+        loopEndSec: entry.loopEndSec,
+        gainLevel: entry.musicGain ?? 1,
+      });
       return true;
     }
 
@@ -1800,17 +1882,21 @@ export class WebAudioSoundEngine {
     return true;
   }
 
-  /** Plays a custom dance mp3 for the dance's length (looping if shorter), with optional hook offset & gain trim. */
+  /**
+   * Plays a custom dance mp3 for the dance's length, starting on a beat (`startOffsetSec`) and looping a
+   * bar-aligned region when the file is shorter. Fades out over the last beat so it ends with the last move.
+   */
   private scheduleCustomDanceTrack(
     ctx: AudioContext,
     buffer: AudioBuffer,
     now: number,
     totalSec: number,
-    startOffsetSec = 0,
-    gainLevel = 1
+    beatSec: number,
+    options: { startOffsetSec?: number; loopStartSec?: number; loopEndSec?: number; gainLevel?: number }
   ): void {
     const dest = this.getMusicDestination();
     if (!dest) return;
+    const { startOffsetSec = 0, gainLevel = 1 } = options;
     const source = ctx.createBufferSource();
     const fade = ctx.createGain();
     source.buffer = buffer;
@@ -1818,14 +1904,16 @@ export class WebAudioSoundEngine {
       startOffsetSec > 0 && startOffsetSec < Math.max(0, buffer.duration - 0.5)
         ? startOffsetSec
         : 0;
-    const remainingSec = Math.max(0.1, buffer.duration - safeOffset);
-    source.loop = remainingSec < totalSec;
-    if (source.loop && safeOffset > 0) {
-      source.loopStart = safeOffset;
-      source.loopEnd = buffer.duration;
+    const loopEnd = Math.min(buffer.duration, options.loopEndSec ?? buffer.duration);
+    const loopStart = Math.max(0, Math.min(loopEnd - 0.1, options.loopStartSec ?? safeOffset));
+    source.loop = loopEnd - safeOffset < totalSec;
+    if (source.loop) {
+      source.loopStart = loopStart;
+      source.loopEnd = loopEnd;
     }
+    const fadeSec = Math.min(beatSec, totalSec);
     fade.gain.setValueAtTime(gainLevel, now);
-    fade.gain.setValueAtTime(gainLevel, now + Math.max(0, totalSec - 0.45));
+    fade.gain.setValueAtTime(gainLevel, now + Math.max(0, totalSec - fadeSec));
     fade.gain.linearRampToValueAtTime(0.0001, now + totalSec);
     source.connect(fade);
     fade.connect(dest);

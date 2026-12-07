@@ -11,9 +11,12 @@ import type {
   TikTokConnectionState,
   ToppingId,
 } from './types';
+import { composeDialogue, DIALOGUE_INTENT } from '@dialogue/dialogueComposer';
+import { sanitizeDisplayName } from '@tts-safety/ttsSafetyFilter';
 import { getBaristaPhrases } from './baristaVoice';
 import { getRecipeLabel, isColdOnlyRecipe, RECIPE_MAP } from './recipes';
 import { getToppingLabel, PEARL_TOPPINGS } from './toppings';
+import type { WindowTimeMode } from './windowTimePhase';
 
 export interface DrinkBarMessages {
   brandTitle: string;
@@ -43,6 +46,8 @@ export interface DrinkBarMessages {
   toppingFollowWelcomeSpeech: string;
   bulletinUnlockToast: string;
   regularGuestBadge: string;
+  /** Label under a VIP (gift donor) guest in the queue, like the regular guest badge. */
+  vipGuestBadge: string;
   btnTestJoin: string;
   btnTestFollowerJoin: string;
   btnTestFollow: string;
@@ -162,6 +167,9 @@ export interface DrinkBarMessages {
   btnTestFrogShake: string;
   btnTestFrogFrantic: string;
   btnTestFrogCheer: string;
+  /** Admin: window sky time-of-day test (theme card). */
+  windowTimeLabel: string;
+  windowTimeModes: Readonly<Record<WindowTimeMode, string>>;
   mishapNames: Readonly<Record<MishapKind, string>>;
   /** Fun tag shown under the finished cup. */
   mishapTags: Readonly<Record<MishapKind, string>>;
@@ -206,12 +214,18 @@ export interface DrinkBarMessages {
   spectacleGoldenHour: string;
   spectacleShopParty: string;
   spectacleHonoraryOwner: string;
+  spectacleStarNight: string;
+  spectacleLegend: string;
   /** Shop sign while an honorary owner is named; `{name}` is the donor. */
   honoraryBrandTitle: string;
-  /** Admin test buttons for the big-gift shows. */
-  btnSpectacle100: string;
-  btnSpectacle500: string;
-  btnSpectacle1000: string;
+  /** Admin test buttons for the gift reward ladder (R1..R9, see GIFT_REWARD_LADDER). */
+  giftLadderTitle: string;
+  /** `{rank}` rung number, `{gift}` anchor gift, `{coins}` coin price. */
+  btnGiftRung: string;
+  /** Combo test: `{count}` Roses in one combo. */
+  btnGiftRoseCombo: string;
+  /** Sting preview buttons. */
+  stingerPreviewTitle: string;
   btnClearHonoraryOwner: string;
   /** Shout bubble of the APT. hand-stack dance. */
   danceAptShout: string;
@@ -296,7 +310,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   shelfEmpty: 'Fresh drinks appear here',
   menuCardTitle: 'DRINK MENU',
   menuTypePrefix: 'type',
-  giftCardTitle: 'GIFT PERKS',
+  giftCardTitle: 'BAR SPECIALS',
   ctaOrderTitle: 'MENU',
   ctaOrderChatHint: 'Comment a drink:',
   ctaOrderCustomizeHint: 'less ice · less sugar · no ice',
@@ -305,13 +319,14 @@ const EN_MESSAGES: DrinkBarMessages = {
   ctaDanceMedium: 'VIP + Groove Wave',
   ctaDanceLarge: 'Top 1 + Party Hype',
   ctaToppingTitle: '+ TOPPING',
-  ctaToppingUnlockHint: '🔒 Tap (+) top-right to unlock',
-  ctaToppingUnlockSubHint: 'Bấm (+) góc trên mở Topping',
-  toppingFollowHintSpeech: '💡 Tap (+) top-right or ↗ for toppings! (Bấm (+) góc trên hoặc ↗ để mở Topping)',
-  toppingFollowAddHint: '💡 {name}, tap (+) top-right or ↗ for toppings! (Bấm (+) góc trên hoặc ↗ để mở {toppings})',
+  ctaToppingUnlockHint: '🧋 Type: drink + topping',
+  ctaToppingUnlockSubHint: 'Gõ: tên món + tên topping',
+  toppingFollowHintSpeech: '💡 Regular Guests enjoy full extra toppings! (Khách Quen thêm full topping)',
+  toppingFollowAddHint: '💡 {name}, Regular Guests get {toppings} free! (Khách Quen có thêm {toppings})',
   toppingFollowWelcomeSpeech: '🎉 Welcome Regular Guest! Full Topping unlocked!',
   bulletinUnlockToast: '🎉 Chào mừng Khách Quen {name}! Full Topping unlocked!',
   regularGuestBadge: 'Regular Guest',
+  vipGuestBadge: 'VIP Guest',
   btnTestJoin: '+ Join',
   btnTestFollowerJoin: '+ Regular Join',
   btnTestFollow: 'Sim Follow',
@@ -326,9 +341,9 @@ const EN_MESSAGES: DrinkBarMessages = {
   lobbySyntaxOrderLead: 'Type a drink in chat to order',
   lobbySyntaxOrderExample: '(e.g. peach tea, avocado)',
   lobbySyntaxOrderEn: 'Gõ tên món vào chat để đặt (vd: trà đào, sinh tố bơ)',
-  lobbySyntaxToppingLead: 'Toppings: tap (+) top-right or ↗,',
-  lobbySyntaxToppingExample: 'then type drink + topping',
-  lobbySyntaxToppingEn: 'Thêm topping: bấm (+) góc trên hoặc ↗ rồi gõ tên món + topping',
+  lobbySyntaxToppingLead: 'Toppings: type drink + topping',
+  lobbySyntaxToppingExample: '(e.g. milk tea boba)',
+  lobbySyntaxToppingEn: 'Thêm topping: gõ tên món + topping (vd: trà sữa trân châu)',
   lobbyCompactReminder: '💬 Type drink name in chat / Gõ tên món để đặt',
   ordersPausedLobbyBadge: 'ORDERS PAUSED',
   ordersPausedLobbyHint: 'Finishing the last cups before we wrap up the live!',
@@ -355,7 +370,7 @@ const EN_MESSAGES: DrinkBarMessages = {
   testChatTextPlaceholder: 'Type comment (e.g. tradao it da, matcha it duong)...',
   btnSendTestChat: 'Send Comment',
   btnRandomViewer: 'Random Name',
-  donateDanceTitle: 'Send Gifts & TikTok Dance (4 Hot Styles)',
+  donateDanceTitle: 'Barista Dance Showcase (Admin Control)',
   soldOutBadge: 'Sold Out',
   soldOutSpeech: 'Sold out! Pick another!',
   station1Label: 'NV1',
@@ -435,6 +450,14 @@ const EN_MESSAGES: DrinkBarMessages = {
   btnTestFrogShake: '📳 Test Frog Shake',
   btnTestFrogFrantic: '🌀 Test Frog Frenzy',
   btnTestFrogCheer: '🎉 Test Frog Gift Cheer',
+  windowTimeLabel: '🌤️ Window sky',
+  windowTimeModes: {
+    auto: 'Auto (clock)',
+    dawn: '🌅 Dawn',
+    day: '☀️ Day',
+    sunset: '🌇 Sunset',
+    night: '🌙 Night',
+  },
   mishapNames: {
     forgot_topping: 'Forgot topping',
     wrong_ice: 'Ice by mistake',
@@ -490,10 +513,13 @@ const EN_MESSAGES: DrinkBarMessages = {
   spectacleGoldenHour: 'GOLDEN HOUR',
   spectacleShopParty: 'SHOP PARTY',
   spectacleHonoraryOwner: 'HONORARY OWNER',
+  spectacleStarNight: 'STAR NIGHT',
+  spectacleLegend: 'LEGEND',
   honoraryBrandTitle: "{name}'S CAFÉ",
-  btnSpectacle100: 'Golden Hour (100 coins)',
-  btnSpectacle500: 'Shop Party (200 coins)',
-  btnSpectacle1000: 'Honorary Owner (500 coins)',
+  giftLadderTitle: 'Gift ladder test (combo coins)',
+  btnGiftRung: 'R{rank} {gift} ({coins})',
+  btnGiftRoseCombo: 'Rose x{count} combo',
+  stingerPreviewTitle: 'Gift sting preview',
   btnClearHonoraryOwner: 'Clear honorary owner',
   danceAptShout: 'APT!',
   danceHayShout: 'HEY!',
@@ -511,8 +537,8 @@ const EN_MESSAGES: DrinkBarMessages = {
   vipBoardTitle: 'VIP GUESTS',
   vipBoardWaiting: 'Waiting…',
   vipBoardFallbackName: 'VIP Guest',
-  likeMilestoneDance1Speech: '💖 500 hearts! Thank you all!',
-  likeMilestoneDance2Speech: '🎉 1,000 hearts! Party time with Bắp Daily!',
+  likeMilestoneDance1Speech: '✨ Party energy up! Thank you all!',
+  likeMilestoneDance2Speech: '🎉 Full party vibe! Dance time with Bắp Daily!',
   safeZoneToggleLabel: 'Stage Safe-Zone Guide',
   tiktokConnectTitle: 'TikTok LIVE Connect (server/)',
   tiktokPlaceholder: '@username or TikTok Live link...',
@@ -575,7 +601,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   shelfEmpty: 'Ly hoàn thiện sẽ lên kệ tại đây',
   menuCardTitle: 'MENU THỨC UỐNG',
   menuTypePrefix: 'gõ',
-  giftCardTitle: 'QUY ĐỔI QUÀ',
+  giftCardTitle: 'ĐẶC QUYỀN QUÁN',
   ctaOrderTitle: 'MENU',
   ctaOrderChatHint: 'Gõ tên món vào chat:',
   ctaOrderCustomizeHint: 'ít đá · ít đường · không đá',
@@ -584,13 +610,14 @@ const VI_MESSAGES: DrinkBarMessages = {
   ctaDanceMedium: 'VIP + Nhảy Sóng Tay',
   ctaDanceLarge: 'Top 1 + Quẩy Nhiệt',
   ctaToppingTitle: '+ TOPPING',
-  ctaToppingUnlockHint: '🔒 Bấm (+) góc trên mở Topping',
-  ctaToppingUnlockSubHint: 'Tap (+) top-right to unlock',
-  toppingFollowHintSpeech: '💡 Bấm (+) góc trên hoặc ↗ để mở Topping! (Tap (+) top-right or ↗ for toppings)',
-  toppingFollowAddHint: '💡 {name} ơi, bấm (+) góc trên hoặc ↗ để mở Topping! (Tap (+) top-right or ↗ for toppings)',
+  ctaToppingUnlockHint: '🧋 Gõ: tên món + tên topping',
+  ctaToppingUnlockSubHint: 'Type: drink + topping',
+  toppingFollowHintSpeech: '💡 Khách Quen được thêm full topping miễn phí nha!',
+  toppingFollowAddHint: '💡 {name} ơi, Khách Quen được thêm {toppings} miễn phí nha!',
   toppingFollowWelcomeSpeech: '🎉 Chào mừng Khách Quen! Full Topping unlocked!',
   bulletinUnlockToast: '🎉 Chào mừng Khách Quen {name}! Full Topping unlocked!',
   regularGuestBadge: 'Khách Quen',
+  vipGuestBadge: 'Khách VIP',
   btnTestJoin: '+ Khách vào',
   btnTestFollowerJoin: '+ Khách Quen vào',
   btnTestFollow: 'Sim Follow',
@@ -605,9 +632,9 @@ const VI_MESSAGES: DrinkBarMessages = {
   lobbySyntaxOrderLead: 'Gõ tên món vào chat để đặt',
   lobbySyntaxOrderExample: '(vd: trà đào, sinh tố bơ)',
   lobbySyntaxOrderEn: 'Type a drink in chat to order (e.g. peach tea, avocado)',
-  lobbySyntaxToppingLead: 'Thêm topping: bấm (+) góc trên hoặc ↗',
-  lobbySyntaxToppingExample: 'rồi gõ tên món + topping',
-  lobbySyntaxToppingEn: 'Toppings: tap (+) top-right or ↗, then type drink + topping',
+  lobbySyntaxToppingLead: 'Thêm topping: gõ tên món + topping',
+  lobbySyntaxToppingExample: '(vd: trà sữa trân châu)',
+  lobbySyntaxToppingEn: 'Toppings: type drink + topping (e.g. milk tea boba)',
   lobbyCompactReminder: '💬 Gõ tên món để đặt / Type drink name in chat',
   ordersPausedLobbyBadge: 'QUÁN NGƯNG ORDER',
   ordersPausedLobbyHint: 'Làm nốt ly đang chờ rồi nghỉ live nha cả nhà!',
@@ -634,7 +661,7 @@ const VI_MESSAGES: DrinkBarMessages = {
   testChatTextPlaceholder: 'Nhập comment (VD: cho e order 1 matcha, 1 cà phê, 1 cf cà phê)...',
   btnSendTestChat: 'Gửi Comment',
   btnRandomViewer: 'Đổi tên',
-  donateDanceTitle: 'Nhảy TikTok VIP (4 Điệu Hot)',
+  donateDanceTitle: 'Biểu Diễn Nhảy Quầy Bar',
   soldOutBadge: 'Hết hàng',
   soldOutSpeech: 'Tạm hết món này nha!',
   station1Label: 'NV1',
@@ -714,6 +741,14 @@ const VI_MESSAGES: DrinkBarMessages = {
   btnTestFrogShake: '📳 Test Ếch Lắc',
   btnTestFrogFrantic: '🌀 Test Ếch Hoảng Loạn',
   btnTestFrogCheer: '🎉 Test Ếch Cổ Vũ Quà',
+  windowTimeLabel: '🌤️ Bầu trời cửa sổ',
+  windowTimeModes: {
+    auto: 'Tự động (theo giờ)',
+    dawn: '🌅 Bình minh',
+    day: '☀️ Ban ngày',
+    sunset: '🌇 Hoàng hôn',
+    night: '🌙 Đêm',
+  },
   mishapNames: {
     forgot_topping: 'Quên bỏ topping',
     wrong_ice: 'Bỏ nhầm đá',
@@ -769,10 +804,13 @@ const VI_MESSAGES: DrinkBarMessages = {
   spectacleGoldenHour: 'GIỜ VÀNG',
   spectacleShopParty: 'TIỆC CẢ QUÁN',
   spectacleHonoraryOwner: 'CHỦ QUÁN DANH DỰ',
+  spectacleStarNight: 'ĐÊM NGÀN SAO',
+  spectacleLegend: 'HUYỀN THOẠI',
   honoraryBrandTitle: 'QUÁN CỦA {name}',
-  btnSpectacle100: 'Giờ vàng (100 xu)',
-  btnSpectacle500: 'Tiệc cả quán (200 xu)',
-  btnSpectacle1000: 'Chủ quán danh dự (500 xu)',
+  giftLadderTitle: 'Test thang quà (tổng xu combo)',
+  btnGiftRung: 'R{rank} {gift} ({coins} xu)',
+  btnGiftRoseCombo: 'Combo {count} Hoa hồng',
+  stingerPreviewTitle: 'Nghe thử nhạc nấc quà',
   btnClearHonoraryOwner: 'Tắt chủ quán danh dự',
   danceAptShout: 'APT!',
   danceHayShout: 'HÂY!',
@@ -790,8 +828,8 @@ const VI_MESSAGES: DrinkBarMessages = {
   vipBoardTitle: 'KHÁCH HÀNG VIP',
   vipBoardWaiting: 'Đang chờ…',
   vipBoardFallbackName: 'Khách VIP',
-  likeMilestoneDance1Speech: '💖 Đạt 500 Tim! Cảm ơn cả nhà!',
-  likeMilestoneDance2Speech: '🎉 Đạt 1.000 Tim! Quẩy nhẹ cùng Bắp Daily!',
+  likeMilestoneDance1Speech: '✨ Không khí quá cháy! Cảm ơn cả nhà!',
+  likeMilestoneDance2Speech: '🎉 Quẩy hết mình cùng Bắp Daily nha cả nhà!',
   safeZoneToggleLabel: 'Vạch vùng chat trên Stage',
   tiktokConnectTitle: 'Kết nối TikTok LIVE (server/)',
   tiktokPlaceholder: '@username hoặc link LIVE TikTok...',
@@ -968,276 +1006,6 @@ function pickDeterministicVariant(variants: readonly string[], seedKey?: string)
   return variants[index];
 }
 
-/** Patterns matching external links, phone numbers, or social handles */
-const SENSITIVE_URL_OR_CONTACT_PATTERNS: readonly RegExp[] = [
-  /(https?:\/\/|www\.)\S+/i,
-  /\b[a-z0-9-]{2,}\.(com|net|org|vn|io|me|xyz|link|shop|top|info|biz|cc|vip|live|online|site|app)\b/i,
-  /(?:\+?84|\b0)(?:[\s.-]?\d){8,10}\b/,
-  /@[a-z0-9_.]{2,}/i,
-];
-
-const LEETSPEAK_MAP: Readonly<Record<string, string>> = {
-  '0': 'o',
-  '1': 'i',
-  '3': 'e',
-  '4': 'a',
-  '5': 's',
-  '7': 't',
-  '@': 'a',
-  $: 's',
-};
-
-/**
- * Substring keywords in collapsed ASCII (accents stripped, leetspeak folded, non-alphanumeric removed).
- * Catches evasions such as "k u b e t", "k.u.b.e.t", "sh0pee", "s-e-x-y".
- */
-const SENSITIVE_ASCII_SUBSTRINGS: readonly string[] = [
-  // Competitor platforms, redirection & live commerce policy violations
-  'shopee',
-  'lazada',
-  'amazon',
-  'ebay',
-  'facebook',
-  'telegram',
-  'instagram',
-  'youtube',
-  'wechat',
-  'whatsapp',
-  // TikTok official impersonation & moderation triggers
-  'douyin',
-  'bytedance',
-  'quantri',
-  'moderator',
-  'tiktokshop',
-  'ttshop',
-  // Gambling, betting, lottery, casino, scams
-  'kubet',
-  'thabet',
-  'sunwin',
-  'go88',
-  'sin88',
-  'rikvip',
-  'nagavip',
-  'socvip',
-  '789club',
-  'b52club',
-  'bet168',
-  'fb88',
-  'w88',
-  '188bet',
-  'm88',
-  'jun88',
-  'new88',
-  'shbet',
-  'hi88',
-  'bk8',
-  'dafabet',
-  'taixiu',
-  'danhbac',
-  'soicau',
-  'nhacai',
-  'casino',
-  'gambling',
-  'betting',
-  'luadao',
-  'kiemtienonline',
-  'cobac',
-  'keobong',
-  // Adult, NSFW, prostitution, dating scam
-  'gaigoi',
-  'chatsex',
-  'showhang',
-  'phimsex',
-  'kichduc',
-  'baocaosu',
-  'damdang',
-  'thudam',
-  'loclip',
-  'sugarbaby',
-  'sugardaddy',
-  'sextoy',
-  // Profanity & slurs (compounded)
-  'ditme',
-  'duma',
-  'dume',
-  'dauma',
-  'occho',
-  'sucvat',
-  'thangcho',
-  'concho',
-  'khonnan',
-  'memay',
-  'bomay',
-  'conmemay',
-  'chochet',
-  'vailon',
-  'clmm',
-  'dcmm',
-  'dkm',
-  'motherfucker',
-  'asshole',
-  'bastard',
-  'faggot',
-  'nigger',
-  'nigga',
-  'pussy',
-  // Drugs, self-harm, weapons
-  'matuy',
-  'cansa',
-  'thuocphien',
-  'bongcuoi',
-  'hangtrang',
-  'suicide',
-];
-
-/** Substring keywords in collapsed Accented Vietnamese (separators removed) */
-const SENSITIVE_ACCENTED_SUBSTRINGS: readonly string[] = [
-  'tàixỉu',
-  'bắncá',
-  'đánhbạc',
-  'cáđộ',
-  'lôđề',
-  'soicầu',
-  'nhàcái',
-  'gáigọi',
-  'kíchdục',
-  'mẹmày',
-  'bốmày',
-  'ócchó',
-  'súcvật',
-  'khốnnạn',
-  'matúy',
-  'cầnsa',
-  'thuốcphiện',
-  'bóngcười',
-  'tựtử',
-  'đụmẹ',
-  'lừadảo',
-  'lừađảo',
-  'quảntrị',
-];
-
-/** Short sensitive tokens checked against individual words to avoid false positive matches in longer words */
-const SENSITIVE_ACCENTED_TOKENS = new Set<string>([
-  'đĩ',
-  'lồn',
-  'cặc',
-  'buồi',
-  'địt',
-  'đụ',
-  'đéo',
-  'đm',
-  'đmm',
-  'đcm',
-  'đkm',
-  'chó',
-]);
-
-const SENSITIVE_ASCII_TOKENS = new Set<string>([
-  'sex',
-  'xxx',
-  'porn',
-  'fuck',
-  'shit',
-  'cunt',
-  'dick',
-  'slut',
-  'whore',
-  'dm',
-  'dmm',
-  'dcm',
-  'dkm',
-  'vcl',
-  'vkl',
-  'clmm',
-  'zalo',
-  'zl',
-  'fb',
-  'admin',
-  'tiki',
-  'sendo',
-  'tiktok',
-  'nohu',
-  'banca',
-  'cado',
-  'lode',
-  'tutu',
-]);
-
-function toAsciiFolded(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/đ/g, 'd')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[013457@$]/g, (char) => LEETSPEAK_MAP[char] ?? char);
-}
-
-/**
- * Checks whether a nickname contains prohibited, sensitive, copyrighted, or policy-violating keywords.
- */
-export function isSensitiveTtsNickname(nickname: string): boolean {
-  if (!nickname || typeof nickname !== 'string') return false;
-  const raw = nickname.trim();
-  if (!raw) return false;
-
-  // 1. Unsafe patterns: URLs, links, phone numbers, handles
-  if (SENSITIVE_URL_OR_CONTACT_PATTERNS.some((p) => p.test(raw))) {
-    return true;
-  }
-
-  // 2. Accented collapsed substring match
-  const lowerAccented = raw.toLowerCase().normalize('NFC');
-  const compactAccented = lowerAccented.replace(/[^\p{L}\p{N}]/gu, '');
-  if (SENSITIVE_ACCENTED_SUBSTRINGS.some((sub) => compactAccented.includes(sub))) {
-    return true;
-  }
-
-  // 3. ASCII collapsed substring match (catches spaced/leetspeak evasions like "k u b e t", "sh0pee")
-  const asciiFolded = toAsciiFolded(raw);
-  const compactAscii = asciiFolded.replace(/[^a-z0-9]/g, '');
-  if (SENSITIVE_ASCII_SUBSTRINGS.some((sub) => compactAscii.includes(sub))) {
-    return true;
-  }
-
-  // 4. Token match for short terms (splits on spaces/separators + handles single-letter runs like "s . e . x")
-  const accentedTokens = lowerAccented
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (accentedTokens.some((tok) => SENSITIVE_ACCENTED_TOKENS.has(tok))) {
-    return true;
-  }
-
-  const asciiTokens = asciiFolded
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (asciiTokens.some((tok) => SENSITIVE_ASCII_TOKENS.has(tok))) {
-    return true;
-  }
-
-  // Check single-letter runs in ascii tokens e.g. ["s", "e", "x"] -> "sex"
-  let singleRun = '';
-  for (const tok of asciiTokens) {
-    if (tok.length === 1) {
-      singleRun += tok;
-    } else {
-      if (singleRun.length >= 2 && SENSITIVE_ASCII_TOKENS.has(singleRun)) {
-        return true;
-      }
-      singleRun = '';
-    }
-  }
-  if (singleRun.length >= 2 && SENSITIVE_ASCII_TOKENS.has(singleRun)) {
-    return true;
-  }
-
-  return false;
-}
-
 /**
  * Digit runs up to this length are spelled one digit at a time ("user12345" → "user 1 2 3 4 5");
  * longer runs (e.g. "user1312321321312") are dropped because they take seconds to read aloud.
@@ -1267,20 +1035,12 @@ export function sanitizeTtsNickname(nickname: string, language: Language): strin
     return unique.join(', ') || fallback;
   }
 
-  // If nickname contains sensitive, copyrighted, or policy-violating keywords,
-  // do NOT read the nickname aloud — fall back to friendly generic term.
-  if (isSensitiveTtsNickname(nickname)) {
-    return fallback;
-  }
+  // Offensive, off-platform, phone-number or unreadable names are never read aloud (shared
+  // TikTok LIVE policy filter); clean ones come back without emoji, at most a few words.
+  const safeName = sanitizeDisplayName(nickname, fallback);
+  if (safeName === fallback) return fallback;
 
-  const clean = nickname
-    .replace(/[^\p{L}\p{N}\s._-]/gu, ' ')
-    .replace(TTS_LONG_DIGIT_RUN_PATTERN, ' ')
-    .replace(/[\s._-]+$/u, '')
-    .replace(/^[\s._-]+/u, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 24);
+  const clean = safeName.replace(TTS_LONG_DIGIT_RUN_PATTERN, ' ').replace(/\s+/g, ' ').trim();
   if (!clean) return fallback;
   // Spell after truncation so the added spaces never push letters past the length cap
   return spellDigitRuns(clean).replace(/\s+/g, ' ').trim();
@@ -1658,31 +1418,31 @@ export function formatTtsOrderMessage(
     ]);
   }
 
-  // 7. Size request banter (hearts / comments only — no gift solicitation in spoken lines)
+  // 7. Size request banter (comments & vibes only — no heart/gift solicitation)
   if (context?.hasChatSizeRequest) {
     if (language === 'EN') {
       return pickRandomVariant([
-        `Order up for ${cleanName}! A big ${drinkLabel} coming right up, tap some hearts to speed up the bar!`,
-        `Super-sized cravings ${cleanName}? Your ${drinkLabel} is on the way, hearts make the barista brew faster!`,
+        `Order up for ${cleanName}! A big ${drinkLabel} coming right up in full energy mode!`,
+        `Super-sized cravings ${cleanName}? Your ${drinkLabel} is on the way, extra big cup coming up!`,
       ]);
     }
     return pickRandomVariant([
-      `Lên đơn ${drinkLabel} cho ${cleanName} nha! Thả tim nhẹ để quán tăng tốc pha cho bạn liền á!`,
-      `Thích ly to hả ${cleanName}? Quán pha ${drinkLabel} liền nè, thả tim là quầy chạy nhanh gấp đôi luôn nha!`,
+      `Lên đơn ${drinkLabel} cho ${cleanName} nha! Quán dồn toàn lực pha ly thật chất cho bạn liền á!`,
+      `Thích ly to hả ${cleanName}? Quán pha ${drinkLabel} liền nè, tăng tốc hết công suất phục vụ bạn luôn nha!`,
     ]);
   }
 
-  // 8. Topping request banter (toppings unlock once the viewer joins the channel / passes the live on)
+  // 8. Topping request banter (regular guest roleplay without follow/share CTAs)
   if (context?.hasChatToppingRequest) {
     if (language === 'EN') {
       return pickRandomVariant([
-        `Got your ${drinkLabel} for ${cleanName}! Join the bar crew or invite a friend to the live to unlock toppings!`,
-        `Craving extra toppings ${cleanName}? Join the bar crew or invite a friend and they land right in your cup!`,
+        `Got your ${drinkLabel} for ${cleanName}! Regular guests at the bar always get extra toppings in every cup!`,
+        `Craving extra toppings ${cleanName}? Regular guests get free toppings scooped right into their cup!`,
       ]);
     }
     return pickRandomVariant([
-      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Bấm (+) góc trên hoặc ↗ là mở khóa topping cho ly của bạn luôn nha!`,
-      `${cleanName} thèm nhiều topping hả? Bấm (+) góc trên hoặc ↗ một cái là quán thêm topping ngập ly cho bạn liền nè!`,
+      `Nhận đơn ${drinkLabel} của ${cleanName} nè! Khách quen của quán luôn được ưu tiên thêm topping đầy ly nha!`,
+      `${cleanName} thèm nhiều topping hả? Khách quen ghé quán là tụi mình múc topping ngập ly cho bạn liền nè!`,
     ]);
   }
 
@@ -1791,6 +1551,8 @@ export function formatTtsOrderMessage(
       `${cleanName} ordered ${drinkLabel}, barista is on it!`,
     ]);
   }
+  const composedOrderLine = composeDialogue(DIALOGUE_INTENT.ORDER_CONFIRM_SINGLE, { name: cleanName, item: drinkLabel });
+  if (composedOrderLine) return composedOrderLine;
   return pickRandomVariant([
     `Okila ${cleanName} ơi, có ngay một ly ${drinkLabel} mát rượi nè!`,
     `Chốt đơn cho ${cleanName} nha, đợi xíu mình pha ly ${drinkLabel} ngon xỉu luôn!`,
@@ -1945,15 +1707,15 @@ export function formatOrderSpeechBubble(
   }
   if (hasChatSizeRequest) {
     if (language === 'EN') {
-      return `${cleanName}: ${drinkLabel} (Gift rose for VIP)! ⭐🌹`;
+      return `${cleanName}: ${drinkLabel} (VIP Large)! ⭐`;
     }
-    return `${cleanName}: ${drinkLabel} (Tặng hoa lên VIP)! ⭐🌹`;
+    return `${cleanName}: ${drinkLabel} (Ly Lớn VIP)! ⭐`;
   }
   if (hasChatToppingRequest) {
     if (language === 'EN') {
-      return `${cleanName}: ${drinkLabel} (Tap (+) for Toppings)! 🧋✨`;
+      return `${cleanName}: ${drinkLabel} (+ Topping)! 🧋✨`;
     }
-    return `${cleanName}: ${drinkLabel} (Bấm (+) mở Topping)! 🧋✨`;
+    return `${cleanName}: ${drinkLabel} (+ Topping)! 🧋✨`;
   }
   if (language === 'EN') {
     return `${cleanName}: ${drinkLabel}! 🚀`;
@@ -2122,6 +1884,8 @@ export function formatTtsGroupedOrderMessage(
       `Got fresh orders: ${summary}! On it right away!`,
     ]);
   }
+  const composedBatchLine = composeDialogue(DIALOGUE_INTENT.ORDER_CONFIRM_BATCH, { orders: summary });
+  if (composedBatchLine) return composedBatchLine;
   return pickRandomVariant([
     `Chốt đơn liền một mẻ: ${summary}! Quán pha liền tay nha!`,
     `Lên đơn combo nhiều bạn luôn nè: ${summary}! Đợi quán xíu xiu nha!`,
@@ -2253,7 +2017,7 @@ const RUSH_BUBBLE_VARIANTS: Record<Language, Record<RushBanterKind, readonly str
   EN: {
     RECRUIT: [
       'Exhausted! Hire more staff pls! 😵',
-      'Rush hour! Send CV or ❤️ pls! 🥺',
+      'Rush hour! Send CV in chat pls! 🥺',
       'Arms dying! Need backup ASAP! 💦',
       'Send CV! Paid in free matcha! 📋',
     ],
@@ -2273,7 +2037,7 @@ const RUSH_BUBBLE_VARIANTS: Record<Language, Record<RushBanterKind, readonly str
   VI: {
     RECRUIT: [
       'Mệt xỉu! Tuyển thêm NV đi! 😵',
-      'Quá tải rồi! Nạp CV + ❤️ đi! 🥺',
+      'Quá tải rồi! Nạp CV qua chat đi! 🥺',
       'Cần đồng đội phụ quầy gấp! 💦',
       'Tuyển gấp phụ múc trân châu! 🧋',
     ],
@@ -2311,22 +2075,22 @@ export function formatFatigueSpeechBubble(
 export function formatHeartRechargeSpeechBubble(language: Language): string {
   if (language === 'EN') {
     return pickRandomVariant([
-      'Recharged by your ❤️! 💪',
-      'Full energy again! Thanks ❤️! ⚡',
+      'Recharged and hyped up! 💪',
+      'Full energy again! Thanks fam! ⚡',
     ]);
   }
   return pickRandomVariant([
-    'Hồi sức 100% nhờ ❤️! 💪💖',
-    'Có ❤️ là hết mệt liền! Chiến tiếp! ⚡',
-    'Đủ năng lượng rồi! Cảm ơn ❤️ nha! 🥰',
+    'Hồi sức 100% đầy năng lượng! 💪✨',
+    'Quán sung sức trở lại! Chiến tiếp! ⚡',
+    'Đủ năng lượng rồi! Cảm ơn cả nhà! 🥰',
   ]);
 }
 
 export function formatTurboActivatedSpeechBubble(language: Language): string {
   if (language === 'EN') {
-    return '100 ❤️! TURBO MODE ON ⚡🔥';
+    return 'MAX ENERGY! TURBO MODE ON ⚡🔥';
   }
-  return 'Đủ 100 ❤️! SIÊU TỐC ⚡🔥';
+  return 'MAX NĂNG LƯỢNG! SIÊU TỐC ⚡🔥';
 }
 
 /** TikTok gift names are short Latin labels ("Rose", "Finger Heart"); keep letters, digits and spaces only. */
@@ -2388,14 +2152,14 @@ export function formatSocialThanksSpeech(
   if (language === 'EN') {
     return kind === 'FOLLOW'
       ? `Welcome ${who} — Regular Guest! 🎉`
-      : `Thanks ${who} for inviting friends ↗!`;
+      : `Thanks ${who} for cheering on the cafe! 🎉`;
   }
   return kind === 'FOLLOW'
     ? `Chào mừng Khách Quen ${who}! Full Topping! 🎉`
-    : `Cảm ơn ${who} đã rủ bạn ghé quán ↗!`;
+    : `Cảm ơn ${who} đã ủng hộ quán nha! 🎉`;
 }
 
-/** Spoken thanks for a bar-crew / invite batch, highlighting the unlocked free toppings. */
+/** Spoken thanks for regular guests / supportive visitors, highlighting free toppings. */
 export function formatTtsSocialThanksMessage(
   kind: 'FOLLOW' | 'SHARE',
   names: readonly string[],
@@ -2410,21 +2174,27 @@ export function formatTtsSocialThanksMessage(
   if (language === 'EN') {
     return kind === 'FOLLOW'
       ? `Welcome ${who} as a Regular Guest! Full toppings unlocked, enjoy!`
-      : `Thank you ${who} for inviting friends to the cafe! Full toppings unlocked!`;
+      : `Thank you ${who} for cheering for the cafe! Full toppings unlocked!`;
   }
   return kind === 'FOLLOW'
     ? `Chào mừng Khách Quen ${who} nha! Đã mở full topping miễn phí rồi đó!`
-    : `Cảm ơn ${who} đã rủ bạn ghé quán nha! Đã mở full topping miễn phí cho bạn nè!`;
+    : `Cảm ơn ${who} đã ghé ủng hộ quán nha! Đã mở full topping miễn phí cho bạn nè!`;
 }
 
 /** Announcement when a big-gift show starts. */
 export function formatTtsGiftSpectacleMessage(
-  kind: 'GOLDEN_HOUR' | 'SHOP_PARTY' | 'HONORARY_OWNER',
+  kind: 'GOLDEN_HOUR' | 'SHOP_PARTY' | 'HONORARY_OWNER' | 'STAR_NIGHT' | 'LEGEND',
   nickname: string,
   language: Language
 ): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
   if (language === 'EN') {
+    if (kind === 'STAR_NIGHT') {
+      return `Wow, a galaxy from ${cleanName}! Star night over the whole shop, and ${cleanName} is our honorary owner now!`;
+    }
+    if (kind === 'LEGEND') {
+      return `A legend has arrived! ${cleanName}, thank you so much! This café will remember your name all night long!`;
+    }
     if (kind === 'GOLDEN_HOUR') {
       return `Golden hour, thanks to ${cleanName}! Every drink is brewed double fast for a whole minute!`;
     }
@@ -2432,6 +2202,12 @@ export function formatTtsGiftSpectacleMessage(
       return `Party time! ${cleanName} just threw a party for the whole shop! Every waiting cup gets the glow upgrade!`;
     }
     return `Everyone, please welcome ${cleanName}, our honorary shop owner! This café carries your name now!`;
+  }
+  if (kind === 'STAR_NIGHT') {
+    return `Trời ơi cả dải ngân hà từ ${cleanName}! Đêm ngàn sao cho cả quán, và ${cleanName} là chủ quán danh dự luôn nha!`;
+  }
+  if (kind === 'LEGEND') {
+    return `Huyền thoại xuất hiện rồi cả nhà ơi! Cảm ơn ${cleanName} rất rất nhiều! Cả đêm nay quán mang tên bạn luôn!`;
   }
   if (kind === 'GOLDEN_HOUR') {
     return `Giờ vàng bắt đầu nhờ ${cleanName} nè cả nhà! Một phút pha siêu tốc cho tất cả mọi người luôn!`;
@@ -2629,7 +2405,7 @@ export function formatRecruitmentSpeechBubble(language: Language): string {
     return pickNonRepeatingVariant([
       'Drop that CV! Paid in boba 🤣',
       'Quiz: Can u shake matcha fast? 😎',
-      'CV + 1 🌹 for boss review! 📋',
+      'Send CV in chat for boss review! 📋',
       'Hired! Morning shift at 6 AM! 😂',
       'Yes! Push for holiday bonus! 🧧',
       'Team up for that pay raise! 💸',
@@ -2638,7 +2414,7 @@ export function formatRecruitmentSpeechBubble(language: Language): string {
   return pickNonRepeatingVariant([
     'Nạp CV liền! Lương = trà sữa 🤣',
     'Phỏng vấn: Biết lắc matcha k? 😎',
-    'Gửi CV + 🌹 cho chủ quán duyệt! 📋',
+    'Gửi CV qua chat cho chủ quán duyệt! 📋',
     'Ủng hộ tui đòi tăng lương nha! 💸',
     'Cố lên vì 1 cái Tết ấm no! 🧧✨',
     'Cấm uống vụng của khách nha! 🧋',
@@ -2657,14 +2433,14 @@ export function formatTtsRecruitmentTeaseMessage(
       `Ooh ${cleanName} wants to apply! Drop your CV right here, salary is unlimited iced matcha every day!`,
       `Hey ${cleanName}, help me convince the boss for a pay raise and bonus right now!`,
       `Thanks ${cleanName}! Cheering together for a cozy holiday feast ahead!`,
-      `Welcome to the interview ${cleanName}! First test: tap hearts fast and prove you have barista energy!`,
+      `Welcome to the interview ${cleanName}! First test: pick your favorite drink from the menu and bring great energy!`,
     ], `recruit_tts_${language}`);
   }
   return pickNonRepeatingVariant([
     `Ủa ${cleanName} muốn nạp CV ứng tuyển hả? Gửi liền qua đây nha, lương trả bằng trà sữa full topping mỗi ngày luôn á!`,
     `Cảm ơn ${cleanName} cổ vũ nha! Hai đứa mình cố lên vì một cái Tết thật ấm no bánh chưng đầy thịt nè!`,
     `Đúng rồi ${cleanName} ơi, nói phụ tui một tiếng cho chủ quán duyệt tăng lương thưởng Tết liền đi bạn yêu!`,
-    `Trời ơi ${cleanName} xin ứng tuyển thiệt hả? Thả tim thật nhiều cho chủ quán duyệt hồ sơ cái rẹt nè!`,
+    `Trời ơi ${cleanName} xin ứng tuyển thiệt hả? Comment chọn liền một món tủ để chủ quán duyệt hồ sơ cái rẹt nè!`,
     `Nghe ${cleanName} nhắc thưởng Tết ấm no là tự nhiên hết mệt ngang luôn á! Cố lên pha tiếp nè cả nhà!`,
   ], `recruit_tts_${language}`);
 }
@@ -2685,13 +2461,13 @@ export function formatTtsFollowHintMessage(
   if (lockedToppings.length > 0) {
     const names = formatToppingNameList(lockedToppings, language);
     return language === 'EN'
-      ? `${cleanName}, tap plus at the top right or invite a friend to unlock ${names} for free!`
-      : `${cleanName} ơi, bấm dấu cộng góc trên hoặc rủ bạn ghé quán để mở thêm ${names} miễn phí nha!`;
+      ? `${cleanName}, regular guests at the bar enjoy ${names} free in their cup!`
+      : `${cleanName} ơi, khách quen của quán luôn được thêm ${names} miễn phí nè!`;
   }
   if (language === 'EN') {
-    return `Tap plus at the top right or invite a friend to unlock free toppings, ${cleanName}!`;
+    return `Regular guests at the bar always get extra free toppings, ${cleanName}!`;
   }
-  return `${cleanName} ơi, bấm dấu cộng góc trên hoặc rủ bạn ghé quán để nhận topping miễn phí nha!`;
+  return `${cleanName} ơi, khách quen của quán luôn được ưu tiên thêm topping miễn phí nha!`;
 }
 
 export function formatTtsFollowWelcomeMessage(nickname: string, language: Language): string {
@@ -2745,6 +2521,11 @@ export function formatTtsRoomJoinGreeting(
     return followerVariants[idx];
   }
 
+  if (language === 'VI') {
+    const composedGreeting = composeDialogue(DIALOGUE_INTENT.GREETING_SINGLE, { name: cleanName });
+    if (composedGreeting) return composedGreeting;
+  }
+
   const variants: readonly string[] =
     language === 'EN'
       ? [
@@ -2766,6 +2547,27 @@ export function formatTtsRoomJoinGreeting(
   }
   lastJoinGreetingVariantIdx = idx;
   return variants[idx];
+}
+
+/** 2–3 viewers who joined while the bar was busy, greeted in one line. */
+export function formatTtsBatchGreeting(nicknames: readonly string[], language: Language): string {
+  const cleanNames = nicknames.map((nickname) => sanitizeTtsNickname(nickname, language));
+  if (language === 'VI') {
+    const composed = composeDialogue(DIALOGUE_INTENT.GREETING_BATCH, { names: cleanNames });
+    if (composed) return composed;
+  }
+  const joined = language === 'EN' ? cleanNames.join(' and ') : cleanNames.join(' với ');
+  return language === 'EN'
+    ? pickNonRepeatingVariant(
+        [`Welcome in ${joined}! Drop a drink name in chat anytime!`, `Hi ${joined}, glad you stopped by the bar!`],
+        'batch_greeting_en'
+      )
+    : `Chào ${joined} cùng ghé quán nha!`;
+}
+
+/** A composed everyday question for a quiet room (Vietnamese), or null to use the fixed idle lines. */
+export function formatTtsAmbientChatter(language: Language): string | null {
+  return language === 'VI' ? composeDialogue(DIALOGUE_INTENT.IDLE_AMBIENT) : null;
 }
 
 export function formatJoinGreetingBubble(

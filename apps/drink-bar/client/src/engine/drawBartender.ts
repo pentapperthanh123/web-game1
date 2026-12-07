@@ -128,9 +128,20 @@ import {
   DANCE_KEY_POSE_TIMING,
   DANCE_KEY_POSES,
   DANCE_MOVE_TUNING,
+  mirrorKeyPose,
   type DanceFace,
+  type DanceKeyPose,
   type DanceMotion,
 } from './danceChoreography';
+import { getCupidAim, resolveCupidAimAngle, wrapAngleRad } from './cupidTargets';
+import {
+  applySignatureMoveMotion,
+  evaluateLangLaChoreography,
+  resolveDanceBeatClock,
+  type DanceBeatClock,
+  type LangLaFrameOutput,
+  type SignatureMoveMutableState,
+} from './danceProfiles';
 import {
   applySignatureMoveMotion,
   evaluateLangLaChoreography,
@@ -148,6 +159,7 @@ import {
   drawShoutBubble,
 } from './drawDanceHands';
 import { drawAptEffects, drawCupidEffects, drawDanceFace, drawHorseRideEffects, drawIdolEffects } from './drawDanceEffects';
+import { drawTalkingMouth } from './talkingMouth';
 import { drawLangLaLeafStorm } from './drawLangLaLeaves';
 import { drawThemeCharacterHat } from './themeDecorRegistry';
 import { DEFAULT_DRINK_BAR_THEME_ID, getDrinkBarTheme, type DrinkBarThemeId } from '@shared/themes';
@@ -882,6 +894,27 @@ export function resolveTargetBaristaX(
   return BARISTA_CENTER_X;
 }
 
+/** Bắn Tim draw / release counts mirrored once (bow in the right hand) for targets right of the barista. */
+const CUPID_MIRRORED_POSES: ReadonlyMap<number, DanceKeyPose> = new Map(
+  [DANCE_CUES.CUPID.DRAW_COUNT, DANCE_CUES.CUPID.RELEASE_COUNT].flatMap((count) => {
+    const p = DANCE_KEY_POSES.heart_sway?.[count];
+    return p ? [[count, mirrorKeyPose(p)] as const] : [];
+  })
+);
+
+function resolveKeyPose(poses: readonly DanceKeyPose[], index: number, isCupidMirrored: boolean): DanceKeyPose {
+  return (isCupidMirrored && CUPID_MIRRORED_POSES.get(index)) || poses[index];
+}
+
+/** Direction of the bow arm in the authored draw pose (left / mirrored right), the zero of the aim rotation. */
+const CUPID_BOW_POSE = DANCE_KEY_POSES.heart_sway?.[DANCE_CUES.CUPID.DRAW_COUNT];
+const CUPID_BOW_BASE_ANGLE_LEFT = CUPID_BOW_POSE ? Math.atan2(CUPID_BOW_POSE.ly, CUPID_BOW_POSE.lx) : Math.PI;
+const CUPID_BOW_BASE_ANGLE_RIGHT = CUPID_BOW_POSE ? Math.atan2(CUPID_BOW_POSE.ly, -CUPID_BOW_POSE.lx) : 0;
+
+function isCupidBowCount(index: number): boolean {
+  return index === DANCE_CUES.CUPID.DRAW_COUNT || index === DANCE_CUES.CUPID.RELEASE_COUNT;
+}
+
 // One beat = PI radians of beat phase; tempo comes from the dance catalog (same as the music track)
 const DANCE_BPM_OMEGA: Readonly<Record<DanceStyle, number>> = Object.fromEntries(
   DANCE_CATALOG.map((entry) => [entry.style, (entry.bpm / 60) * Math.PI])
@@ -1348,8 +1381,10 @@ function populatePatternDanceTargets(
   const countFrac = countPos - count;
   const beatInCount = Math.floor(countFrac * T.BEATS_PER_COUNT);
   const poseCount = count % poses.length;
-  const cur = poses[poseCount];
-  const prev = count === 0 ? cur : poses[(count - 1) % poses.length];
+  // Bắn Tim: the bow turns toward the arrow's target, so the draw / release counts mirror for right targets
+  const isCupidMirrored = style === 'heart_sway' && getCupidAim().aimSign > 0;
+  const cur = resolveKeyPose(poses, poseCount, isCupidMirrored);
+  const prev = count === 0 ? cur : resolveKeyPose(poses, (count - 1) % poses.length, isCupidMirrored);
   const glide = clamp01(countFrac / T.GLIDE_SHARE);
   const g = glide * glide * (3 - 2 * glide);
   const absBeat = Math.abs(beatSin);
@@ -1512,13 +1547,22 @@ function populatePatternDanceTargets(
         hipLean = (isRightRaised ? 1 : -1) * M.PIKKI_HIP_LEAN * m;
         break;
       }
+      // The drawing hand is the right one, or the left one when the shot is mirrored toward a right target
       case 'draw':
-        rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX * m;
+        if (isCupidMirrored) lx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX * m;
+        else rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX * m;
         break;
       case 'release':
         if (countFrac >= DANCE_CUES.CUPID.RELEASE_AT) {
-          rx += M.RELEASE_SNAP_PX;
-          ry -= M.RELEASE_SNAP_PX * 0.4;
+          if (isCupidMirrored) {
+            lx -= M.RELEASE_SNAP_PX;
+            ly -= M.RELEASE_SNAP_PX * 0.4;
+          } else {
+            rx += M.RELEASE_SNAP_PX;
+            ry -= M.RELEASE_SNAP_PX * 0.4;
+          }
+        } else if (isCupidMirrored) {
+          lx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX;
         } else {
           rx += Math.sin(beatPhase * 12) * M.DRAW_TREMBLE_PX;
         }
@@ -1554,6 +1598,25 @@ function populatePatternDanceTargets(
 
   const cx = BARISTA_CENTER_X + target.swayX;
   const torsoY = BARISTA_TORSO_Y + target.bounceY;
+  if (style === 'heart_sway') {
+    // Bắn Tim: both arms turn around the torso so the bow points at the target (also up / down)
+    const prevIndex = count === 0 ? poseCount : (count - 1) % poses.length;
+    const isCurBow = isCupidBowCount(poseCount);
+    const isPrevBow = isCupidBowCount(prevIndex);
+    const aimWeight = isCurBow && isPrevBow ? 1 : isCurBow ? g : isPrevBow ? 1 - g : 0;
+    if (aimWeight > 0) {
+      const base = isCupidMirrored ? CUPID_BOW_BASE_ANGLE_RIGHT : CUPID_BOW_BASE_ANGLE_LEFT;
+      const rot = wrapAngleRad(resolveCupidAimAngle(cx, torsoY) - base) * aimWeight;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const nlx = lx * cos - ly * sin;
+      ly = lx * sin + ly * cos;
+      lx = nlx;
+      const nrx = rx * cos - ry * sin;
+      ry = rx * sin + ry * cos;
+      rx = nrx;
+    }
+  }
   setHandTargets(cx + lx * turnScaleX, torsoY + ly, cx + rx * turnScaleX, torsoY + ry);
   const isRaised = ly < 0 || ry < 0;
   setElbowBias(isRaised ? 16 : 12, isRaised ? 10 : 14);
@@ -3479,11 +3542,11 @@ function drawCharacterFace(
 ): void {
   // Dances keep their own signature face (star wink, deadpan, sunglasses...) over the happy expression
   if (fx.expression !== 'normal' && !(danceFace && fx.expression === 'happy')) {
-    drawExpressionFace(ctx, fx.expression, elapsedSec);
+    drawExpressionFace(ctx, fx.expression, elapsedSec, fx.mouthOpen);
     return;
   }
   if (danceFace && danceFace !== 'happy') {
-    drawDanceFace(ctx, danceFace, elapsedSec);
+    drawDanceFace(ctx, danceFace, elapsedSec, fx.mouthOpen);
     return;
   }
   const isBlinking = resolveNaturalBlink(elapsedSec);
@@ -3652,6 +3715,8 @@ function drawCharacterFace(
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.stroke();
+  } else if (drawTalkingMouth(ctx, fx.mouthOpen, elapsedSec)) {
+    // Speaking wins over the excited grin / sip / focus mouths: the mouth follows the voice
   } else if (isExcited) {
     ctx.beginPath();
     ctx.arc(0, 14, 6.5, 0, Math.PI, false);
@@ -3675,14 +3740,6 @@ function drawCharacterFace(
     ctx.quadraticCurveTo(0, 12.5, 4, 14);
     ctx.lineWidth = 2.2;
     ctx.stroke();
-  } else if (fx.mouthOpen > TALKING_MOUTH_MIN_OPEN) {
-    // Lip-sync: the mouth opens with the voice loudness
-    ctx.beginPath();
-    ctx.ellipse(0, 13.5, 4.4 + fx.mouthOpen, 1.4 + fx.mouthOpen * 4.2, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#E47B92';
-    ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
   } else {
     ctx.beginPath();
     ctx.arc(0, 13, 5.5, 0.15 * Math.PI, 0.85 * Math.PI, false);
@@ -3690,9 +3747,6 @@ function drawCharacterFace(
     ctx.stroke();
   }
 }
-
-/** Below this mouth openness the normal smile is drawn (quiet frames between words). */
-const TALKING_MOUTH_MIN_OPEN = 0.06;
 
 let greetingVariant: 0 | 1 | 2 | 3 = 0;
 let wasWavingPrevFrame = false;
@@ -5833,6 +5887,7 @@ function drawShakerLiftAction(
   ctx.rotate(easeT * 0.35);
   drawRealisticBobaShaker(ctx, {
     liquidColor: shakerRecipe.layers.prepLiquidColor ?? shakerRecipe.baseColor,
+    foamColor: shakerRecipe.layers.prepFoamColor,
     fillRatio: 0.92,
     isCapClosed: easeT < 0.72,
     isPouringTilted: false,

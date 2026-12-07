@@ -1,5 +1,5 @@
 import { formatHousePickLine, HOUSE_PICK_TTS } from '@shared/quickOrder';
-import { GAMEPLAY_LIMITS } from '@shared/config';
+import { DIALOGUE_RULES, GAMEPLAY_LIMITS } from '@shared/config';
 import {
   formatMultiDrinkLabel,
   formatRegularCustomerOrderLine,
@@ -24,6 +24,8 @@ import {
   formatTtsReadyMessage,
   formatTtsRecruitmentTeaseMessage,
   formatTtsRoomJoinGreeting,
+  formatTtsBatchGreeting,
+  formatTtsAmbientChatter,
   formatTtsShortOrderWithNameFallback,
   formatTtsShortReadyWithNameFallback,
   formatTtsStartBrewMessage,
@@ -36,6 +38,7 @@ import {
   type GroupedOrderTtsEntry,
 } from '@shared/i18n';
 import { getRecipeLabel, MENU_RECIPE_LIST } from '@shared/recipes';
+import type { OrderCupSummary } from '@shared/queue';
 import { BARISTA_TTS_CLIENT, getBaristaPhrases } from '@shared/baristaVoice';
 import type { TtsEmotion } from '@shared/tts/types';
 import { sharedTtsPlayer, selectPreferredSpeechVoice } from '@shared/ttsPlayer';
@@ -377,7 +380,7 @@ class DrinkBarTtsEngine {
     nickname: string,
     recipeId: RecipeId,
     language: Language = this.language,
-    recipeIds?: readonly RecipeId[],
+    cups?: readonly OrderCupSummary[],
     totalUserCups: number = 1,
     sugarLevel?: SugarLevel,
     iceLevel?: IceLevel,
@@ -421,19 +424,21 @@ class DrinkBarTtsEngine {
     }
 
     this.isBaristaDozing = false;
-    const orderedIds = recipeIds && recipeIds.length > 0 ? recipeIds : [recipeId];
     const firstLabel = this.formatDrinkLabelWithToppings(
-      orderedIds[0],
+      recipeId,
       language,
       toppings,
       secretComboName,
       Boolean(isHot),
       false
     );
-    const drinkLabels =
-      orderedIds.length === 1
-        ? [firstLabel]
-        : [firstLabel, ...orderedIds.slice(1).map((id) => getRecipeLabel(id, language, true, Boolean(isHot)))];
+    // Every cup keeps its own mix name / toppings / hot choice: "Matcha Dâu và Cacao Việt Quất"
+    const otherCupLabels = (cups ?? [])
+      .slice(1)
+      .map((cup) =>
+        this.formatDrinkLabelWithToppings(cup.recipeId, language, cup.toppings, cup.secretComboName, cup.isHot, false)
+      );
+    const drinkLabels = [firstLabel, ...otherCupLabels];
     const summaryLabel = formatMultiDrinkLabel(drinkLabels, language);
     const shortNameFallback = formatTtsShortOrderWithNameFallback(nickname, language);
     const singleFallback = this.buildGenericOrderFallback(drinkLabels[0], language);
@@ -487,17 +492,17 @@ class DrinkBarTtsEngine {
         isExtraCreamy,
         hasChatSizeRequest,
         hasChatToppingRequest,
-        batchCupsCount: orderedIds.length,
+        batchCupsCount: drinkLabels.length,
       }
     );
     // A cup with toppings is always named in full ("Trà vải thêm trân châu đen"), whatever banter line was picked
     let namedText =
-      orderedIds.length === 1 && toppings && toppings.length > 0
+      drinkLabels.length === 1 && toppings && toppings.length > 0
         ? ensureTtsMentionsCupLabel(text, firstLabel, language)
         : text;
     if (isHousePick) {
       namedText = formatHousePickLine(HOUSE_PICK_TTS[language], sanitizeTtsNickname(nickname, language), firstLabel);
-    } else if (isRegularCustomer && orderedIds.length === 1) {
+    } else if (isRegularCustomer && drinkLabels.length === 1) {
       namedText = formatRegularCustomerOrderLine(nickname, firstLabel, language, isSameRecipeAsLast);
     }
     // Locked viewer: the order line also says which toppings Follow/Share would add
@@ -677,11 +682,15 @@ class DrinkBarTtsEngine {
     return this.isSpeaking || this.queue.length > 0 || this.isOrderStormActive;
   }
 
-  /** Greets a newly joined viewer (or returning follower) when the bar has an opening; pushes back idle chatter. */
+  /**
+   * Greets a newly joined viewer (or returning follower) when the bar has an opening; pushes back idle chatter.
+   * `companions`: newcomers skipped a moment ago, greeted in the same line ("chào A, B với C").
+   */
   public enqueueRoomJoinGreeting(
     nickname: string,
     language: Language = this.language,
-    isReturningFollower = false
+    isReturningFollower = false,
+    companions: readonly string[] = []
   ): boolean {
     if (this.isBusyForOptionalGreeting()) {
       return false;
@@ -693,7 +702,10 @@ class DrinkBarTtsEngine {
     if (!this.enabled) {
       return true;
     }
-    const text = formatTtsRoomJoinGreeting(nickname, language, isReturningFollower);
+    const isBatch = companions.length > 0 && !isReturningFollower;
+    const text = isBatch
+      ? formatTtsBatchGreeting([...companions, nickname], language)
+      : formatTtsRoomJoinGreeting(nickname, language, isReturningFollower);
     const fallbackGroup = isReturningFollower
       ? 'followerJoinWelcomeGeneric'
       : 'joinWelcomeGeneric';
@@ -1067,10 +1079,11 @@ class DrinkBarTtsEngine {
           GAMEPLAY_LIMITS.IDLE_TTS_MIN_MS,
           GAMEPLAY_LIMITS.IDLE_TTS_MAX_MS
         );
+      const ambientLine = DIALOGUE_RULES.IDLE_AMBIENT_ENABLED ? formatTtsAmbientChatter(language) : null;
       this.enqueue({
         priority: PRIORITY_IDLE,
         slotKind: 'idle',
-        text: phrases[idx],
+        text: ambientLine ?? phrases[idx],
         language,
         emotion: 'idle',
       });

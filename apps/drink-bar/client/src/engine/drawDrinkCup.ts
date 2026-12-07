@@ -54,6 +54,9 @@ import {
   drawFruitArtShape,
 } from './brewEffects';
 import { roundedRectPath } from './drawBarScene';
+import { drawNoelCandyCaneStraw, drawNoelCoaster, drawNoelToppingCream } from './cupNoelDecor';
+import { buildStrawBodyPath, strokeStrawOutline } from './strawPath';
+import type { ThemeCupDecorVariant } from '@shared/themes';
 import {
   drawCupCondensation,
   drawGlassSheen,
@@ -124,10 +127,11 @@ export function drawBarDrinkCups(
   activeSlots: readonly [ActiveDrink | null, ActiveDrink | null],
   language: Language,
   elapsedSec: number,
-  isDancing = false
+  isDancing = false,
+  cupDecor: ThemeCupDecorVariant = 'none'
 ): void {
   // Single primary central barista station at CUP1_CX (360)
-  drawDrinkCupAtStation(ctx, CUP1_CX, activeSlots[0], language, elapsedSec, isDancing);
+  drawDrinkCupAtStation(ctx, CUP1_CX, activeSlots[0], language, elapsedSec, isDancing, false, cupDecor);
 }
 
 export function drawFinishedDrinkProduct(
@@ -173,8 +177,10 @@ function drawDrinkCupAtStation(
   language: Language,
   elapsedSec: number,
   isDancing: boolean,
-  hideProgressPill = false
+  hideProgressPill = false,
+  cupDecor: ThemeCupDecorVariant = 'none'
 ): void {
+  const isNoelDecor = cupDecor === 'noel';
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -207,13 +213,17 @@ function drawDrinkCupAtStation(
     ctx.stroke();
   }
 
-  ctx.beginPath();
-  ctx.ellipse(cupCx, CUP_BOTTOM_Y + 1, 26, 5.8, 0, 0, Math.PI * 2);
-  ctx.fillStyle = drink?.isSignature ? '#F7C95B' : '#E8B584';
-  ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
+  if (isNoelDecor) {
+    drawNoelCoaster(ctx, cupCx, CUP_BOTTOM_Y + 1);
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(cupCx, CUP_BOTTOM_Y + 1, 26, 5.8, 0, 0, Math.PI * 2);
+    ctx.fillStyle = drink?.isSignature ? '#F7C95B' : '#E8B584';
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+    ctx.stroke();
+  }
 
   if (!drink) {
     ctx.restore();
@@ -275,19 +285,8 @@ function drawDrinkCupAtStation(
   const progress = Math.max(0, Math.min(100, drink.progress));
   const hasSparkle = drink.isSignature || drink.isGlowUpgraded;
 
-  // 2. Signature / gift-glow aura behind cup (every cup also glows while sealing / finished)
-  if (drink.phase === 'SHOWCASE' && !hideProgressPill) {
-    const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 4.2);
-    const haloR = 48 + pulse * 8;
-    ctx.save();
-    ctx.globalAlpha = 0.16 + pulse * 0.08;
-    ctx.fillStyle = recipe.baseColor;
-    ctx.beginPath();
-    ctx.arc(cupCx, (CUP_TOP_Y + CUP_BOTTOM_Y) * 0.5, haloR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  if (hasSparkle || progress >= 92) {
+  // 2. Signature / gift-glow aura behind cup (finished cups no longer get a halo of their own)
+  if (hasSparkle) {
     drawSparkleAura(ctx, cupCx, elapsedSec, drink.isSignature);
   }
 
@@ -473,6 +472,15 @@ function drawDrinkCupAtStation(
   const topJellies = JELLY_TOPPINGS.filter((id) => drink.toppings.includes(id));
   const hasTopFlan = drink.toppings.includes('egg_pudding');
   const isToppingForgotten = drink.mishap?.kind === 'forgot_topping' && isMishapHolding(drink);
+  // Noel theme: cups with toppings get a whipped cream cap + festive sprinkles (on the recipe's own cream if any)
+  if (isNoelDecor && drink.toppings.length > 0 && progress >= TOP_TOPPING_LAND_PROGRESS && !isToppingForgotten) {
+    const noelAlpha = drink.phase === 'SHOWCASE' ? 1 : clamp01((progress - TOP_TOPPING_LAND_PROGRESS) / TOP_TOPPING_FADE_PROGRESS);
+    const noelCreamLift = usePlushCream
+      ? TOP_TOPPING_CREAM_REST_PX * (CREAM_SWIRL_MIN_SCALE + (1 - CREAM_SWIRL_MIN_SCALE) * creamGrow)
+      : 0;
+    const noelSurfaceY = Math.max(CUP_TOP_Y + 5, liquidSurfaceY + 1) - noelCreamLift;
+    drawNoelToppingCream(ctx, cupCx, noelSurfaceY, cupHalfWidthAt(noelSurfaceY), noelAlpha, !usePlushCream);
+  }
   if ((topJellies.length > 0 || hasTopFlan) && progress >= TOP_TOPPING_LAND_PROGRESS && !isToppingForgotten) {
     const topAlpha = drink.phase === 'SHOWCASE' ? 1 : clamp01((progress - TOP_TOPPING_LAND_PROGRESS) / TOP_TOPPING_FADE_PROGRESS);
     // On a whipped / cheese cream swirl the toppings rest on its middle tier (same scale as drawCreamSwirl)
@@ -554,7 +562,11 @@ function drawDrinkCupAtStation(
         const insertT = clamp01(
           (strawT - STRAW_HANDOFF_FRACTION) / (1 - STRAW_HANDOFF_FRACTION)
         );
-        drawTakeawayStraw(ctx, cupCx, CUP_TOP_Y, insertT, recipe.accentColor);
+        if (isNoelDecor) {
+          drawNoelCandyCaneStraw(ctx, cupCx, CUP_TOP_Y, resolveStrawSpringOffsetY(insertT));
+        } else {
+          drawTakeawayStraw(ctx, cupCx, CUP_TOP_Y, insertT, recipe.accentColor);
+        }
       }
     }
   } else {
@@ -711,16 +723,17 @@ function drawTakeawayStraw(
   ctx.translate(cupCx + 1, rimY - 4 + slideOffsetY);
   ctx.rotate(strawTiltRad);
 
-  // Straw body: clean pastel cream cylinder with rounded ends
+  // Straw body: clean pastel cream cylinder, open flat top (no outline ring at the tip), rounded bottom
   const halfW = strawW * 0.5;
-  roundedRectPath(ctx, -halfW, -22, strawW, 38, 2.4);
+  buildStrawBodyPath(ctx, halfW, -22, 38, 2.4);
   ctx.fillStyle = '#FFFDF9';
   ctx.fill();
   ctx.lineWidth = 2.4;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-  ctx.stroke();
+  strokeStrawOutline(ctx, halfW, -22, 38, 2.4);
 
   // Subtle recipe-colored spiral rings / bands on straw
+  buildStrawBodyPath(ctx, halfW, -22, 38, 2.4);
   ctx.save();
   ctx.clip();
   ctx.fillStyle = accentColor;
@@ -1859,8 +1872,8 @@ function drawJuiceTopGarnish(
   ctx.lineWidth = 1.8;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
 
-  if (kind === 'watermelon_skewer_mint') {
-    // Wooden skewer + triangular watermelon wedge + mint pair
+  if (kind === 'watermelon_skewer') {
+    // Wooden skewer + triangular watermelon wedge with a thin pale rind and black seeds (no leaves)
     ctx.beginPath();
     ctx.moveTo(-6, 3);
     ctx.lineTo(10, -13);
@@ -1876,8 +1889,18 @@ function drawJuiceTopGarnish(
     ctx.fillStyle = '#FF5C6C';
     ctx.fill();
     ctx.stroke();
-    drawMiniMintLeaf(ctx, -6, -5, -0.5);
-    drawMiniMintLeaf(ctx, -2, -8, 0.4);
+    // Rind along the wedge's outer edge
+    ctx.beginPath();
+    ctx.moveTo(9, -11);
+    ctx.lineTo(10, 1);
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = '#FBE9D0';
+    ctx.stroke();
+    ctx.fillStyle = '#2B2230';
+    ctx.beginPath();
+    ctx.ellipse(4, -4, 0.9, 1.4, 0.5, 0, Math.PI * 2);
+    ctx.ellipse(6.5, -1.5, 0.9, 1.4, 0.5, 0, Math.PI * 2);
+    ctx.fill();
   } else if (kind === 'rosemary_citrus') {
     // Aromatic rosemary sprig + bright citrus mini wheel
     ctx.beginPath();

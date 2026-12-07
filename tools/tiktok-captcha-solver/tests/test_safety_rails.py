@@ -1,0 +1,89 @@
+"""Guards that keep the solver from piling up wrong answers at TikTok.
+
+- detector: real LIVE Studio frames (game preview, no captcha) are not captchas
+- pipeline: a look-alike panel whose prompt is not a captcha prompt never moves the mouse
+- pipeline: once the failure budget is spent the loop halts instead of retrying forever
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from core.classifier import CaptchaClassifier
+from core.detector import CaptchaDetector
+from core.pipeline import CaptchaPipeline, EventKind
+from core.types import CaptchaSnapshot
+from tests.test_slider_recovery import make_pipeline, rotate_snapshot
+
+FIXTURE_DIR = Path(__file__).parent / "fixtures" / "not_captcha"
+SCREEN_PAD_PX = 60
+SCREEN_COLOR = (30, 30, 30)
+
+
+@pytest.mark.parametrize("path", sorted(FIXTURE_DIR.glob("*.png")), ids=lambda path: path.stem)
+def test_live_studio_game_preview_is_not_a_captcha(path: Path) -> None:
+    frame = cv2.imread(str(path))
+    assert frame is not None
+    screen = cv2.copyMakeBorder(frame, *(SCREEN_PAD_PX,) * 4, cv2.BORDER_CONSTANT, value=SCREEN_COLOR)
+    assert CaptchaDetector().detect(screen) is None
+
+
+class FakeOcr:
+    def __init__(self, text: str) -> None:
+        self._text = text
+
+    @property
+    def is_available(self) -> bool:
+        return True
+
+    def read_text(self, image_bgr: np.ndarray) -> str:
+        return self._text
+
+
+def snapshot_with_header() -> CaptchaSnapshot:
+    snapshot = rotate_snapshot()
+    snapshot.layout.header = snapshot.layout.image.shifted(0, 0)
+    return snapshot
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("Drag the slider to fit the puzzle", True), ("Kéo thanh trượt", True), ("Quầy pha chế · Gõ tên món", False), ("", False)],
+)
+def test_prompt_confirms_a_captcha(text: str, expected: bool) -> None:
+    classifier = CaptchaClassifier(FakeOcr(text))  # type: ignore[arg-type]
+    assert classifier.has_captcha_prompt(snapshot_with_header()) is expected
+
+
+def gated_pipeline(scans: list[CaptchaSnapshot | None], prompt: str) -> tuple[CaptchaPipeline, list]:
+    pipeline, events = make_pipeline(scans)
+    pipeline._classifier = CaptchaClassifier(FakeOcr(prompt))  # type: ignore[arg-type]
+    return pipeline, events
+
+
+def test_unconfirmed_panel_never_moves_the_mouse() -> None:
+    pipeline, events = gated_pipeline([snapshot_with_header()], prompt="Quầy pha chế")
+    assert pipeline._handle_episode(threading.Event()) is False
+    assert not any(event.kind in (EventKind.PLAN, EventKind.DETECTED) for event in events)
+
+
+def test_failure_budget_halts_the_loop() -> None:
+    snapshot = rotate_snapshot()
+    pipeline, events = make_pipeline([snapshot] * 20)  # the captcha never goes away: every drag fails
+    pipeline._config.general.max_failed_episodes = 1
+    pipeline.run(threading.Event())  # returns by itself once halted
+    assert pipeline.is_halted
+    plans = [event for event in events if event.kind == EventKind.PLAN]
+    assert len(plans) == pipeline._config.general.max_retries
+    assert any(event.kind == EventKind.FAILED and "dừng hẳn" in event.message for event in events)
+
+
+def test_aborted_episode_without_a_drag_does_not_spend_the_budget() -> None:
+    pipeline, _ = make_pipeline([rotate_snapshot()], slide_distance=0.0)  # nothing solvable -> no mouse move
+    assert pipeline._handle_episode(threading.Event())
+    assert not pipeline.is_halted

@@ -1,4 +1,5 @@
 import { MODERATION_LIMITS } from '../constants/liveOps.js';
+import { findNameViolation } from './ttsSafety/ttsSafetyFilter.js';
 
 /**
  * Viewer text moderation (spec 2.2): blocked-term matching, display-name masking,
@@ -165,9 +166,12 @@ export class ContentFilter implements ViewerTextModerator {
     return `${visiblePrefix}${MODERATION_LIMITS.MASK_SUFFIX}`;
   }
 
-  /** Name the caster may read aloud, or null when it must use a team alias instead. */
+  /**
+   * Name the caster may read aloud, or null when it must use a team alias instead.
+   * Admin terms plus the built-in TikTok LIVE policy lists (ttsSafety) both apply.
+   */
   public toSpeechName(rawName: string): string | null {
-    if (this.containsBlocked(rawName)) return null;
+    if (this.containsBlocked(rawName) || findNameViolation(rawName) !== null) return null;
     const cleanedName = cleanNameForSpeech(rawName);
     return cleanedName.length > 0 ? cleanedName : null;
   }

@@ -1,16 +1,16 @@
 import { create } from 'zustand';
 import {
   DEFAULT_MISHAP_RATE,
+  DIALOGUE_RULES,
   DRINK_BAR_STORAGE_KEYS,
   GAMEPLAY_LIMITS,
-  IDLE_AUTO_ORDER_RULES,
+  GIFT_STINGER_RULES,
   MENU_TAB_MANUAL_HOLD_MS,
   MISHAP_RULES,
   ORDER_STORM,
   ROOM_JOIN_GREETING_RULES,
 } from '@shared/config';
 import {
-  buildBulletinOrderPair,
   buildBulletinUnlockPair,
   enqueueBulletinPriorityItem,
   reconcileBulletinPriorityQueue,
@@ -60,6 +60,7 @@ import {
   isHotDrinkOrder,
   RECIPE_MAP,
 } from '@shared/recipes';
+import { GIFT_STINGERS } from '@shared/giftStingers';
 import { sharedSoundEngine } from '@shared/soundEngine';
 import type {
   ActiveDrink,
@@ -132,8 +133,9 @@ function schedulePendingDance(
   ) {
     activePendingDancePlan = {
       ...activePendingDancePlan,
+      // Merged plans stay within one dance's cap unless a big gift's repeated routines already exceed it
       durationMs: Math.min(
-        GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS,
+        Math.max(GAMEPLAY_LIMITS.DANCE_MAX_DURATION_MS, activePendingDancePlan.durationMs),
         activePendingDancePlan.durationMs + plan.durationMs
       ),
       thanksText: plan.thanksText,
@@ -178,7 +180,7 @@ function runTtsSideEffect(
       hint.nickname,
       hint.recipeId,
       lang,
-      hint.recipeIds,
+      hint.cups,
       hint.totalUserCups ?? 1,
       hint.sugarLevel,
       hint.iceLevel,
@@ -280,7 +282,11 @@ function runSideEffects(
   onActivatePendingDance?: () => void
 ): void {
   if (effects.sfxToPlay) {
-    drinkBarAudio.play(effects.sfxToPlay, state.danceTier, state.danceStyle);
+    const danceDurationMs =
+      effects.sfxToPlay === 'dance_jingle' && state.danceStartedAt > 0 && state.danceUntil > state.danceStartedAt
+        ? state.danceUntil - state.danceStartedAt
+        : undefined;
+    drinkBarAudio.play(effects.sfxToPlay, state.danceTier, state.danceStyle, 1, danceDurationMs);
   }
   if (
     effects.ttsHint?.kind === 'order' ||
@@ -305,10 +311,22 @@ function runSideEffects(
     effects,
     effects.pendingDance ? onActivatePendingDance : undefined
   );
-  if (effects.spectacle) {
-    drinkBarAudio.play('signature', state.danceTier, state.danceStyle);
-    drinkBarTts.enqueueGiftSpectacle(effects.spectacle.kind, effects.spectacle.nickname, state.config.language);
+  if (effects.stinger) {
+    sharedSoundEngine.playGiftStinger(effects.stinger.id);
   }
+  if (effects.spectacle) {
+    const { kind, nickname } = effects.spectacle;
+    const language = state.config.language;
+    // The announcement starts as the sting ends, so the voice never talks over the fanfare
+    const sting = effects.stinger ? GIFT_STINGERS[effects.stinger.id] : null;
+    const delayMs = sting ? Math.max(0, sting.durationMs - GIFT_STINGER_RULES.TTS_OVERLAP_MS) : 0;
+    if (delayMs > 0) {
+      setTimeout(() => drinkBarTts.enqueueGiftSpectacle(kind, nickname, language), delayMs);
+    } else {
+      drinkBarTts.enqueueGiftSpectacle(kind, nickname, language);
+    }
+  }
+  const burstScale = effects.burstScale ?? 1;
   if (effects.burstKind) {
     const isCompletion =
       effects.burstKind === 'complete' || effects.burstKind === 'signature';
@@ -319,10 +337,11 @@ function runSideEffects(
         drinkParticles.emitBurst(
           effects.burstKind,
           RECIPE_MAP[state.activeDrink.recipeId].accentColor,
-          1
+          1,
+          burstScale
         );
       } else {
-        drinkParticles.emitBurst(effects.burstKind, '#F49E60', 1);
+        drinkParticles.emitBurst(effects.burstKind, '#F49E60', 1, burstScale);
       }
       return;
     }
@@ -336,10 +355,11 @@ function runSideEffects(
       drinkParticles.emitBurst(
         effects.burstKind,
         RECIPE_MAP[state.activeDrink.recipeId].accentColor,
-        1
+        1,
+        burstScale
       );
     } else {
-      drinkParticles.emitBurst(effects.burstKind, '#F48BA3', 1);
+      drinkParticles.emitBurst(effects.burstKind, '#F48BA3', 1, burstScale);
     }
   }
 }
@@ -708,6 +728,31 @@ function rememberGreetedUser(userKey: string, now: number): void {
   lastJoinGreetAtByUser.set(userKey, now);
 }
 
+interface PendingJoinGreeting {
+  nickname: string;
+  userKey: string;
+  at: number;
+}
+
+/** Newcomers skipped because the bar was busy or had just greeted someone; greeted together later. */
+let pendingJoinGreetings: PendingJoinGreeting[] = [];
+const MAX_PENDING_COMPANIONS = DIALOGUE_RULES.BATCH_GREETING_MAX_NAMES - 1;
+
+function rememberPendingJoin(pending: PendingJoinGreeting): void {
+  pendingJoinGreetings = [...pendingJoinGreetings.filter((entry) => entry.userKey !== pending.userKey), pending].slice(
+    -MAX_PENDING_COMPANIONS
+  );
+}
+
+/** Up to BATCH_GREETING_MAX_NAMES - 1 viewers who joined within the batch window, oldest first; clears the list. */
+function takePendingJoinCompanions(userKey: string, now: number): PendingJoinGreeting[] {
+  const companions = pendingJoinGreetings.filter(
+    (entry) => entry.userKey !== userKey && now - entry.at <= DIALOGUE_RULES.BATCH_GREETING_WINDOW_MS
+  );
+  pendingJoinGreetings = [];
+  return companions;
+}
+
 function isViewerCountQuiet(now: number, maxViewers: number): boolean {
   if (lastKnownViewerCount === null) return true;
   if (now - lastViewerCountAt > ROOM_JOIN_GREETING_RULES.VIEWER_COUNT_TTL_MS) return true;
@@ -828,55 +873,16 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     }
 
     const now = Date.now();
-    if ((prevStore.resetEpoch ?? 0) !== (nextState.resetEpoch ?? 0)) {
-      knownBulletinOrderIds.clear();
-    }
-
+    // BẢNG TIN only rotates its own slides and topping-unlock news: orders, brewing and finished cups
+    // never write to it (they have the speech bubble, the queue strip and the TTS)
     const bulletinStep = reconcileBulletinPriorityQueue(
       prevStore.activeBulletinAlert,
       prevStore.bulletinPriorityQueue,
       now
     );
-    let nextBulletinActive = bulletinStep.active;
-    let nextBulletinQueue = bulletinStep.queue;
-    let bulletinChanged = bulletinStep.changed;
-
-    const currentOrders: Array<ActiveDrink | DrinkOrder> = [
-      nextState.activeDrink,
-      ...(nextState.activeSlots ?? []),
-      ...nextState.vipQueue,
-      ...nextState.normalQueue,
-    ].filter((order): order is ActiveDrink | DrinkOrder => Boolean(order));
-
-    const nextKnownOrderIds = new Set<string>();
-    for (const order of currentOrders) {
-      nextKnownOrderIds.add(order.orderId);
-      if (knownBulletinOrderIds.has(order.orderId)) continue;
-      if (order.user.id.startsWith(IDLE_AUTO_ORDER_RULES.USER_ID_PREFIX)) continue;
-
-      const toppingsKey = order.toppings.join(',');
-      const dedupeKey = `order_${order.user.id.toLowerCase()}_${order.recipeId}_${toppingsKey}`;
-      const queued = enqueueBulletinPriorityItem(
-        nextBulletinActive,
-        nextBulletinQueue,
-        {
-          id: `order_${order.orderId}`,
-          dedupeKey,
-          kind: 'ORDER',
-          pair: buildBulletinOrderPair(
-            order.user.nickname,
-            order.recipeId,
-            order.toppings,
-            order.secretComboName
-          ),
-        },
-        now
-      );
-      nextBulletinActive = queued.active;
-      nextBulletinQueue = queued.queue;
-      bulletinChanged = true;
-    }
-    knownBulletinOrderIds = nextKnownOrderIds;
+    const nextBulletinActive = bulletinStep.active;
+    const nextBulletinQueue = bulletinStep.queue;
+    const bulletinChanged = bulletinStep.changed;
 
     drinkBarTts.setTurboActive(now < (nextState.turboUntil ?? 0));
     const shouldExciteManeki =
@@ -1262,24 +1268,33 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       if (!isManualTest) {
         if (!isViewerCountQuiet(now, thresholds.maxViewers)) return;
         if (hasOrderInShop(curr, userKey)) return;
-        if (now - lastJoinGreetAt < thresholds.globalCooldownMs) return;
         const prevUserGreetAt = lastJoinGreetAtByUser.get(userKey) ?? 0;
         if (now - prevUserGreetAt < ROOM_JOIN_GREETING_RULES.PER_USER_COOLDOWN_MS) return;
+        if (now - lastJoinGreetAt < thresholds.globalCooldownMs) {
+          // Too soon after the last greeting: keep them for a batched "chào A, B với C" a moment later
+          if (!isReturningFollower) rememberPendingJoin({ nickname: cleanNickname, userKey, at: now });
+          return;
+        }
       }
 
+      const companions = isReturningFollower || isManualTest ? [] : takePendingJoinCompanions(userKey, now);
       if (
         !drinkBarTts.enqueueRoomJoinGreeting(
           cleanNickname,
           curr.config.language,
-          isReturningFollower
+          isReturningFollower,
+          companions.map((companion) => companion.nickname)
         )
       ) {
+        companions.forEach(rememberPendingJoin);
+        if (!isReturningFollower && !isManualTest) rememberPendingJoin({ nickname: cleanNickname, userKey, at: now });
         return;
       }
 
       if (!isManualTest) {
         lastJoinGreetAt = now;
         rememberGreetedUser(userKey, now);
+        companions.forEach((companion) => rememberGreetedUser(companion.userKey, now));
       }
 
       const bubbleText = formatJoinGreetingBubble(
@@ -1986,6 +2001,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         danceTier: s.danceTier,
         danceStyle: s.danceStyle,
         danceSource: s.danceSource,
+        danceDonorUserId: s.danceDonorUserId ?? null,
         ordersSinceMishap: s.ordersSinceMishap,
         pendingDances: s.pendingDances ?? [],
         vipLeaderboard: s.vipLeaderboard ?? [],
@@ -1997,6 +2013,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         socialThanksLog: s.socialThanksLog ?? [],
         giftCheerAt: s.giftCheerAt,
         giftCheerTier: s.giftCheerTier,
+        giftCheerDurationMs: s.giftCheerDurationMs,
         guestBubbles: s.guestBubbles,
         unlockedToppingUserIds: s.unlockedToppingUserIds ?? [],
         vipUsers: s.vipUsers ?? {},

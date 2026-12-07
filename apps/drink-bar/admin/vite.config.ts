@@ -40,6 +40,10 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@shared': path.resolve(__dirname, '../shared'),
+        // Shared TikTok LIVE TTS safety filter (isomorphic, lives with the server's moderation code)
+        '@tts-safety': path.resolve(__dirname, '../../../server/src/moderation/ttsSafety'),
+        // Shared dialogue composer + knowledge packs (isomorphic, lives in server/src)
+        '@dialogue': path.resolve(__dirname, '../../../server/src/utils'),
       },
     },
     server: {

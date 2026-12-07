@@ -60,7 +60,9 @@ import {
   drawVipLeaderboard,
   resolveCurrentWeatherKind,
   type BarEquipmentState,
+  MANEKI_NEKO_ANCHOR,
 } from './drawBarScene';
+import { resolveCatCupidHitT, triggerCatCupidHit, triggerGuestCupidHit, updateCupidAim } from './cupidTargets';
 import {
   BARISTA_CENTER_X,
   BARISTA_DOZE_NOSE_Y,
@@ -116,10 +118,17 @@ import { DanceSfxDirector } from './danceSfxDirector';
 import { DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from '@shared/danceCatalog';
 import { drinkParticles, type CupStationId } from './particlePool';
 import { drawGiftComboBadge } from './drawGiftCombo';
-import { drawGiftSpectacleBackdrop, drawGiftSpectacleConfetti, isPartySpectacleActive } from './drawGiftSpectacle';
+import {
+  drawGiftSpectacleBackdrop,
+  drawGiftSpectacleConfetti,
+  drawGiftSpectacleFrame,
+  isPartySpectacleActive,
+} from './drawGiftSpectacle';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
 const SOFT_LIKE_DANCE_STYLE = 'heart_sway' as const;
+/** Cupid routine key = dance start (ms) * stride + routine index: a number, so no per-frame strings. */
+const CUPID_ROUTINE_KEY_STRIDE = 64;
 
 const PIPELINE_STEP2_PREP_SFX_MAP: Record<RecipePipelineType, SfxKind> = {
   matcha: 'chasen',
@@ -301,7 +310,7 @@ export class DrinkBarCanvasLoop {
     drinkBarAudio.play(kind, undefined, undefined, pitchScale);
   };
   /** Last Cupid arrow shot key that already triggered the frog swoon reaction. */
-  private lastCupidArrowHitKey = '';
+  private lastCupidArrowHitKey = -1;
   /** Stage language the dance shout text was last set for. */
   private danceShoutLanguage: string | null = null;
   // Smooth horizontal barista walk position & velocity (zero per-frame allocations)
@@ -376,6 +385,7 @@ export class DrinkBarCanvasLoop {
     frogTestMode: null,
     frogCheer: null,
     frogCupidHit: null,
+    catCupidHitT: -1,
     isMishapActive: false,
     themeId: DEFAULT_DRINK_BAR_THEME_ID,
     activeMenuCategory: DRINK_CATEGORIES[0].id,
@@ -525,25 +535,36 @@ export class DrinkBarCanvasLoop {
     // Sync beat- and move-locked chibi SFX for every dance (including Làng Lá smoke poof, seals, shuriken)
     this.danceSfxDirector.step(danceMotion, this.playDanceCueSfx);
 
-    // Bắn Tim (Cupid): trigger the frog's swoon-collapse + comic impact SFX right when the heart arrow hits
-    if (
-      isDancing &&
-      danceMotion.style === 'heart_sway' &&
-      danceMotion.poseCount === DANCE_CUES.CUPID.RELEASE_COUNT &&
-      danceMotion.countFrac >= DANCE_CUES.CUPID.RELEASE_AT
-    ) {
-      const flightT =
-        (danceMotion.countFrac - DANCE_CUES.CUPID.RELEASE_AT) / (1 - DANCE_CUES.CUPID.RELEASE_AT);
-      if (flightT >= FROG_MASCOT.CUPID_HIT.ARROW_IMPACT_FLIGHT_T) {
-        const routineMs = Math.max(1, getDanceRoutineMs('heart_sway'));
-        const cycleIdx = Math.floor(Math.max(0, nowEpoch - state.danceStartedAt) / routineMs);
-        const hitKey = `${state.danceStartedAt}:${cycleIdx}`;
-        if (hitKey !== this.lastCupidArrowHitKey) {
-          this.lastCupidArrowHitKey = hitKey;
-          if (isFrogMascotEnabled()) {
-            triggerFrogCupidHit(nowEpoch);
-            this.playDanceCueSfx('dance_frog_hit', 1);
-          }
+    // Bắn Tim (Cupid): one target per routine (donor on the floor, else frog or cat); it reacts when the arrow lands
+    if (isDancing && danceMotion.style === 'heart_sway') {
+      const routineMs = Math.max(1, getDanceRoutineMs('heart_sway'));
+      const cycleIdx = Math.floor(Math.max(0, nowEpoch - state.danceStartedAt) / routineMs);
+      const routineKey = state.danceStartedAt * CUPID_ROUTINE_KEY_STRIDE + cycleIdx;
+      const aim = updateCupidAim(
+        routineKey,
+        state.danceSource === 'gift' ? state.danceDonorUserId ?? null : null,
+        isFrogMascotEnabled(),
+        MANEKI_NEKO_ANCHOR.X,
+        MANEKI_NEKO_ANCHOR.BELL_Y
+      );
+      const isFlying =
+        danceMotion.poseCount === DANCE_CUES.CUPID.RELEASE_COUNT &&
+        danceMotion.countFrac >= DANCE_CUES.CUPID.RELEASE_AT;
+      const flightT = isFlying
+        ? (danceMotion.countFrac - DANCE_CUES.CUPID.RELEASE_AT) / (1 - DANCE_CUES.CUPID.RELEASE_AT)
+        : 0;
+      if (isFlying && flightT >= FROG_MASCOT.CUPID_HIT.ARROW_IMPACT_FLIGHT_T && routineKey !== this.lastCupidArrowHitKey) {
+        this.lastCupidArrowHitKey = routineKey;
+        if (aim.kind === 'frog') {
+          triggerFrogCupidHit(nowEpoch);
+          this.playDanceCueSfx('dance_frog_hit', 1);
+        } else if (aim.kind === 'cat') {
+          triggerCatCupidHit(nowEpoch);
+          this.playDanceCueSfx('dance_meow', 1.2);
+          this.playDanceCueSfx('dance_heart_pop', 1);
+        } else if (aim.userKey) {
+          triggerGuestCupidHit(aim.userKey, nowEpoch);
+          this.playDanceCueSfx('dance_heart_pop', 0.9);
         }
       }
     }
@@ -728,9 +749,11 @@ export class DrinkBarCanvasLoop {
       nowEpoch,
       state.giftCheerAt,
       state.giftCheerTier,
-      frogDanceInput
+      frogDanceInput,
+      state.giftCheerDurationMs
     );
     this.equipmentState.frogCupidHit = resolveFrogCupidHit(nowEpoch);
+    this.equipmentState.catCupidHitT = resolveCatCupidHitT(nowEpoch);
     this.equipmentState.isMishapActive = this.baristaFx.mishapKind !== null;
     this.equipmentState.themeId = state.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID;
     this.equipmentState.activeMenuCategory = state.activeMenuCategory ?? DRINK_CATEGORIES[0].id;
@@ -1018,7 +1041,8 @@ export class DrinkBarCanvasLoop {
       state.activeSlots,
       state.config.language,
       this.elapsedSec,
-      isDancing
+      isDancing,
+      getDrinkBarTheme(state.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID).slots.cupDecor
     );
 
     // Layer 5: Barista foreground arms (clean De Casteljau sleeves, pick->use->put-away choreography OR 3 dances)
@@ -1050,6 +1074,7 @@ export class DrinkBarCanvasLoop {
 
     // Layer 7: big-gift party confetti in front of everything
     drawGiftSpectacleConfetti(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
+    drawGiftSpectacleFrame(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
   }
 
   private emitStationAmbientParticles(
