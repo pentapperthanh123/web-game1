@@ -210,8 +210,20 @@ export const TOPPING_MAP: Record<ToppingId, ToppingSpec> = {
   egg_pudding: TOPPING_LIST[5],
 };
 
-/** Toppings that sit on top of the drink (spooned in after the pour, just before the lid). */
-export const TOP_LAYER_TOPPINGS: readonly ToppingId[] = ['pudding_jelly', 'coffee_jelly', 'egg_pudding'];
+/** Jelly toppings that settle to the bottom layer alongside pearls. */
+export const SINKING_JELLY_TOPPINGS: readonly ToppingId[] = ['pudding_jelly', 'coffee_jelly'];
+
+/** Toppings that sit at the bottom layer of the cup (pearls + sinking jellies). */
+export const BOTTOM_LAYER_TOPPINGS: readonly ToppingId[] = [
+  'boba_pearls',
+  'white_pearls',
+  'golden_pearls',
+  'pudding_jelly',
+  'coffee_jelly',
+];
+
+/** Toppings that float/rest gently on top of the liquid surface (spooned/placed after pour, before the lid). */
+export const TOP_LAYER_TOPPINGS: readonly ToppingId[] = ['egg_pudding'];
 
 /** True while the brew holds for the flan trip to the fridge (time-free, like the mishap hold). */
 export function isFlanFetching(drink: ActiveDrink | null): boolean {
@@ -238,6 +250,18 @@ export function resolveCupPearls(hasBuiltInBoba: boolean, toppings: readonly Top
   const chosen = PEARL_TOPPINGS.filter((id) => toppings.includes(id));
   if (chosen.length > 0) return chosen;
   return hasBuiltInBoba ? ['boba_pearls'] : [];
+}
+
+/** Sinking jellies ordered for the bottom layer of the cup. */
+export function resolveCupSinkingJellies(toppings: readonly ToppingId[]): ToppingId[] {
+  return SINKING_JELLY_TOPPINGS.filter((id) => toppings.includes(id));
+}
+
+/** Ordered bottom-layer toppings (pearls first, then sinking jellies) that drop sequentially to the cup floor. */
+export function resolveCupBottomToppings(hasBuiltInBoba: boolean, toppings: readonly ToppingId[]): ToppingId[] {
+  const pearls = resolveCupPearls(hasBuiltInBoba, toppings);
+  const jellies = resolveCupSinkingJellies(toppings);
+  return [...pearls, ...jellies];
 }
 
 /**
@@ -553,7 +577,7 @@ const RECIPE_PIPELINE_MAP: Record<RecipeId, RecipePipelineType> = {
   peach_soda: 'soda',
   kiwi_soda: 'soda',
   custard_apple_smoothie: 'juice_smoothie',
-  coconut_smoothie: 'juice_smoothie',
+  blueberry_smoothie: 'juice_smoothie',
   sapodilla_smoothie: 'juice_smoothie',
   pineapple_juice: 'juice_smoothie',
   apple_juice: 'juice_smoothie',

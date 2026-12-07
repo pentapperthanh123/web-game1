@@ -1,4 +1,4 @@
-import { DANCE_BEATS_PER_COUNT, DANCE_CUES } from '@shared/danceCatalog';
+import { DANCE_BEATS_PER_COUNT, DANCE_CATALOG_MAP, DANCE_CUES } from '@shared/danceCatalog';
 import type { DanceSfxKind, SfxKind } from '@shared/types';
 import type { DanceMotion } from './danceChoreography';
 
@@ -7,6 +7,14 @@ type PlaySfxFn = (kind: SfxKind, pitchScale?: number) => void;
 const APT_FLOOR_PITCH_SCALES: readonly number[] = [0.92, 1.04, 1.18, 1.34];
 const SHADES_GLINT_AT = 0.35;
 const APT_CROSS_FLASH_AT = 0.3;
+const CROWD_CADENCE = {
+  MIN_ROUTINE_COUNTS: 4,
+  OPEN_CHEER_COUNT: 3,
+  LONG_CHORUS_START: 8,
+  LONG_CHORUS_END: 24,
+  LONG_DANCE_MIN_COUNTS: 30,
+  MID_DANCE_MIN_COUNTS: 20,
+} as const;
 
 function includesCount(list: readonly number[], count: number): boolean {
   return list.includes(count);
@@ -44,6 +52,7 @@ export class DanceSfxDirector {
     const isNewBeat = dance.beatIndex !== this.lastBeatIndex;
     if (isNewBeat) {
       this.lastBeatIndex = dance.beatIndex;
+      this.stepCrowdAtmosphere(dance, playSfx);
     }
 
     if (dance.style === 'lang_la') {
@@ -95,6 +104,41 @@ export class DanceSfxDirector {
         break;
       default:
         break;
+    }
+  }
+
+  private stepCrowdAtmosphere(dance: Readonly<DanceMotion>, playSfx: PlaySfxFn): void {
+    if (dance.beatIndex % DANCE_BEATS_PER_COUNT !== 0) return;
+
+    const entry = DANCE_CATALOG_MAP[dance.style];
+    const routineCounts = Math.max(
+      CROWD_CADENCE.MIN_ROUTINE_COUNTS,
+      Math.round(entry.routineBeats / DANCE_BEATS_PER_COUNT)
+    );
+    const absCount = Math.floor(dance.beatIndex / DANCE_BEATS_PER_COUNT);
+    const cycleCount = absCount % routineCounts;
+    const midCount = Math.floor(routineCounts * 0.5);
+    const lateCheerCount = Math.floor(routineCounts * 0.7);
+
+    if (cycleCount === routineCounts - 1) {
+      playSfx('dance_party_horn', 1.04);
+      return;
+    }
+
+    const isChorusApplause =
+      cycleCount === midCount ||
+      (routineCounts >= CROWD_CADENCE.LONG_DANCE_MIN_COUNTS &&
+        (cycleCount === CROWD_CADENCE.LONG_CHORUS_START || cycleCount === CROWD_CADENCE.LONG_CHORUS_END));
+    if (isChorusApplause) {
+      playSfx('dance_crowd_applause', 1.02);
+      return;
+    }
+
+    const isHypeCheer =
+      cycleCount === CROWD_CADENCE.OPEN_CHEER_COUNT ||
+      (routineCounts >= CROWD_CADENCE.MID_DANCE_MIN_COUNTS && cycleCount === lateCheerCount);
+    if (isHypeCheer) {
+      playSfx('dance_crowd_cheer', 1.02);
     }
   }
 
@@ -247,13 +291,13 @@ export class DanceSfxDirector {
       playSfx('dance_sparkle', 1.3);
       return;
     }
-    if (count === Q.HEART_FLICK_COUNT) {
+    if (includesCount(Q.HEART_FLICK_COUNTS, count)) {
       playSfx('dance_heart_pop', beatInCount === 0 ? 1.12 : 1.28);
       return;
     }
     if (includesCount(Q.KISS_COUNTS, count) && beatInCount === 0) {
-      playSfx('dance_heart_pop', 0.96);
-      if (count !== Q.FINALE_COUNTS[1]) return;
+      playSfx('dance_heart_pop', count === Q.KISS_COUNTS[Q.KISS_COUNTS.length - 1] ? 1.12 : 0.96);
+      return;
     }
     if (includesCount(Q.WOTA_COUNTS, count)) {
       playSfx('dance_swish', beatInCount === 0 ? 0.96 : 1.16);
@@ -267,12 +311,8 @@ export class DanceSfxDirector {
       playSfx('dance_sparkle', 1.18);
       return;
     }
-    if (count === Q.FINALE_COUNTS[0] && beatInCount === 0) {
+    if (includesCount(Q.FINALE_COUNTS, count) && beatInCount === 0) {
       playSfx('dance_confetti_pop', 1.08);
-      return;
-    }
-    if (count === Q.FINALE_COUNTS[1] && beatInCount === 0) {
-      playSfx('dance_sparkle', 1.25);
     }
   }
 
@@ -290,7 +330,7 @@ export class DanceSfxDirector {
       }
       return;
     }
-    if (count === Q.SPIN_COUNT && beatInCount === 0) {
+    if (includesCount(Q.SPIN_COUNTS, count) && beatInCount === 0) {
       playSfx('dance_spin_magic', 1.06);
       return;
     }

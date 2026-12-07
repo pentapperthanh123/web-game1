@@ -192,7 +192,7 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     styled(pose(-62, -72, 62, -72, 16, 0, 0, 0, 1, 'punch'), FISTS),
     styled(pose(-46, 58, 60, -56, 7, 0.4, 0.5, 0.12, 0.5, 'point'), { rightHand: 'v_sign', face: 'wink' }),
   ],
-  // Vũ Đạo Idol (YOASOBI "Idol"): 24 counts (48 beats = 18s); Act 2 is a different (aegyo) set
+  // Vũ Đạo Idol (YOASOBI "Idol"): 40 counts (80 beats = 30.00s); Act 1 concert, Act 2 aegyo, Act 3 finale
   super_spin: [
     IDOL_V_WINK,
     styled(pose(-46, -16, 40, 56, 6, 0.6, -0.5, -0.14, 0.4), { leftHand: 'v_sign', face: 'idol' }),
@@ -249,12 +249,49 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     styled(pose(-22, -2, 22, -2, 5, 0.6, 0, 0.14, 0.3, 'cheeks', false, 6), {
       leftHand: 'palm', rightHand: 'palm', face: 'blush',
     }),
-    // Finale: small curtsy, finger heart blown to the camera with a wink
-    styled(pose(-42, 56, 22, 4, 14, 0.5, 0.5, 0.14, 0.6, 'point', false, 10), {
+    // Mid-show transition curtsy
+    styled(pose(-42, 56, 22, 4, 12, 0.5, 0.5, 0.14, 0.6, 'point', false, 8), {
       rightHand: 'finger_heart', face: 'wink',
     }),
+    // Act 3 (counts 24..39): Concert Encore & Lightstick Finale (30.00 s full choreography!)
+    styled(IDOL_V_WINK, { hipLean: -0.5, tilt: -0.14 }),
+    styled(pose(-32, 24, 32, 24, 7, 0.7, 0, 0, 0.5, 'flick'), {
+      leftHand: 'finger_heart', rightHand: 'finger_heart', face: 'idol',
+    }),
+    IDOL_WOTA_SWEEP,
+    styled(pose(22, -28, -22, -28, 9, 0.4, 0, 0, 0.7, 'stack'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'happy',
+    }),
+    styled(pose(-24, -66, 24, -66, 9, 0.6, 0, 0, 0.6, 'clap'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'idol',
+    }),
+    styled(pose(-62, -12, 62, -12, 5, 0, 0, 0, 0.7, 'spin'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'wink',
+    }),
+    styled(pose(-54, -10, 40, 56, 7, 0.5, -0.5, -0.1, 0.5, 'point'), {
+      leftHand: 'v_sign', face: 'idol',
+    }),
+    styled(pose(-40, 56, 54, -10, 7, 0.5, 0.5, 0.1, 0.5, 'point'), {
+      rightHand: 'v_sign', face: 'wink',
+    }),
+    styled(pose(-46, -68, 46, -68, 12, 0.5, 0, 0.06, 0.9, 'pump'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'happy',
+    }),
+    styled(HANDS_ON_HIPS_BACK, { move: 'shimmy', face: 'wink' }),
+    styled(pose(-30, -18, 30, -18, 6, 0.8, 0, 0.12, 0.4, 'cheeks'), {
+      leftHand: 'point', rightHand: 'point', face: 'blush',
+    }),
+    styled(CUPID_OVERHEAD_HEART, { hipLean: -0.5, tilt: -0.1, face: 'idol', bounce: 9 }),
+    styled(CUPID_OVERHEAD_HEART, { hipLean: 0.5, tilt: 0.1, face: 'idol', bounce: 9 }),
+    styled(pose(-30, -22, 40, 56, 6, 0.6, -0.5, -0.12, 0.4, 'point'), { leftHand: 'palm', face: 'wink' }),
+    styled(pose(-54, -72, 54, -72, 15, 0, 0, 0, 1, 'punch'), {
+      leftHand: 'lightstick', rightHand: 'lightstick', face: 'happy',
+    }),
+    styled(pose(-44, -14, 24, 4, 14, 0.5, 0.45, 0.14, 0.6, 'point', false, 8), {
+      leftHand: 'v_sign', rightHand: 'finger_heart', face: 'idol',
+    }),
   ],
-  // Cưỡi Ngựa (Gangnam Style): 20 unique counts (40 beats = 18.2s), zero repeated loops!
+  // Cưỡi Ngựa (Gangnam Style): 32 unique counts (64 beats = 29.01s), zero repeated loops!
   cuoi_ngua: [
     HORSE_REINS,
     styled(HORSE_REINS, { hipLean: 0.45, tilt: 0.08 }),
@@ -264,7 +301,7 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     styled(HORSE_REINS, { face: 'shades' }),
     styled(HORSE_LASSO, { face: 'shades' }),
     styled(pose(-58, -68, 58, -68, 14, 0, 0, 0, 1, 'punch'), { ...FISTS, face: 'shades' }),
-    // Club / Runway / Elevator Section (counts 8..19 — completely fresh moves!)
+    // Club / Runway / Elevator Section (counts 8..19)
     styled(pose(-42, 56, 56, 4, 6, 0.6, 0.6, 0.14, 0.7, 'wag'), { face: 'shades' }),
     styled(pose(-56, 4, 42, 56, 6, 0.6, -0.6, -0.14, 0.7, 'wag'), { face: 'shades' }),
     styled(pose(14, 52, -14, 56, 8, 0.4, 0, 0, 0.9, 'gallop', false, 9), { ...FISTS, face: 'happy' }),
@@ -278,6 +315,21 @@ export const DANCE_KEY_POSES: Partial<Record<DanceStyle, readonly DanceKeyPose[]
     }),
     styled(HORSE_REINS, { bounce: 11, face: 'shades' }),
     styled(HORSE_LASSO, { bounce: 10, face: 'shades' }),
+    styled(pose(-60, -70, 60, -70, 14, 0, 0, 0, 1, 'punch'), { ...FISTS, face: 'shades' }),
+    // Encore Rodeo & Disco Breakdown (counts 20..31 — fills full 29.01s cleanly!)
+    styled(pose(14, 48, -14, 54, 9, 0.4, 0, 0, 1, 'gallop', false, 8), { ...FISTS, face: 'shades' }),
+    styled(HORSE_LASSO, { bounce: 9, face: 'shades' }),
+    styled(pose(-26, -80, 8, 42, 9, 0.3, -0.45, -0.06, 1, 'lasso'), { ...FISTS, face: 'wink' }),
+    styled(pose(-18, 30, 18, 30, 6, 1, 0, 0.08, 0.5, 'shimmy'), { ...FISTS, face: 'shades' }),
+    styled(pose(-40, 56, 48, -74, 7, 0.5, 0.55, 0.12, 0.7, 'wag'), { rightHand: 'point', face: 'shades' }),
+    styled(pose(-48, -74, 40, 56, 7, 0.5, -0.55, -0.12, 0.7, 'wag'), { leftHand: 'point', face: 'shades' }),
+    styled(HANDS_ON_HIPS_BACK, { bounce: 6, move: 'shimmy', face: 'wink' }),
+    styled(pose(26, 30, -26, 36, 8, 0.4, 0, 0.06, 1, 'gallop'), { ...FISTS, face: 'shades' }),
+    styled(pose(-56, 4, 56, 4, 7, 0, 0, 0, 0.85, 'spin'), { ...FISTS, face: 'shades' }),
+    styled(HORSE_REINS, { bounce: 11, hipLean: 0.55, tilt: 0.1, face: 'wink' }),
+    styled(pose(-52, -12, 52, -12, 7, 0.6, 0, 0, 0.5, 'point'), {
+      leftHand: 'v_sign', rightHand: 'v_sign', face: 'shades',
+    }),
     styled(pose(-62, -74, 62, -74, 16, 0, 0, 0, 1, 'punch'), { ...FISTS, face: 'shades' }),
   ],
   // Chống Tay APT: 24 unique counts (48 beats = 19.5s), zero repeated loops!

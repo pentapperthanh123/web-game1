@@ -2,11 +2,16 @@ import { DRINK_BAR_PALETTE, FROG_MASCOT } from '@shared/config';
 import type { FrogMascotMode } from '@shared/frogMascot';
 import type { ThemeCharacterHatVariant, ThemeCharacterNeckVariant } from '@shared/themes';
 import type { GiftTier } from '@shared/types';
+import { drawSunglasses } from './drawDanceEffects';
 import type { FrogCheerFrame, FrogCupidHitFrame } from './frogMascotState';
 import { drawThemeCharacterHat, drawThemeCharacterNeck } from './themeDecorRegistry';
 
 const OUTLINE_WIDTH = 2.5;
 const TAU = Math.PI * 2;
+const FROG_SHADES = {
+  OFFSET_Y: -7.0,
+  SCALE: 0.54,
+} as const;
 
 const FROG_COLORS = {
   SKIN: '#9BD67A',
@@ -655,14 +660,20 @@ function drawHead(
   mode: FrogMascotMode,
   spin: number,
   isStarEyes: boolean,
-  eyePulse: number
+  eyePulse: number,
+  hasShades = false
 ): void {
   const L = FROG_LAYOUT;
   ctx.beginPath();
   ctx.ellipse(hx, hy + 1, L.HEAD_RX, L.HEAD_RY, 0, 0, TAU);
   fillAndOutline(ctx, FROG_COLORS.SKIN);
 
-  if (mode === 'CHEER') {
+  if (hasShades) {
+    ctx.save();
+    ctx.translate(hx, hy + FROG_SHADES.OFFSET_Y);
+    drawSunglasses(ctx, FROG_SHADES.SCALE);
+    ctx.restore();
+  } else if (mode === 'CHEER') {
     drawCheerEye(ctx, hx - L.EYE_X, hy + L.EYE_Y, isStarEyes, eyePulse);
     drawCheerEye(ctx, hx + L.EYE_X, hy + L.EYE_Y, isStarEyes, eyePulse);
   } else if (mode === 'FRANTIC') {
@@ -833,7 +844,8 @@ export function drawFrogMascot(
   cheer: FrogCheerFrame | null,
   cupidHit: FrogCupidHitFrame | null = null,
   hatVariant: ThemeCharacterHatVariant = 'none',
-  neckVariant: ThemeCharacterNeckVariant = 'none'
+  neckVariant: ThemeCharacterNeckVariant = 'none',
+  hasShades = false
 ): void {
   const L = FROG_LAYOUT;
   const { SHAKING, FRANTIC, CHEER } = FROG_MASCOT;
@@ -989,7 +1001,7 @@ export function drawFrogMascot(
   ctx.rotate(frogHeadTiltRad);
   drawSunflowerHood(ctx, 0, 0, petalSpin);
   const eyePulse = danceBeatPhase !== null ? Math.abs(Math.cos(danceBeatPhase)) : Math.abs(Math.sin(cheerSec * TAU * 1.6));
-  drawHead(ctx, 0, 0, activeMode, elapsedSec * 6, isBigCheer, eyePulse);
+  drawHead(ctx, 0, 0, activeMode, elapsedSec * 6, isBigCheer, eyePulse, hasShades);
   drawThemeCharacterHat(
     ctx,
     hatVariant,

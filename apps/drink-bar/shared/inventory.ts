@@ -27,11 +27,42 @@ export function createInitialInventory(
   return map;
 }
 
+export function reconcileInventorySlots(
+  savedInventory: Partial<Record<string, InventorySlot>> | undefined,
+  defaultCapacityMl: number = GAMEPLAY_LIMITS.DEFAULT_CAPACITY_ML
+): DrinkInventoryMap {
+  const base = createInitialInventory(defaultCapacityMl);
+  if (!savedInventory || typeof savedInventory !== 'object') {
+    return base;
+  }
+  for (const recipe of RECIPE_LIST) {
+    const prev = savedInventory[recipe.id];
+    if (
+      prev &&
+      typeof prev === 'object' &&
+      typeof prev.currentMl === 'number' &&
+      Number.isFinite(prev.currentMl) &&
+      typeof prev.maxMl === 'number' &&
+      Number.isFinite(prev.maxMl) &&
+      prev.maxMl > 0
+    ) {
+      base[recipe.id] = {
+        recipeId: recipe.id,
+        currentMl: Math.max(0, Math.min(prev.maxMl, prev.currentMl)),
+        maxMl: prev.maxMl,
+        restockAt: typeof prev.restockAt === 'number' ? prev.restockAt : null,
+      };
+    }
+  }
+  return base;
+}
+
 export function isRecipeAvailable(
   inventory: DrinkInventoryMap,
   recipeId: RecipeId
 ): boolean {
-  return inventory[recipeId].currentMl >= GAMEPLAY_LIMITS.COST_PER_DRINK_ML;
+  const slot = inventory[recipeId];
+  return Boolean(slot && slot.currentMl >= GAMEPLAY_LIMITS.COST_PER_DRINK_ML);
 }
 
 export function isRecipeLowStock(slot: InventorySlot): boolean {
@@ -39,9 +70,10 @@ export function isRecipeLowStock(slot: InventorySlot): boolean {
 }
 
 export function areAllRecipesSoldOut(inventory: DrinkInventoryMap): boolean {
-  return MENU_RECIPE_LIST.every(
-    (recipe) => inventory[recipe.id].currentMl < GAMEPLAY_LIMITS.COST_PER_DRINK_ML
-  );
+  return MENU_RECIPE_LIST.every((recipe) => {
+    const slot = inventory[recipe.id];
+    return !slot || slot.currentMl < GAMEPLAY_LIMITS.COST_PER_DRINK_ML;
+  });
 }
 
 export function pickAvailableRecipeId(inventory: DrinkInventoryMap): RecipeId {

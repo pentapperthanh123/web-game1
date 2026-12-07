@@ -24,7 +24,7 @@ import {
   saveStoredDrinkBarTheme,
   type DrinkBarThemeId,
 } from '@shared/themes';
-import { formatJoinGreetingBubble, getMessages } from '@shared/i18n';
+import { formatJoinGreetingBubble, formatToppingUnlockBubble, getMessages } from '@shared/i18n';
 import {
   activatePendingDanceOnState,
   addToppingToActiveDrink,
@@ -39,6 +39,8 @@ import {
   createEmptyResetDrinkBarState,
   createInitialDrinkBarState,
   enqueueMishapTestOrder,
+  getDanceDurationMs,
+  grantLockedToppingsToUser,
   markUsersActiveInState,
   normalizeUserId,
   promoteNextFromQueue,
@@ -54,6 +56,7 @@ import {
   type PendingDancePlan,
   type QueueStepSideEffects,
 } from '@shared/queue';
+import { reconcileInventorySlots } from '@shared/inventory';
 import {
   DRINK_CATEGORIES,
   DRINK_CATEGORY_MAP,
@@ -65,6 +68,7 @@ import { sharedSoundEngine } from '@shared/soundEngine';
 import type {
   ActiveDrink,
   BaristaExpression,
+  BartenderMood,
   MishapKind,
   DanceStyle,
   DrinkBarLiveState,
@@ -74,6 +78,7 @@ import type {
   Language,
   LiveTickerItem,
   NormalizedLiveEvent,
+  PendingDanceItem,
   RecipeId,
   SocialActionKind,
   ToppingId,
@@ -114,6 +119,7 @@ function claimReadyAnnouncement(orderId: string): boolean {
 
 let activePendingDancePlan: PendingDancePlan | null = null;
 let pendingDanceSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+const activeSpectacleTtsTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function clearPendingDanceSync(): void {
   activePendingDancePlan = null;
@@ -121,6 +127,10 @@ function clearPendingDanceSync(): void {
     clearTimeout(pendingDanceSafetyTimer);
     pendingDanceSafetyTimer = null;
   }
+  for (const timer of activeSpectacleTtsTimers) {
+    clearTimeout(timer);
+  }
+  activeSpectacleTtsTimers.clear();
 }
 
 function schedulePendingDance(
@@ -312,7 +322,7 @@ function runSideEffects(
     effects.pendingDance ? onActivatePendingDance : undefined
   );
   if (effects.stinger) {
-    sharedSoundEngine.playGiftStinger(effects.stinger.id);
+    drinkBarAudio.playGiftStinger(effects.stinger.id);
   }
   if (effects.spectacle) {
     const { kind, nickname } = effects.spectacle;
@@ -321,7 +331,11 @@ function runSideEffects(
     const sting = effects.stinger ? GIFT_STINGERS[effects.stinger.id] : null;
     const delayMs = sting ? Math.max(0, sting.durationMs - GIFT_STINGER_RULES.TTS_OVERLAP_MS) : 0;
     if (delayMs > 0) {
-      setTimeout(() => drinkBarTts.enqueueGiftSpectacle(kind, nickname, language), delayMs);
+      const timer = setTimeout(() => {
+        activeSpectacleTtsTimers.delete(timer);
+        drinkBarTts.enqueueGiftSpectacle(kind, nickname, language);
+      }, delayMs);
+      activeSpectacleTtsTimers.add(timer);
     } else {
       drinkBarTts.enqueueGiftSpectacle(kind, nickname, language);
     }
@@ -620,7 +634,11 @@ export interface DrinkBarStore extends DrinkBarLiveState {
   setThemeId: (themeId: DrinkBarThemeId, updatedAt?: number) => void;
   speakCustomText: (text: string, showBubble?: boolean) => void;
   setLastLiveTicker: (item: LiveTickerItem) => void;
-  unlockUserToppings: (userId: string, unlocked?: boolean) => void;
+  unlockUserToppings: (
+    userId: string,
+    unlocked?: boolean,
+    options?: { nickname?: string; silent?: boolean; forceAnnounce?: boolean }
+  ) => void;
   applyExternalSnapshot: (snapshot: DrinkBarLiveState) => void;
   getSnapshot: () => DrinkBarLiveState;
 }
@@ -790,8 +808,208 @@ function hasOrderInShop(state: DrinkBarLiveState, userKey: string): boolean {
   return state.normalQueue.some((order) => normalizeUserId(order.user) === userKey);
 }
 
+const PERSISTED_STATE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const PERSIST_THROTTLE_MS = 800;
+
+interface PersistedLiveStateEnvelope {
+  savedAt: number;
+  state: DrinkBarLiveState;
+}
+
+function isDemoScenePreviewUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).has('demoScene');
+  } catch {
+    return false;
+  }
+}
+
+function toLiveStateSnapshot(s: DrinkBarLiveState): DrinkBarLiveState {
+  return {
+    config: s.config,
+    resetEpoch: s.resetEpoch,
+    activeDrink: s.activeDrink,
+    secondaryDrink: null,
+    activeSlots: [s.activeDrink, null],
+    vipQueue: s.vipQueue,
+    normalQueue: s.normalQueue,
+    finishedShelf: s.finishedShelf,
+    inventory: s.inventory,
+    todayDoneCount: s.todayDoneCount,
+    sessionVipCount: s.sessionVipCount ?? 0,
+    bartenderMood: s.bartenderMood,
+    bartenderSpeech: s.bartenderSpeech,
+    speedBoostUntil: s.speedBoostUntil,
+    waveUntil: s.waveUntil,
+    tiredUntil: s.tiredUntil ?? 0,
+    rushAction: s.rushAction,
+    heartGoalProgress: s.heartGoalProgress ?? 0,
+    turboUntil: s.turboUntil ?? 0,
+    turboPausedRemainingMs: s.turboPausedRemainingMs,
+    danceUntil: s.danceUntil,
+    danceStartedAt: s.danceStartedAt,
+    danceTier: s.danceTier,
+    danceStyle: s.danceStyle,
+    danceSource: s.danceSource,
+    danceDonorUserId: s.danceDonorUserId ?? null,
+    pendingDanceSpeechUntil: s.pendingDanceSpeechUntil ?? 0,
+    ordersSinceMishap: s.ordersSinceMishap,
+    pendingDances: s.pendingDances ?? [],
+    vipLeaderboard: s.vipLeaderboard ?? [],
+    recentGiftEventIds: s.recentGiftEventIds ?? [],
+    giftBursts: s.giftBursts ?? [],
+    giftSpectacle: s.giftSpectacle ?? null,
+    honoraryOwner: s.honoraryOwner ?? null,
+    lastGiftEvent: s.lastGiftEvent ?? null,
+    socialThanks: s.socialThanks ?? null,
+    socialThanksLog: s.socialThanksLog ?? [],
+    giftCheerAt: s.giftCheerAt,
+    giftCheerTier: s.giftCheerTier,
+    giftCheerDurationMs: s.giftCheerDurationMs,
+    guestBubbles: s.guestBubbles,
+    unlockedToppingUserIds: s.unlockedToppingUserIds ?? [],
+    vipUsers: s.vipUsers ?? {},
+    followedUserIds: s.followedUserIds ?? [],
+    customerHistory: s.customerHistory ?? {},
+    lastLiveTicker: s.lastLiveTicker ?? null,
+    lastEventAt: s.lastEventAt,
+  };
+}
+
+function savePersistedLiveStateNow(snapshot: DrinkBarLiveState): void {
+  if (typeof window === 'undefined' || !window.localStorage || isDemoScenePreviewUrl()) return;
+  try {
+    const payload: PersistedLiveStateEnvelope = {
+      savedAt: Date.now(),
+      state: toLiveStateSnapshot(snapshot),
+    };
+    window.localStorage.setItem(DRINK_BAR_STORAGE_KEYS.LIVE_STATE_SNAPSHOT, JSON.stringify(payload));
+  } catch {
+    // Ignore localStorage quota / private mode errors
+  }
+}
+
+function isKnownRecipeOrder<T extends { recipeId: RecipeId }>(order: T | null | undefined): order is T {
+  return Boolean(order && typeof order === 'object' && order.recipeId in RECIPE_MAP);
+}
+
+function resolveRestoredActiveDrink(drink: ActiveDrink | null, now: number): ActiveDrink | null {
+  if (!isKnownRecipeOrder(drink)) return null;
+  if (drink.phase === 'BREWING') {
+    return { ...drink, lastUpdatedAt: now };
+  }
+  return drink;
+}
+
+function resolveRestoredBartenderMood(
+  saved: Partial<DrinkBarLiveState>,
+  restoredActive: ActiveDrink | null,
+  hasActiveDance: boolean,
+  now: number
+): BartenderMood {
+  const savedMood = saved.bartenderMood ?? 'IDLE';
+  if (hasActiveDance) return 'TIKTOK_DANCE';
+  if (savedMood === 'TIKTOK_DANCE') return restoredActive ? 'BREWING' : 'IDLE';
+  if (savedMood === 'CHEERING' && (saved.waveUntil ?? 0) <= now) {
+    return restoredActive ? 'BREWING' : 'IDLE';
+  }
+  if (savedMood === 'TIRED' && (saved.tiredUntil ?? 0) <= now) {
+    return restoredActive ? 'BREWING' : 'IDLE';
+  }
+  return savedMood;
+}
+
+function loadPersistedLiveState(fallback: DrinkBarLiveState): DrinkBarLiveState {
+  if (typeof window === 'undefined' || !window.localStorage || isDemoScenePreviewUrl()) {
+    return fallback;
+  }
+  try {
+    const raw = window.localStorage.getItem(DRINK_BAR_STORAGE_KEYS.LIVE_STATE_SNAPSHOT);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedLiveStateEnvelope> | null;
+    const saved = parsed?.state;
+    const savedAt = parsed?.savedAt ?? 0;
+    const now = Date.now();
+    if (!saved || typeof saved !== 'object' || now - savedAt > PERSISTED_STATE_MAX_AGE_MS) {
+      return fallback;
+    }
+
+    const restoredActive = resolveRestoredActiveDrink(saved.activeDrink ?? null, now);
+    const mergedUnlocked = Array.from(
+      new Set([
+        ...(Array.isArray(saved.unlockedToppingUserIds) ? saved.unlockedToppingUserIds : []),
+        ...(fallback.unlockedToppingUserIds ?? []),
+      ])
+    ).slice(-GAMEPLAY_LIMITS.UNLOCKED_USERS_MAX_TRACKED);
+    const hasActiveDance = typeof saved.danceUntil === 'number' && saved.danceUntil > now;
+    const hasActiveSpeech =
+      Boolean(saved.bartenderSpeech) && (saved.bartenderSpeech?.expiresAt ?? 0) > now;
+    const existingPendingDances = Array.isArray(saved.pendingDances) ? saved.pendingDances : [];
+    const interruptedDanceStyle =
+      !hasActiveDance &&
+      typeof saved.pendingDanceSpeechUntil === 'number' &&
+      saved.pendingDanceSpeechUntil > now
+        ? saved.danceStyle
+        : undefined;
+    const recoveredPendingList: PendingDanceItem[] = interruptedDanceStyle
+      ? [
+          {
+            id: `dance_rec_${now}`,
+            nickname: saved.bartenderSpeech?.donorNickname ?? '',
+            tier: saved.danceTier ?? 'SMALL',
+            style: interruptedDanceStyle,
+            durationMs: getDanceDurationMs(interruptedDanceStyle),
+            thanksText: saved.bartenderSpeech?.text ?? '',
+            donorUserId: saved.danceDonorUserId ?? undefined,
+            donorAvatarUrl: saved.bartenderSpeech?.donorAvatarUrl,
+            createdAt: now,
+          },
+          ...existingPendingDances,
+        ]
+      : existingPendingDances;
+
+    const mergedConfig = {
+      ...fallback.config,
+      ...(saved.config ?? {}),
+      showSafeZone: false,
+    };
+
+    return {
+      ...fallback,
+      ...saved,
+      config: mergedConfig,
+      activeDrink: restoredActive,
+      secondaryDrink: null,
+      activeSlots: [restoredActive, null],
+      vipQueue: Array.isArray(saved.vipQueue) ? saved.vipQueue.filter(isKnownRecipeOrder) : [],
+      normalQueue: Array.isArray(saved.normalQueue) ? saved.normalQueue.filter(isKnownRecipeOrder) : [],
+      finishedShelf: Array.isArray(saved.finishedShelf) ? saved.finishedShelf.filter(isKnownRecipeOrder) : [],
+      inventory: reconcileInventorySlots(saved.inventory, mergedConfig.defaultCapacityMl),
+      todayDoneCount: typeof saved.todayDoneCount === 'number' ? saved.todayDoneCount : 0,
+      sessionVipCount: typeof saved.sessionVipCount === 'number' ? saved.sessionVipCount : 0,
+      bartenderMood: resolveRestoredBartenderMood(saved, restoredActive, hasActiveDance, now),
+      bartenderSpeech: hasActiveSpeech ? saved.bartenderSpeech : null,
+      danceUntil: hasActiveDance ? saved.danceUntil : 0,
+      pendingDanceSpeechUntil: 0,
+      pendingDances: recoveredPendingList,
+      vipLeaderboard: Array.isArray(saved.vipLeaderboard) ? saved.vipLeaderboard : [],
+      recentGiftEventIds: Array.isArray(saved.recentGiftEventIds) ? saved.recentGiftEventIds : [],
+      giftBursts: Array.isArray(saved.giftBursts) ? saved.giftBursts : [],
+      socialThanksLog: Array.isArray(saved.socialThanksLog) ? saved.socialThanksLog : [],
+      guestBubbles: Array.isArray(saved.guestBubbles) ? saved.guestBubbles : [],
+      unlockedToppingUserIds: mergedUnlocked,
+      vipUsers: saved.vipUsers ?? {},
+      followedUserIds: Array.isArray(saved.followedUserIds) ? saved.followedUserIds : [],
+      customerHistory: saved.customerHistory ?? {},
+    };
+  } catch {
+    return fallback;
+  }
+}
+
 const initialCreated = createInitialDrinkBarState();
-const initialBase: DrinkBarLiveState = {
+const initialUnpersistedBase: DrinkBarLiveState = {
   ...initialCreated,
   config: {
     ...initialCreated.config,
@@ -805,6 +1023,7 @@ const initialBase: DrinkBarLiveState = {
   },
   unlockedToppingUserIds: loadStoredUnlockedUsers(),
 };
+const initialBase: DrinkBarLiveState = loadPersistedLiveState(initialUnpersistedBase);
 sharedSoundEngine.setTheme(initialBase.config.themeId ?? DEFAULT_DRINK_BAR_THEME_ID);
 const initialIsMirror = detectIsMirrorPreview();
 const initialLanes = reconcileGuestLanes(
@@ -816,6 +1035,33 @@ const initialLanes = reconcileGuestLanes(
 
 function hasAnyKeys(obj: Record<string, unknown>): boolean {
   for (const _ in obj) return true;
+  return false;
+}
+
+function resolveDepartingPhase(guest: DepartingGuest, now: number): DepartingGuest['phase'] {
+  if (now < guest.pickupAt) return 'REACHING';
+  if (now < guest.celebrateUntil) return 'CELEBRATING';
+  return 'EXITING';
+}
+
+function hasExpiredCelebration(
+  celebrating: Readonly<Record<string, CelebratingGuestState>>,
+  now: number
+): boolean {
+  for (const key in celebrating) {
+    if (celebrating[key].expiresAt <= now) return true;
+  }
+  return false;
+}
+
+function hasDepartingStateTransition(
+  departingGuests: readonly DepartingGuest[],
+  now: number
+): boolean {
+  for (const guest of departingGuests) {
+    if (guest.removeAt <= now) return true;
+    if (resolveDepartingPhase(guest, now) !== guest.phase) return true;
+  }
   return false;
 }
 
@@ -856,9 +1102,17 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       prevStore.speedBoostUntil === nextState.speedBoostUntil &&
       prevStore.waveUntil === nextState.waveUntil &&
       prevStore.danceUntil === nextState.danceUntil &&
+      prevStore.turboUntil === nextState.turboUntil &&
+      prevStore.turboPausedRemainingMs === nextState.turboPausedRemainingMs &&
+      prevStore.giftSpectacle === nextState.giftSpectacle &&
+      prevStore.honoraryOwner === nextState.honoraryOwner &&
       prevStore.giftBursts === nextState.giftBursts &&
       prevStore.lastGiftEvent === nextState.lastGiftEvent &&
-      prevStore.socialThanks === nextState.socialThanks
+      prevStore.socialThanks === nextState.socialThanks &&
+      prevStore.unlockedToppingUserIds === nextState.unlockedToppingUserIds &&
+      prevStore.followedUserIds === nextState.followedUserIds &&
+      prevStore.vipUsers === nextState.vipUsers &&
+      prevStore.config === nextState.config
     ) {
       return;
     }
@@ -875,14 +1129,14 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     const nextBulletinQueue = bulletinStep.queue;
     const bulletinChanged = bulletinStep.changed;
 
-    drinkBarTts.setTurboActive(now < (nextState.turboUntil ?? 0));
+    drinkBarTts.setTurboActive(now < (nextState.turboUntil ?? 0) || (nextState.turboPausedRemainingMs ?? 0) > 0);
     const shouldExciteManeki =
       effects?.ttsHint?.kind === 'order' ||
       effects?.ttsHint?.kind === 'donate' ||
       Boolean(effects?.prewarmDonate);
 
     // Fast-path for pure brewing/showcase progress frames: when queues & active order identity/phase
-    // are unchanged and no departing/celebrating/bulletin changes are active, skip lane/Set/Map allocations!
+    // are unchanged and no celebrating/departing transition is due right now, skip lane/Set/Map allocations!
     if (
       !shouldExciteManeki &&
       !bulletinChanged &&
@@ -890,8 +1144,8 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       prevStore.normalQueue === nextState.normalQueue &&
       (prevStore.activeDrink?.orderId ?? null) === (nextState.activeDrink?.orderId ?? null) &&
       (prevStore.activeDrink?.phase ?? null) === (nextState.activeDrink?.phase ?? null) &&
-      prevStore.departingGuests.length === 0 &&
-      !hasAnyKeys(prevStore.celebratingByOrderId as Record<string, unknown>)
+      !hasExpiredCelebration(prevStore.celebratingByOrderId, now) &&
+      !hasDepartingStateTransition(prevStore.departingGuests, now)
     ) {
       set(nextState);
       return;
@@ -965,12 +1219,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
     const nextDeparting: DepartingGuest[] = prevStore.departingGuests
       .filter((guest) => guest.removeAt > now)
       .map((guest) => {
-        let nextPhase: DepartingGuest['phase'] = 'EXITING';
-        if (now < guest.pickupAt) {
-          nextPhase = 'REACHING';
-        } else if (now < guest.celebrateUntil) {
-          nextPhase = 'CELEBRATING';
-        }
+        const nextPhase = resolveDepartingPhase(guest, now);
         return nextPhase === guest.phase ? guest : { ...guest, phase: nextPhase };
       });
 
@@ -1227,7 +1476,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const userKey = normalizeUserId(user);
       get().markUsersOnline([userKey]);
       if (isFollowerFromEvent) {
-        get().unlockUserToppings(userKey, true);
+        get().unlockUserToppings(userKey, true, { nickname: user.nickname, silent: true });
       }
 
       const curr = get();
@@ -1532,6 +1781,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const now = Date.now();
       const { state, effects } = triggerManualRushFatigue(get().getSnapshot(), now);
       commitLiveState(state, effects);
+      runSideEffects(state, effects);
     },
 
     processSocial: (user, kind) => {
@@ -1570,6 +1820,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const now = Date.now();
       const { state, effects } = triggerManualTurboBoost(get().getSnapshot(), now);
       commitLiveState(state, effects);
+      runSideEffects(state, effects);
     },
 
     triggerTikTokDance: (tier = 'MEDIUM', danceStyle) => {
@@ -1743,36 +1994,59 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       });
     },
 
-    unlockUserToppings: (userId, unlocked = true) => {
+    unlockUserToppings: (userId, unlocked = true, options) => {
       const clean = userId.trim().toLowerCase();
       if (!clean) return;
+      const explicitName = options?.nickname?.trim();
+      const rawId = userId.trim();
+      const fallbackReadable = rawId.toLowerCase().startsWith('viewer_')
+        ? rawId.slice('viewer_'.length).replace(/_/g, ' ').trim() || rawId
+        : rawId;
+      const displayName = explicitName || fallbackReadable;
+
       const now = Date.now();
       const curr = get();
       const prevList = curr.unlockedToppingUserIds ?? [];
       const wasUnlocked = prevList.includes(clean);
-      const nextState = unlockUserToppingsInState(curr.getSnapshot(), clean, unlocked);
+      let nextState = unlockUserToppingsInState(curr.getSnapshot(), clean, unlocked);
+      if (unlocked) {
+        nextState = grantLockedToppingsToUser(nextState, clean);
+      }
       saveStoredUnlockedUsers(nextState.unlockedToppingUserIds);
       commitLiveState(nextState);
 
-      if (unlocked && !wasUnlocked) {
+      const shouldAnnounce = unlocked && !options?.silent && (!wasUnlocked || Boolean(options?.forceAnnounce));
+      if (shouldAnnounce) {
         const afterCommit = get();
+        const dedupeKey = options?.forceAnnounce ? `unlock_${clean}_${now}` : `unlock_${clean}`;
         const queued = enqueueBulletinPriorityItem(
           afterCommit.activeBulletinAlert,
           afterCommit.bulletinPriorityQueue,
           {
             id: `unlock_${clean}_${now}`,
-            dedupeKey: `unlock_${clean}`,
+            dedupeKey,
             kind: 'UNLOCK',
-            pair: buildBulletinUnlockPair(userId),
+            pair: buildBulletinUnlockPair(displayName),
           },
           now
+        );
+        const bubbleText = formatToppingUnlockBubble(
+          displayName,
+          curr.config.language,
+          GAMEPLAY_LIMITS.SPEECH_MAX_CHARS,
+          wasUnlocked
         );
         set({
           toppingBoardFlashUntil: now + TOPPING_BOARD_FLASH_MS,
           activeBulletinAlert: queued.active,
           bulletinPriorityQueue: queued.queue,
+          bartenderSpeech: {
+            text: bubbleText,
+            expiresAt: now + GAMEPLAY_LIMITS.SPEECH_TTL_MS,
+          },
         });
-        drinkBarTts.enqueueFollowWelcome(userId, curr.config.language);
+        drinkBarAudio.play('chime');
+        drinkBarTts.enqueueFollowWelcome(displayName, curr.config.language, wasUnlocked);
       }
     },
 
@@ -1844,6 +2118,9 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       const snapProgress = Math.floor(snapshot.activeDrink?.progress ?? -1);
       const currUnlocked = curr.unlockedToppingUserIds ?? [];
       const snapUnlocked = snapshot.unlockedToppingUserIds ?? [];
+      const hasUnlockedDiff =
+        currUnlocked.length !== snapUnlocked.length ||
+        snapUnlocked.some((id) => !currUnlocked.includes(id));
 
       const isOutOfSync =
         snapEpoch > currEpoch ||
@@ -1860,6 +2137,11 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         (curr.sessionVipCount ?? 0) !== (snapshot.sessionVipCount ?? 0) ||
         (curr.heartGoalProgress ?? 0) !== (snapshot.heartGoalProgress ?? 0) ||
         (curr.turboUntil ?? 0) !== (snapshot.turboUntil ?? 0) ||
+        curr.turboPausedRemainingMs !== snapshot.turboPausedRemainingMs ||
+        (curr.giftSpectacle?.until ?? 0) !== (snapshot.giftSpectacle?.until ?? 0) ||
+        curr.giftSpectacle?.pausedRemainingMs !== snapshot.giftSpectacle?.pausedRemainingMs ||
+        (curr.honoraryOwner?.until ?? 0) !== (snapshot.honoraryOwner?.until ?? 0) ||
+        (curr.honoraryOwner?.userId ?? '') !== (snapshot.honoraryOwner?.userId ?? '') ||
         curr.bartenderMood !== snapshot.bartenderMood ||
         curr.config.language !== snapshot.config.language ||
         curr.config.brewDurationSec !== snapshot.config.brewDurationSec ||
@@ -1877,7 +2159,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         resolvedJoinGreetUpdatedAt > currJoinGreetTs ||
         currThemeId !== resolvedThemeId ||
         resolvedThemeUpdatedAt > currThemeTs ||
-        currUnlocked.length !== snapUnlocked.length;
+        hasUnlockedDiff;
 
       if (!isOutOfSync) {
         return;
@@ -1913,6 +2195,7 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
         resetEpoch: Math.max(currEpoch, snapEpoch),
         secondaryDrink: null,
         activeSlots: [snapshot.activeDrink, null],
+        inventory: reconcileInventorySlots(snapshot.inventory, snapshot.config.defaultCapacityMl),
         unlockedToppingUserIds: mergedUnlocked,
       });
 
@@ -1963,61 +2246,81 @@ export const useDrinkBarStore = create<DrinkBarStore>((set, get) => {
       set({ lastLiveTicker: item });
     },
 
-    getSnapshot: (): DrinkBarLiveState => {
-      const s = get();
-      return {
-        config: s.config,
-        resetEpoch: s.resetEpoch,
-        activeDrink: s.activeDrink,
-        secondaryDrink: null,
-        activeSlots: [s.activeDrink, null],
-        vipQueue: s.vipQueue,
-        normalQueue: s.normalQueue,
-        finishedShelf: s.finishedShelf,
-        inventory: s.inventory,
-        todayDoneCount: s.todayDoneCount,
-        sessionVipCount: s.sessionVipCount ?? 0,
-        bartenderMood: s.bartenderMood,
-        bartenderSpeech: s.bartenderSpeech,
-        speedBoostUntil: s.speedBoostUntil,
-        waveUntil: s.waveUntil,
-        tiredUntil: s.tiredUntil ?? 0,
-        rushAction: s.rushAction,
-        heartGoalProgress: s.heartGoalProgress ?? 0,
-        turboUntil: s.turboUntil ?? 0,
-        danceUntil: s.danceUntil,
-        danceStartedAt: s.danceStartedAt,
-        danceTier: s.danceTier,
-        danceStyle: s.danceStyle,
-        danceSource: s.danceSource,
-        danceDonorUserId: s.danceDonorUserId ?? null,
-        ordersSinceMishap: s.ordersSinceMishap,
-        pendingDances: s.pendingDances ?? [],
-        vipLeaderboard: s.vipLeaderboard ?? [],
-        recentGiftEventIds: s.recentGiftEventIds ?? [],
-        giftBursts: s.giftBursts ?? [],
-        giftSpectacle: s.giftSpectacle ?? null,
-        honoraryOwner: s.honoraryOwner ?? null,
-        lastGiftEvent: s.lastGiftEvent ?? null,
-        socialThanks: s.socialThanks ?? null,
-        socialThanksLog: s.socialThanksLog ?? [],
-        giftCheerAt: s.giftCheerAt,
-        giftCheerTier: s.giftCheerTier,
-        giftCheerDurationMs: s.giftCheerDurationMs,
-        guestBubbles: s.guestBubbles,
-        unlockedToppingUserIds: s.unlockedToppingUserIds ?? [],
-        vipUsers: s.vipUsers ?? {},
-        followedUserIds: s.followedUserIds ?? [],
-        customerHistory: s.customerHistory ?? {},
-        lastLiveTicker: s.lastLiveTicker ?? null,
-        lastEventAt: s.lastEventAt,
-      };
-    },
+    getSnapshot: (): DrinkBarLiveState => toLiveStateSnapshot(get()),
   };
 });
+
+let lastPersistedAt = 0;
+let pendingPersistTimer: ReturnType<typeof setTimeout> | null = null;
+const PERSIST_TRAILING_DELAY_MS = 320;
+
+function flushPersistedLiveStateNow(snapshot: DrinkBarLiveState): void {
+  if (pendingPersistTimer) {
+    clearTimeout(pendingPersistTimer);
+    pendingPersistTimer = null;
+  }
+  lastPersistedAt = Date.now();
+  savePersistedLiveStateNow(snapshot);
+}
+
+function hasStructuralChangeForPersist(prev: DrinkBarStore, next: DrinkBarStore): boolean {
+  return (
+    prev.resetEpoch !== next.resetEpoch ||
+    prev.activeDrink?.orderId !== next.activeDrink?.orderId ||
+    prev.activeDrink?.phase !== next.activeDrink?.phase ||
+    prev.vipQueue !== next.vipQueue ||
+    prev.normalQueue !== next.normalQueue ||
+    prev.finishedShelf !== next.finishedShelf ||
+    prev.todayDoneCount !== next.todayDoneCount ||
+    prev.vipLeaderboard !== next.vipLeaderboard ||
+    prev.unlockedToppingUserIds !== next.unlockedToppingUserIds ||
+    prev.followedUserIds !== next.followedUserIds ||
+    prev.vipUsers !== next.vipUsers ||
+    prev.honoraryOwner !== next.honoraryOwner ||
+    prev.giftSpectacle !== next.giftSpectacle ||
+    prev.pendingDances !== next.pendingDances ||
+    prev.danceUntil !== next.danceUntil ||
+    prev.config !== next.config ||
+    prev.inventory !== next.inventory
+  );
+}
+
+useDrinkBarStore.subscribe((next, prev) => {
+  const structural = hasStructuralChangeForPersist(prev, next);
+  const progressChanged = next.activeDrink?.progress !== prev.activeDrink?.progress;
+  if (!structural && !progressChanged) {
+    return;
+  }
+  if (prev.resetEpoch !== next.resetEpoch) {
+    flushPersistedLiveStateNow(next.getSnapshot());
+    return;
+  }
+  const now = Date.now();
+  if (now - lastPersistedAt >= PERSIST_THROTTLE_MS) {
+    flushPersistedLiveStateNow(next.getSnapshot());
+    return;
+  }
+  if (structural && !pendingPersistTimer) {
+    pendingPersistTimer = setTimeout(() => {
+      pendingPersistTimer = null;
+      flushPersistedLiveStateNow(useDrinkBarStore.getState().getSnapshot());
+    }, PERSIST_TRAILING_DELAY_MS);
+  }
+});
+
+if (typeof window !== 'undefined') {
+  const flushSnapshotBeforeUnload = (): void => {
+    flushPersistedLiveStateNow(useDrinkBarStore.getState().getSnapshot());
+  };
+  window.addEventListener('pagehide', flushSnapshotBeforeUnload);
+  window.addEventListener('beforeunload', flushSnapshotBeforeUnload);
+}
 
 // Dev-only: Fast Refresh would otherwise hand components a fresh store while the game loop and
 // socket receiver keep the old one, so new orders land in a store the UI no longer reads.
 if (import.meta.hot) {
-  import.meta.hot.accept(() => window.location.reload());
+  import.meta.hot.accept(() => {
+    savePersistedLiveStateNow(useDrinkBarStore.getState().getSnapshot());
+    window.location.reload();
+  });
 }

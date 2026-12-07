@@ -38,20 +38,30 @@
         "Quán có đủ món giải khát, comment tên món yêu thích của bạn đi nào!",
         "Quán đang mở nhạc chill lắm nè, mọi người comment món mình thích để mình pha liền nhé!",
         "Đừng ngại gọi món nha, mình đang rảnh tay pha liền cho bạn luôn!",
-        "Chưa biết uống gì thì gõ chữ me hoặc random, quán chọn giúp một ly liền nha!"
+        "Chưa biết uống gì thì gõ chữ me hoặc random, quán chọn giúp một ly liền nha!",
+        "Thời tiết này làm một ly trà trái cây mát lạnh là hết sảy luôn đó cả nhà ơi!",
+        "Quầy pha chế đang sạch sẽ thơm tho lắm nè, ai thèm món nào cứ gọi liền nhé!"
       ],
       "sleepy": [
-        "Buồn ngủ quá à… mình gật gù xíu, gõ tên nước trên menu để gọi mình dậy nha!"
+        "Buồn ngủ quá à… mình gật gù xíu, gõ tên nước trên menu để gọi mình dậy nha!",
+        "Mí mắt hơi nặng rồi nè… ai gọi một ly trà sữa cho mình tỉnh táo lại đi nào!",
+        "Quán vắng nên mình lim dim xíu nha, comment tên món là mình bật dậy pha liền á!",
+        "Ngáp nhẹ một cái nè… có ai thèm cà phê muối hay matcha không để mình lắc cho tỉnh ngủ!",
+        "Ngồi chill nghe nhạc êm quá muốn ngủ gật luôn rồi, gọi nước đánh thức mình đi cả nhà ơi!"
       ],
       "likeCheer": [
         "Ôi quán đang rộn ràng quá trời luôn nè, pha nhanh hết tốc lực luôn nha cả nhà!",
         "Cảm ơn mấy bạn yêu ủng hộ nhiệt tình quá trời, tăng tốc pha nước liền nè!",
-        "Không khí quầy bar sôi động xỉu luôn á, quầy pha siêu tốc phục vụ mấy bạn yêu nha!"
+        "Không khí quầy bar sôi động xỉu luôn á, quầy pha siêu tốc phục vụ mấy bạn yêu nha!",
+        "Nhiệt quá trời nhiệt luôn cả nhà ơi! Tay mình lắc bình nhanh như chớp rồi nè!",
+        "Quầy nước lên mood cực căng luôn rồi nha, cảm ơn mọi người cổ vũ nhiệt tình!"
       ],
       "turbo": [
         "Quán lên tinh thần cực sung rồi cả nhà ơi! Bật chế độ siêu nhân pha nước tốc độ ánh sáng giải cứu hàng chờ nè!",
         "Tuyệt vời ông mặt trời, quán vào guồng tăng tốc rồi! Barista bật chế độ siêu cấp phục vụ mọi người luôn nha!",
-        "Năng lượng bùng nổ luôn! Kích hoạt chế độ Siêu Tốc pha nước vèo vèo cho cả nhà nè!"
+        "Năng lượng bùng nổ luôn! Kích hoạt chế độ Siêu Tốc pha nước vèo vèo cho cả nhà nè!",
+        "Tăng ga hết cỡ luôn nè mọi người ơi! Chế độ Siêu Tốc đang chạy hết công suất giải quyết đơn hàng!",
+        "Full năng lượng rồi nha! Quẩy hết tốc lực để từng ly nước mát lạnh ra lò siêu nhanh!"
       ],
       "rushRecruit": [
         "Trời ơi bão đơn mệt xỉu luôn rồi! Chủ quán ơi tuyển thêm nhân viên gấp đi chứ một mình tui gánh hết nổi!",
@@ -73,77 +83,158 @@
       ],
       "wakeUp": [
         "Ối có khách kìa, dậy pha liền!",
-        "Ủa có đơn mới rồi, làm ngay làm ngay!"
+        "Ủa có đơn mới rồi, làm ngay làm ngay!",
+        "Á tỉnh ngủ hẳn luôn! Chào khách ghé quầy nha!",
+        "Ôi có người gọi nước rồi, bật mode pha chế liền đây!",
+        "Dạ có mặt ngay ạ! Cảm ơn bạn đã gọi mình dậy nha!",
+        "Ting ting, nghe tiếng khách gọi là tỉnh táo liền lập tức!"
       ],
       "ordersPaused": [
-        "Quán ngưng order nha cả nhà ơi! Mình làm nốt các ly đang chờ rồi nghỉ live ạ!"
+        "Quán ngưng nhận order mới nha cả nhà ơi! Mình làm nốt các ly đang chờ rồi nghỉ live ạ!",
+        "Xin phép tạm đóng sổ nhận đơn mới nhé mọi người, quán pha xong mấy ly cuối là nghỉ ngơi nha!",
+        "Quán tạm ngưng nhận thêm đơn từ lúc này nha cả nhà, mình hoàn tất nốt hàng chờ hiện tại nè!",
+        "Cảm ơn mọi người nhiều nha, quán chốt đơn tới đây thôi để làm cho xong các ly đang đợi ạ!"
       ],
       "ordersOpened": [
-        "Quán đã sẵn sàng nhận đơn rồi nha cả nhà ơi, mời mọi người gọi món!"
+        "Quán đã sẵn sàng nhận đơn trở lại rồi nha cả nhà ơi, mời mọi người gọi món!",
+        "Mở lại quầy nhận order rồi nè mọi người ơi! Hôm nay thích uống gì cứ gọi nha!",
+        "Quán đã sẵn sàng phục vụ tiếp rồi đó cả nhà! Comment tên món mình pha liền nè!",
+        "Quầy nước mở cửa nhận đơn lại rồi nha, ai thèm trà sữa hay cà phê cứ gõ vào chat nhé!",
+        "Xong xuôi hết rồi nè! Quán nhận order trở lại bình thường rồi nha cả nhà yêu!"
       ],
       "orderIntro": [
         "Chốt đơn nha!",
         "Có đơn mới rồi nè!",
-        "Okila, lên đơn liền nè!"
+        "Okila, lên đơn liền nè!",
+        "Nhận đơn nha!",
+        "Lên lịch pha liền nè!",
+        "Ghi nhận đơn chuẩn chỉnh luôn!"
       ],
       "orderOutro": [
         "Có liền nha!",
-        "Đợi mình xíu nha!"
+        "Đợi mình xíu nha!",
+        "Pha ngay đây nè!",
+        "Xíu xiu là có liền!",
+        "Chờ mình chút xíu nhé!",
+        "Sắp tới lượt bạn rồi nè!"
       ],
       "readyIntro": [
         "Xong ly rồi nè!",
-        "Ting ting, có nước rồi nè!"
+        "Ting ting, có nước rồi nè!",
+        "Hoàn thành xuất sắc rồi nè!",
+        "Ra lò một ly siêu ngon rồi nè!",
+        "Xong xuôi thơm lừng luôn rồi!",
+        "Ly nước mát lạnh hoàn tất rồi nha!"
       ],
       "readyOutro": [
         "Mời bạn nhận nước nha!",
-        "Chúc bạn uống ngon nha!"
+        "Chúc bạn uống ngon nha!",
+        "Thưởng thức thật ngon miệng nha!",
+        "Uống một ngụm cho mát ruột nè!",
+        "Chúc bạn uống ngon lành cành đào nhé!",
+        "Nhận nước rồi nhớ chill cùng quán nha!"
       ],
       "startBrewIntro": [
-        "Tới lượt pha nè!"
+        "Tới lượt pha nè!",
+        "Bắt tay vào pha liền nè!",
+        "Múc đá rót trà ngay đây!",
+        "Tới công chuyện luôn nè!",
+        "Đến lượt ly này lên quầy rồi!",
+        "Lắc đều tay pha ngay cho bạn nè!"
       ],
       "switchGeneric": [
-        "Okila, đổi món liền cho bạn nè!"
+        "Okila, đổi món liền cho bạn nè!",
+        "Dạ được luôn, mình cập nhật món mới cho bạn ngay!",
+        "Chốt đổi vị liền tay nhé, không vấn đề gì luôn!",
+        "Okela, đổi sang món bạn vừa chọn ngay đây!",
+        "Đã tiếp nhận đổi món cho bạn rồi nha!"
       ],
       "overLimitGeneric": [
-        "Đủ số ly rồi nè, đợi ly trước xong rồi gọi tiếp nha!"
+        "Đủ số ly rồi nè, đợi ly trước xong rồi gọi tiếp nha!",
+        "Bạn đang đạt giới hạn ly chờ rồi đó, nhâm nhi xong ly này rồi gọi tiếp nhé!",
+        "Mỗi lượt giữ đúng số ly quy định nha bạn ơi, xong ly này mình pha tiếp cho nè!",
+        "Hàng chờ của bạn đầy rồi nè, chờ ly đang làm xong rồi đặt thêm nha!",
+        "Chờ mình giao xong ly hiện tại rồi bạn gọi món mới tiếp nhé!"
       ],
       "toppingHintGeneric": [
-        "Khách quen của quán lúc nào cũng được ưu tiên thêm topping miễn phí đầy ly nha!"
+        "Khách quen của quán lúc nào cũng được ưu tiên thêm topping miễn phí đầy ly nha!",
+        "Thành khách quen của quán là được mở khóa full topping miễn phí mọi đơn luôn đó nha!",
+        "Quán ưu tiên thêm trân châu, thạch và bánh flan miễn phí cho các bạn khách quen nè!",
+        "Đặt nước kèm topping thỏa thích nha, khách quen luôn được khao full topping miễn phí!"
       ],
       "welcomeGeneric": [
-        "Cảm ơn bạn nha, đã mở khóa topping miễn phí rồi nè!"
+        "Cảm ơn bạn nha, đã mở khóa full topping miễn phí cho riêng bạn rồi nè!",
+        "Chúc mừng bạn nha, toàn bộ topping của quán đã được mở khóa cho bạn rồi đó!",
+        "Xong rồi nè bạn ơi, bạn đã có quyền thêm full topping miễn phí khi đặt món nha!",
+        "Tuyệt vời quá, kho topping thơm ngon đã mở khóa sẵn sàng cho mọi ly nước của bạn rồi!",
+        "Mừng khách quen nha, từ giờ bạn gọi thêm trân châu hay kem cheese đều được mở khóa miễn phí hết!"
       ],
       "joinWelcomeGeneric": [
         "Chào bạn mới ghé quán nha, thích uống gì cứ nhắn mình pha liền nè!",
-        "Hoan nghênh bạn mới vào live nha, comment tên món để mình pha cho nè!"
+        "Hoan nghênh bạn mới vào live nha, comment tên món để mình pha cho nè!",
+        "Hello bạn mới tới quầy pha chế nha, quán đang rảnh tay lắm, gọi món liền cho nóng!",
+        "Chào mừng bạn ghé tiệm nước nhỏ xinh nha, hôm nay thử trà sữa hay cà phê muối nè?",
+        "A có bạn mới ghé quán kìa, ngồi chill nghe nhạc rồi chọn món trên menu nhé!",
+        "Quán xin chào bạn mới nha, ít đá hay ít đường cứ dặn mình làm chuẩn gu luôn!"
       ],
       "followerJoinWelcomeGeneric": [
         "Ôi khách quen quay lại quán rồi nè, hôm nay uống món tủ nào để mình pha liền nha!",
-        "Chào người quen ghé lại quầy nha, comment món yêu thích để mình pha cho nè!"
+        "Chào người quen ghé lại quầy nha, comment món yêu thích để mình pha cho nè!",
+        "Aaaa thấy khách quen quay lại live rồi, vui ghê! Hôm nay đổi vị hay giữ món cũ nè?",
+        "Mừng khách ruột trở lại quán nha, đặc quyền full topping luôn sẵn sàng cho bạn nè!",
+        "Hello người quen ghé lại chơi nha, gõ tên món đi mình ưu tiên lắc ngay cho bạn!",
+        "Thấy bạn quay lại là quán ấm áp hẳn lên luôn á, chúc bạn xem live thật thư giãn nhé!"
       ],
       "mishapForgotTopping": [
-        "Ối quên bỏ topping rồi, để mình múc bù gấp đôi liền nha!"
+        "Ối quên bỏ topping rồi, để mình múc bù gấp đôi liền nha!",
+        "Á chết, thiếu mất phần topping rồi, mình cho thêm hẳn hai muỗng bù lại nhé!",
+        "Ui não cá vàng quên bỏ topping mất tiêu, đợi mình múc bù thật nhiều nè!",
+        "Suýt nữa thì thiếu topping ngon rồi, để mình bỏ bù đầy ắp cho bạn nha!"
       ],
       "mishapWrongIce": [
-        "Á chết, dặn không đá mà mình lỡ tay, đợi mình vớt ra nha!"
+        "Á chết, dặn không đá mà mình lỡ tay, đợi mình vớt ra nha!",
+        "Ôi tay nhanh hơn não, lỡ thả đá vào mất rồi, cho mình xin vài giây vớt ra nhé!",
+        "Hic nhầm mức đá mất rồi, đợi mình chỉnh lại đúng ý bạn liền nè!",
+        "Ối lỡ tay bỏ nhầm đá rồi, mình xử lý gọn gàng lại ngay cho bạn nhé!"
       ],
       "mishapTooMuchSugar": [
-        "Ui lỡ tay rót hơi nhiều đường rồi, uống ngọt xíu cho yêu đời nha!"
+        "Ui lỡ tay rót hơi nhiều đường rồi, uống ngọt xíu cho yêu đời nha!",
+        "Chết rồi rót hơi quá tay xíu siro, ly này ngọt ngào gấp đôi bình thường luôn nè!",
+        "Á hơi lố đường một tẹo rồi, uống ngọt cho vui vẻ cả ngày nhé bạn ơi!",
+        "Lỡ tay cho thêm xíu đường rồi nè, coi như tăng thêm độ ngọt ngào cho ly nước nha!"
       ],
       "mishapShakerOverflow": [
-        "Hic lắc sung quá trào bọt luôn rồi, ly này siêu bọt nha!"
+        "Hic lắc sung quá trào bọt luôn rồi, ly này siêu bọt nha!",
+        "Ôi trời lắc nhiệt tình quá bọt tràn bờ đê luôn, béo ngậy thơm lừng luôn nè!",
+        "Lắc hăng say quá trào nhẹ một xíu bọt, chứng tỏ ly này lắc siêu kỹ luôn đó!",
+        "Úi chào bọt tung tóe luôn rồi, quầy lau liền đây, ly này bọt mịn cực phẩm nha!"
       ],
       "mishapDroppedIce": [
-        "Rớt có một cục đá ra ngoài à, không sao đâu ha!"
+        "Rớt có một cục đá ra ngoài à, không sao đâu ha!",
+        "Ối trượt tay rơi mất một viên đá rồi, để mình bù viên khác sạch sẽ vào ly nha!",
+        "Viên đá nhảy ra khỏi muỗng đi chơi mất tiêu rồi, mình múc viên mới liền nè!",
+        "Lỡ rớt nhẹ một viên đá ra bàn à, mình gắp bù ngay cho đủ chuẩn mát lạnh nha!"
       ],
       "mishapBonusTopping": [
-        "Quán lỡ tay múc nhầm thêm topping, coi như quán mời nha!"
+        "Quán lỡ tay múc nhầm thêm topping, coi như quán mời nha!",
+        "Ơ tự nhiên múc dư hẳn một phần topping vào ly luôn nè, quán tặng thêm bạn nhé!",
+        "Tay run múc lố thêm topping rồi, thôi cứ để nguyên cho bạn uống cho đã nè!",
+        "Ly này vô tình có thêm topping bất ngờ nha, coi như lộc nhỏ quán mời bạn đó!"
       ],
       "thanksGeneric": [
-        "Cảm ơn bạn yêu nhiều lắm nha, quẩy liền cho cả nhà nè!"
+        "Cảm ơn bạn yêu nhiều lắm nha, quẩy liền cho cả nhà nè!",
+        "Thương bạn quá trời luôn, quẩy tưng bừng gửi lời cảm ơn tới bạn nha!",
+        "Cảm ơn bạn đã ủng hộ quán hết mình nha, lên nhạc nhảy chúc mừng liền nè!",
+        "Tuyệt vời quá bạn ơi, quầy pha chế xin gửi ngàn lời cảm ơn tới bạn luôn!",
+        "Quá đỉnh luôn nè! Cảm ơn bạn đã tiếp lửa cho quán thật nhiều niềm vui nha!",
+        "Xịn xò quá trời, cảm ơn bạn nhiều lắm, mình biểu diễn một bài thật sung nha!"
       ],
       "reminderGeneric": [
-        "Ly của bạn đang pha nè, đợi mình xíu nha!"
+        "Ly của bạn đang pha nè, đợi mình xíu nha!",
+        "Mình đang chăm chút từng bước cho ly của bạn đây, chờ một tẹo nhé!",
+        "Đơn của bạn đang trên quầy rồi nha, sắp hoàn thành ngay thôi nè!",
+        "Đợi mình thêm vài giây nữa nhé, nước ngon đang được lắc đều tay rồi!",
+        "Ly của bạn sắp xong rồi đó, chuẩn bị nhận nước mát lạnh nha!"
       ]
     },
     "EN": {
@@ -153,18 +244,30 @@
         "We have every refreshing drink you like, comment your favorite one!",
         "The bar vibe is super chill right now, comment your favorite drink and I will shake it up!",
         "Do not be shy, order away, my hands are free to make yours right now!",
-        "Can't decide? Type me or random and the barista picks a drink for you!"
+        "Can't decide? Type me or random and the barista picks a drink for you!",
+        "Nothing beats an ice-cold fruit tea right now, pick anything off our menu!",
+        "The counter is spotless and ready — tell me your favorite flavor and I will brew it!"
       ],
       "sleepy": [
-        "So sleepy... I will nod off for a bit, type a drink from the menu to wake me up!"
+        "So sleepy... I will nod off for a bit, type a drink from the menu to wake me up!",
+        "Eyelids getting heavy over here... someone order a drink to wake the barista up!",
+        "Taking a tiny power nap at the counter, drop a drink in chat and I will jump right up!",
+        "Yawn... it is so peaceful in here! Call out a salted coffee or matcha to boost my energy!",
+        "Resting my eyes for just a second, type any drink name whenever you want a fresh cup!"
       ],
       "likeCheer": [
         "So much energy in the room! Brewing at turbo cute speed right now!",
-        "Thank you for cheering us on cuties, shaking even faster!"
+        "Thank you for cheering us on cuties, shaking even faster!",
+        "The live stream hype is unreal! Barista hands moving at lightning speed now!",
+        "Feeling all that love from chat, boosting the shaker pace just for you!",
+        "What a cheerful crowd today! Shaking drinks faster and happier than ever!"
       ],
       "turbo": [
         "Full energy mode reached! Activating Turbo Barista Mode to clear the queue super fast!",
-        "Boom! Super Speed Mode is live! Brewing at maximum power right now!"
+        "Boom! Super Speed Mode is live! Brewing at maximum power right now!",
+        "Overdrive unlocked! Flying through the drink queue at full turbo barista speed!",
+        "Maximum caffeine energy activated — clearing every waiting cup in record time!",
+        "Turbo boost engaged! Watch those drinks roll out faster than lightning!"
       ],
       "rushRecruit": [
         "Whoa, rush hour is wild! Boss please hire another barista before I pass out behind the counter!",
@@ -186,77 +289,158 @@
       ],
       "wakeUp": [
         "Ooh customers! Waking up right away!",
-        "Yay, someone is here! On it right now!"
+        "Yay, someone is here! On it right now!",
+        "Wide awake now! Welcome to the counter!",
+        "Heard an order calling! Jumping right into barista mode!",
+        "I am up, I am up! Thanks for waking me up with a fresh order!",
+        "Nothing wakes a barista faster than a new drink order!"
       ],
       "ordersPaused": [
-        "We are pausing new orders now to finish the remaining cups before wrapping up!"
+        "We are pausing new orders now to finish the remaining cups before wrapping up!",
+        "Taking a quick pause on new orders so I can carefully finish every cup in the queue!",
+        "Last call complete — closing new orders now while we wrap up the remaining drinks!",
+        "Thanks everyone for today! Pausing new orders here to finish what is waiting!"
       ],
       "ordersOpened": [
-        "We are ready to take orders again! Drop your favorite drink in chat!"
+        "We are ready to take orders again! Drop your favorite drink in chat!",
+        "The bar is back open for orders! Tell me what you want me to shake up!",
+        "Counter is open again, cuties! Type any drink on the menu to join the queue!",
+        "All caught up and ready for new orders — call out your favorite drink anytime!",
+        "Order window is open! Let us keep the refreshing drinks flowing!"
       ],
       "orderIntro": [
         "Order up!",
         "New order coming in!",
-        "Got it, starting your order!"
+        "Got it, starting your order!",
+        "Locked in!",
+        "Putting your cup in line!",
+        "Loud and clear, order added!"
       ],
       "orderOutro": [
         "Coming right up!",
-        "Give me a sec!"
+        "Give me a sec!",
+        "Brewing soon!",
+        "Stay tuned at the counter!",
+        "Will have it ready in no time!",
+        "Just a moment for your cup!"
       ],
       "readyIntro": [
         "Your drink is ready!",
-        "Ding ding, drink is done!"
+        "Ding ding, drink is done!",
+        "Fresh off the counter!",
+        "Ta-da, order complete!",
+        "All shaken and chilled!",
+        "Serving up a fresh cup!"
       ],
       "readyOutro": [
         "Come grab it!",
-        "Enjoy every sip!"
+        "Enjoy every sip!",
+        "Hope you love the taste!",
+        "Cheers, drink up!",
+        "Made with extra care for you!",
+        "Refreshment delivered!"
       ],
       "startBrewIntro": [
-        "Making this one now!"
+        "Making this one now!",
+        "Time to shake this cup!",
+        "Your turn at the counter!",
+        "Grabbing the ice and pouring now!",
+        "Starting on this drink right away!",
+        "Mixing this order fresh right now!"
       ],
       "switchGeneric": [
-        "Got it, switching your drink right away!"
+        "Got it, switching your drink right away!",
+        "No problem, swapping your flavor right now!",
+        "Updated your order to the new drink!",
+        "Easy switch! Changing that cup for you immediately!",
+        "All updated — brewing your new choice instead!"
       ],
       "overLimitGeneric": [
-        "That is enough cups for now, order again once your drink is done!"
+        "That is enough cups for now, order again once your drink is done!",
+        "Your hands are full at the queue limit — finish this cup first then order more!",
+        "Let us clear your waiting drink before adding another one!",
+        "Queue limit reached for now, just hang tight until your cup is served!",
+        "One cup at a time keeps the line moving — you can order again right after this one!"
       ],
       "toppingHintGeneric": [
-        "Regular guests at the bar always get extra free toppings in every cup!"
+        "Regular guests at the bar always get extra free toppings in every cup!",
+        "Become a regular guest to unlock full free toppings on every drink you order!",
+        "Our regular guests enjoy free pearls, jelly, and pudding anytime at the bar!",
+        "Regular perks include full free toppings on every order — mix your dream cup!"
       ],
       "welcomeGeneric": [
-        "Thank you, free toppings unlocked!"
+        "Thank you! Full free toppings are now unlocked just for you!",
+        "Congratulations! Every topping at the bar has been unlocked for your orders!",
+        "All set! Your personal full-topping pass is now active, enjoy!",
+        "Yay, full free toppings are officially unlocked for you — pick any combo you love!",
+        "Welcome regular! Pearls, pudding, and cheese foam are all unlocked free for your cups!"
       ],
       "joinWelcomeGeneric": [
         "Welcome to the bar, drop a drink name in chat and I will make it for you!",
-        "Hey there, welcome in! Type any drink on the menu and I will brew it right away!"
+        "Hey there, welcome in! Type any drink on the menu and I will brew it right away!",
+        "Hello friend, glad you stopped by! Grab a seat and tell me what you are craving!",
+        "Welcome to our cozy cafe! Less ice, less sugar, or hot drinks are all ready to shake!",
+        "Hi there! My hands are free at the counter, type your favorite drink anytime!",
+        "So happy to see you join the live! Check the menu and pick a refreshing cup!"
       ],
       "followerJoinWelcomeGeneric": [
         "Welcome back friend! Drop your usual drink in chat and I will make it right away!",
-        "So happy to see a regular back at the bar! What are we brewing today?"
+        "So happy to see a regular back at the bar! What are we brewing today?",
+        "Hey there regular! Your free-topping pass is ready whenever you call out a drink!",
+        "Welcome back! Craving your favorite classic or trying a new flavor combo today?",
+        "Look who stopped by again! Drop your drink in chat and I will prioritize it right now!",
+        "Always brightens the counter when a regular comes back — enjoy the chill vibes!"
       ],
       "mishapForgotTopping": [
-        "Oops, I forgot the topping, adding a double scoop right now!"
+        "Oops, I forgot the topping, adding a double scoop right now!",
+        "Uh oh, nearly missed the toppings — piling on an extra generous scoop now!",
+        "Whoops, almost skipped the best part! Fixing that with double toppings!",
+        "My bad! Scooping in plenty of extra toppings to make up for it!"
       ],
       "mishapWrongIce": [
-        "Oh no, no ice was asked and I slipped, scooping it out now!"
+        "Oh no, no ice was asked and I slipped, scooping it out now!",
+        "Oops, muscle memory dropped ice in! Give me a second to fish it out!",
+        "Whoops, wrong ice level! Fixing your cup back to perfection right now!",
+        "My hand slipped with the ice scoop — cleaning that right back up for you!"
       ],
       "mishapTooMuchSugar": [
-        "Oops, a little too much sugar, enjoy an extra sweet sip!"
+        "Oops, a little too much sugar, enjoy an extra sweet sip!",
+        "Heavy pour on the syrup today — consider this an extra-sweet treat!",
+        "Whoa, extra sweetness unlocked by accident! Hope you have a sweet tooth!",
+        "Slipped slightly on the sugar pump, sending extra sweet vibes your way!"
       ],
       "mishapShakerOverflow": [
-        "Shook it too hard and it foamed over, an extra foamy cup!"
+        "Shook it too hard and it foamed over, an extra foamy cup!",
+        "Too much enthusiasm on the shaker — fluffy foam everywhere today!",
+        "Boom, mega foam explosion! That proves this cup was shaken with pure energy!",
+        "Overflowing with silky foam! Quick counter wipe and it is ready to enjoy!"
       ],
       "mishapDroppedIce": [
-        "Just one ice cube fell out, no big deal!"
+        "Just one ice cube fell out, no big deal!",
+        "Oops, one runaway ice cube escaped — replacing it with a fresh one right now!",
+        "A cheeky ice cube hopped off the spoon, adding a clean new cube in!",
+        "Minor ice fumble at the counter, topping your glass right back up!"
       ],
       "mishapBonusTopping": [
-        "I added an extra topping by accident, it is on the house!"
+        "I added an extra topping by accident, it is on the house!",
+        "Surprise bonus scoop landed in your cup — enjoy the free upgrade!",
+        "Oops, my scoop slipped extra toppings in there — lucky bonus for you!",
+        "Happy little accident! Enjoy an extra topping treat from the bar!"
       ],
       "thanksGeneric": [
-        "Thank you so much cutie, party time for everyone!"
+        "Thank you so much cutie, party time for everyone!",
+        "You are amazing, thank you! Turning up the celebration at the bar!",
+        "So grateful for your huge support! Let us dance it out for the whole stream!",
+        "Thank you a million! You just made the whole counter shine!",
+        "Aww, thank you so much! Time for a cheerful little celebration dance!",
+        "Big appreciation from the barista! Keep the good vibes rolling!"
       ],
       "reminderGeneric": [
-        "Your drink is being made, give me a sec!"
+        "Your drink is being made, give me a sec!",
+        "Still working on your cup with lots of care — almost done!",
+        "Your order is right here on the counter, just a few more seconds!",
+        "Hang tight, shaking and pouring your drink right now!",
+        "Almost ready to serve your cup — appreciate your patience!"
       ]
     }
   },

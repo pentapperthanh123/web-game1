@@ -1,5 +1,5 @@
 import { HOUSE_PICK_BADGE } from '@shared/quickOrder';
-import React, { useEffect, useLayoutEffect, useReducer, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
 import { Crown, Heart, Sparkles } from 'lucide-react';
 import { GAMEPLAY_LIMITS, GIFT_SHOW_EFFECT_RULES, STAGE_METRICS } from '@shared/config';
 import { getMessages } from '@shared/i18n';
@@ -814,6 +814,28 @@ const StandingChibiSvg: React.FC<{
             stroke={OUTLINE_COLOR}
             strokeWidth="1.6"
           />
+          {/* Happy sipping music note & extra gold sparkle on Signature cups */}
+          {holdingCupColor && (
+            <text
+              x="12"
+              y="13"
+              fontSize="11"
+              fontWeight="900"
+              fill="#E84A6F"
+              stroke="#FFFDF9"
+              strokeWidth="0.6"
+            >
+              ♪
+            </text>
+          )}
+          {isSignature && (
+            <path
+              d="M48 6 L50 2 L52 6 L56 8 L52 10 L50 14 L48 10 L44 8 Z"
+              fill="#FFD24A"
+              stroke={OUTLINE_COLOR}
+              strokeWidth="1.5"
+            />
+          )}
         </g>
       )}
     </svg>
@@ -1111,46 +1133,59 @@ interface GroupedWaitingOrder {
   celeb?: CelebratingGuestState;
 }
 
+interface WaitingLobbySnapshot {
+  groups: GroupedWaitingOrder[];
+  cupCountByUser: Map<string, number>;
+}
+
 function groupWaitingOrdersByUser(
-  orders: readonly DrinkOrder[],
+  vipQueue: readonly DrinkOrder[],
+  normalQueue: readonly DrinkOrder[],
   excludedUserKeys: ReadonlySet<string>,
   celebratingByOrderId: Readonly<Record<string, CelebratingGuestState>>
-): GroupedWaitingOrder[] {
+): WaitingLobbySnapshot {
   const byUser = new Map<string, GroupedWaitingOrder>();
+  const cupCountByUser = new Map<string, number>();
 
-  for (const order of orders) {
-    const userKey = normalizeUserId(order.user);
-    if (excludedUserKeys.has(userKey)) {
-      continue;
+  const ingestQueue = (orders: readonly DrinkOrder[]): void => {
+    for (const order of orders) {
+      const userKey = normalizeUserId(order.user);
+      cupCountByUser.set(userKey, (cupCountByUser.get(userKey) ?? 0) + 1);
+      if (excludedUserKeys.has(userKey)) {
+        continue;
+      }
+
+      const orderCeleb = celebratingByOrderId[order.orderId];
+      const existing = byUser.get(userKey);
+      if (existing) {
+        existing.cupCount += 1;
+        if (order.isVip) existing.isVip = true;
+        if (order.isVip || order.hasVipBadge) existing.hasVipBadge = true;
+        if (order.hasFollowerBadge) existing.hasFollowerBadge = true;
+        if (order.isSignature) existing.isSignature = true;
+        if (order.isHousePick) existing.isHousePick = true;
+        if (!existing.celeb && orderCeleb) existing.celeb = orderCeleb;
+        continue;
+      }
+
+      byUser.set(userKey, {
+        representativeOrder: order,
+        userKey,
+        cupCount: 1,
+        isVip: order.isVip,
+        hasVipBadge: Boolean(order.isVip || order.hasVipBadge),
+        hasFollowerBadge: Boolean(order.hasFollowerBadge),
+        isSignature: order.isSignature,
+        isHousePick: Boolean(order.isHousePick),
+        celeb: orderCeleb,
+      });
     }
+  };
 
-    const orderCeleb = celebratingByOrderId[order.orderId];
-    const existing = byUser.get(userKey);
-    if (existing) {
-      existing.cupCount += 1;
-      if (order.isVip) existing.isVip = true;
-      if (order.isVip || order.hasVipBadge) existing.hasVipBadge = true;
-      if (order.hasFollowerBadge) existing.hasFollowerBadge = true;
-      if (order.isSignature) existing.isSignature = true;
-      if (order.isHousePick) existing.isHousePick = true;
-      if (!existing.celeb && orderCeleb) existing.celeb = orderCeleb;
-      continue;
-    }
+  ingestQueue(vipQueue);
+  ingestQueue(normalQueue);
 
-    byUser.set(userKey, {
-      representativeOrder: order,
-      userKey,
-      cupCount: 1,
-      isVip: order.isVip,
-      hasVipBadge: Boolean(order.isVip || order.hasVipBadge),
-      hasFollowerBadge: Boolean(order.hasFollowerBadge),
-      isSignature: order.isSignature,
-      isHousePick: Boolean(order.isHousePick),
-      celeb: orderCeleb,
-    });
-  }
-
-  return Array.from(byUser.values());
+  return { groups: Array.from(byUser.values()), cupCountByUser };
 }
 
 function resolveGuestRingColor(isSignature: boolean, isVip: boolean): string {
@@ -1392,15 +1427,17 @@ const CompactQueuedSyntaxReminder: React.FC<{ language: Language }> = React.memo
 });
 
 /** Waiting viewers beyond the standing slots: a few stacked avatars + "+N", parked mid-mat between the lanes. */
-const OverflowGuestsChip: React.FC<{ groups: readonly GroupedWaitingOrder[] }> = ({ groups }) => {
-  const shown = groups.slice(0, OVERFLOW_CHIP_AVATARS);
+const OverflowGuestsChip: React.FC<{
+  shownGroups: readonly GroupedWaitingOrder[];
+  totalCount: number;
+}> = React.memo(({ shownGroups, totalCount }) => {
   return (
     <div
       className="absolute z-30 -translate-x-1/2 flex items-center rounded-full border-[2px] border-[#3B2820] bg-[#FFFDF9] pl-1 pr-2 py-[2px] shadow-[0_2px_0_#3B2820]"
       style={{ left: STAGE_METRICS.WIDTH * 0.5, top: OVERFLOW_CHIP_TOP_Y }}
       aria-label="Remaining queued customers"
     >
-      {shown.map((group, i) => {
+      {shownGroups.map((group, i) => {
         const styleIdx = hashOrderStyle(group.userKey);
         const bgColor = GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length];
         return (
@@ -1421,10 +1458,10 @@ const OverflowGuestsChip: React.FC<{ groups: readonly GroupedWaitingOrder[] }> =
           </div>
         );
       })}
-      <span className="ml-1 text-[11px] font-black text-[#7A2340] leading-none">+{groups.length}</span>
+      <span className="ml-1 text-[11px] font-black text-[#7A2340] leading-none">+{totalCount}</span>
     </div>
   );
-};
+});
 
 function resolveGuestBobClass(
   isDonorCheer: boolean,
@@ -1474,90 +1511,121 @@ export const WaitingGuestsStrip: React.FC = () => {
     ? normalizeUserId({ id: activeUserId, nickname: activeNickname })
     : null;
 
-  const counterUserKeys = new Set<string>();
-  if (activeCounterUserKey) {
-    counterUserKeys.add(activeCounterUserKey);
-  }
-  for (const dep of departingGuests) {
-    counterUserKeys.add(normalizeUserId(dep.order.user));
-  }
-  const allCombinedQueue = [...vipQueue, ...normalQueue];
-  const groupedWaiting = groupWaitingOrdersByUser(
-    allCombinedQueue,
-    counterUserKeys,
-    celebratingByOrderId
-  );
-  const visibleWaiting = groupedWaiting.slice(0, GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
-  const overflowWaiting = groupedWaiting.slice(GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
+  const { guests, overflowChipGroups, overflowTotalCount, cupCountByUser } = useMemo(() => {
+    const counterUserKeys = new Set<string>();
+    if (activeCounterUserKey) {
+      counterUserKeys.add(activeCounterUserKey);
+    }
+    for (const dep of departingGuests) {
+      counterUserKeys.add(normalizeUserId(dep.order.user));
+    }
+    const { groups: groupedWaiting, cupCountByUser: nextCupCountByUser } = groupWaitingOrdersByUser(
+      vipQueue,
+      normalQueue,
+      counterUserKeys,
+      celebratingByOrderId
+    );
+    const visibleWaiting = groupedWaiting.slice(0, GAMEPLAY_LIMITS.MAX_GUEST_SLOTS);
+    const overflowTotal = Math.max(0, groupedWaiting.length - visibleWaiting.length);
+    const overflowChip = groupedWaiting.slice(
+      GAMEPLAY_LIMITS.MAX_GUEST_SLOTS,
+      GAMEPLAY_LIMITS.MAX_GUEST_SLOTS + OVERFLOW_CHIP_AVATARS
+    );
+
+    const laneRowCounts: [number, number] = [0, 0];
+    const mappedGuests: (DisplayGuestSlot & { isHappy: boolean; holdingCupColor?: string })[] =
+      visibleWaiting.map((group, idx) => {
+        const order = group.representativeOrder;
+        const fallbackLane: GuestLaneIndex = laneRowCounts[0] <= laneRowCounts[1] ? 0 : 1;
+        const assigned = guestLaneByUserKey[group.userKey] ?? guestLaneByOrderId[order.orderId];
+        const lane: GuestLaneIndex =
+          assigned !== undefined && laneRowCounts[assigned] < MAX_PER_LANE
+            ? assigned
+            : fallbackLane;
+        const baseRow = laneRowCounts[lane];
+        laneRowCounts[lane] += 1;
+
+        const styleIdx = hashOrderStyle(group.userKey);
+        const celeb = group.celeb;
+
+        return {
+          id: order.orderId,
+          userKey: group.userKey,
+          nickname: order.user.nickname,
+          avatarUrl: order.user.avatarUrl,
+          shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
+          bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
+          isVip: group.isVip,
+          hasVipBadge: group.hasVipBadge,
+          hasFollowerBadge: group.hasFollowerBadge,
+          isSignature: group.isSignature,
+          isHousePick: group.isHousePick,
+          cupCount: group.cupCount,
+          bubbleText: celeb?.text,
+          bubbleKey: celeb ? `celeb_${order.orderId}` : undefined,
+          styleIdx,
+          lane,
+          row: baseRow,
+          isHeadOfQueue: idx === 0,
+          isHappy: Boolean(celeb),
+          holdingCupColor: celeb?.recipeColor,
+        };
+      });
+
+    return {
+      guests: mappedGuests,
+      overflowChipGroups: overflowChip,
+      overflowTotalCount: overflowTotal,
+      cupCountByUser: nextCupCountByUser,
+    };
+  }, [
+    vipQueue,
+    normalQueue,
+    activeCounterUserKey,
+    departingGuests,
+    celebratingByOrderId,
+    guestLaneByUserKey,
+    guestLaneByOrderId,
+  ]);
 
   const { regularGuestBadge, vipGuestBadge } = getMessages(language);
 
-  const laneRowCounts: [number, number] = [0, 0];
-  const guests: (DisplayGuestSlot & { isHappy: boolean; holdingCupColor?: string })[] =
-    visibleWaiting.map((group, idx) => {
-      const order = group.representativeOrder;
-      const fallbackLane: GuestLaneIndex = laneRowCounts[0] <= laneRowCounts[1] ? 0 : 1;
-      const assigned = guestLaneByUserKey[group.userKey] ?? guestLaneByOrderId[order.orderId];
-      const lane: GuestLaneIndex =
-        assigned !== undefined && laneRowCounts[assigned] < MAX_PER_LANE
-          ? assigned
-          : fallbackLane;
-      const baseRow = laneRowCounts[lane];
-      laneRowCounts[lane] += 1;
+  const activeBrewingGuest = useMemo(() => {
+    if (!hasActiveCounterCustomer || !activeOrderId || !activeCounterUserKey) {
+      return null;
+    }
+    const queuedForActiveUser = cupCountByUser.get(activeCounterUserKey) ?? 0;
+    const styleIdx = hashOrderStyle(activeCounterUserKey);
+    return {
+      id: activeOrderId,
+      userKey: activeCounterUserKey,
+      nickname: activeNickname,
+      avatarUrl: activeAvatarUrl,
+      shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
+      bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
+      isVip: activeIsVip,
+      hasVipBadge: activeHasVipBadge,
+      hasFollowerBadge: activeHasFollowerBadge,
+      isSignature: activeIsSignature,
+      isHousePick: activeIsHousePick,
+      cupCount: 1 + queuedForActiveUser,
+      styleIdx,
+    };
+  }, [
+    hasActiveCounterCustomer,
+    activeOrderId,
+    activeCounterUserKey,
+    activeNickname,
+    activeAvatarUrl,
+    activeIsVip,
+    activeHasVipBadge,
+    activeHasFollowerBadge,
+    activeIsSignature,
+    activeIsHousePick,
+    cupCountByUser,
+  ]);
 
-      const styleIdx = hashOrderStyle(group.userKey);
-      const celeb = group.celeb;
-
-      return {
-        id: order.orderId,
-        userKey: group.userKey,
-        nickname: order.user.nickname,
-        avatarUrl: order.user.avatarUrl,
-        shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
-        bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
-        isVip: group.isVip,
-        hasVipBadge: group.hasVipBadge,
-        hasFollowerBadge: group.hasFollowerBadge,
-        isSignature: group.isSignature,
-        isHousePick: group.isHousePick,
-        cupCount: group.cupCount,
-        bubbleText: celeb?.text,
-        bubbleKey: celeb ? `celeb_${order.orderId}` : undefined,
-        styleIdx,
-        lane,
-        row: baseRow,
-        isHeadOfQueue: idx === 0,
-        isHappy: Boolean(celeb),
-        holdingCupColor: celeb?.recipeColor,
-      };
-    });
-
-  const activeBrewingGuest =
-    hasActiveCounterCustomer && activeOrderId && activeCounterUserKey
-      ? (() => {
-          const queuedForActiveUser = allCombinedQueue.filter(
-            (o) => normalizeUserId(o.user) === activeCounterUserKey
-          ).length;
-          const styleIdx = hashOrderStyle(activeCounterUserKey);
-          return {
-            id: activeOrderId,
-            userKey: activeCounterUserKey,
-            nickname: activeNickname,
-            avatarUrl: activeAvatarUrl,
-            shirtColor: GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length],
-            bottomColor: GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length],
-            isVip: activeIsVip,
-            hasVipBadge: activeHasVipBadge,
-            hasFollowerBadge: activeHasFollowerBadge,
-            isSignature: activeIsSignature,
-            isHousePick: activeIsHousePick,
-            cupCount: 1 + queuedForActiveUser,
-            styleIdx,
-          };
-        })()
-      : null;
-
-  // Bắn Tim targets: tell the canvas where every guest stands (head point, stage px) after each layout
+  // Bắn Tim targets: tell the canvas where every guest stands (head point, stage px) only when floor layout changes
   useLayoutEffect(() => {
     const headOffset = CUPID_TARGET_RULES.GUEST_HEAD_OFFSET_Y;
     const anchors = guests.map((guest) => {
@@ -1572,7 +1640,7 @@ export const WaitingGuestsStrip: React.FC = () => {
       });
     }
     setGuestStageAnchors(anchors);
-  });
+  }, [guests, activeBrewingGuest]);
   useEffect(() => () => setGuestStageAnchors([]), []);
 
   // Swoon of the guest the arrow just hit; re-render once it ends to drop the animation
@@ -1610,7 +1678,7 @@ export const WaitingGuestsStrip: React.FC = () => {
     cupidHit && userKey === cupidHitUserKey ? cupidHit.at : undefined;
 
   // After every hook: React needs the same hook order on each render
-  if (!hasActiveCounterCustomer && visibleWaiting.length === 0 && departingGuests.length === 0) {
+  if (!hasActiveCounterCustomer && guests.length === 0 && departingGuests.length === 0) {
     return <EmptyLobbyCard language={language} ordersPaused={ordersPaused} />;
   }
 
@@ -1675,10 +1743,9 @@ export const WaitingGuestsStrip: React.FC = () => {
         return (
           <div
             key={`guest_${guest.userKey}`}
-            className="absolute w-[136px] transition-[left,top] duration-700 ease-out"
+            className="absolute left-0 top-0 w-[136px] transition-transform duration-700 ease-out will-change-transform"
             style={{
-              left: `${coord.left - 68}px`,
-              top: `${coord.top}px`,
+              transform: `translate3d(${coord.left - 68}px, ${coord.top}px, 0)`,
               zIndex: coord.zIndex,
             }}
           >
@@ -1730,7 +1797,7 @@ export const WaitingGuestsStrip: React.FC = () => {
         const depUserKey = normalizeUserId(dep.order.user);
         const styleIdx = hashOrderStyle(depUserKey);
         const depQueuedRemaining = dep.isCenterPickup
-          ? allCombinedQueue.filter((o) => normalizeUserId(o.user) === depUserKey).length
+          ? cupCountByUser.get(depUserKey) ?? 0
           : 0;
         const shirtColor = GUEST_SHIRT_COLORS[styleIdx % GUEST_SHIRT_COLORS.length];
         const bottomColor = GUEST_BOTTOM_COLORS[styleIdx % GUEST_BOTTOM_COLORS.length];
@@ -1767,6 +1834,7 @@ export const WaitingGuestsStrip: React.FC = () => {
                 isHappy={!isReaching}
                 isReaching={isReaching}
                 holdingCupColor={isReaching ? undefined : dep.recipeColor}
+                bobClass={isReaching ? 'animate-guest-eager' : 'animate-guest-sip-happy'}
                 bubbleText={!isReaching ? dep.bubbleText : undefined}
                 bubblePositionClass={
                   dep.isCenterPickup ? 'top-[6px] -right-[78px]' : resolveBubblePositionClass(coord.left)
@@ -1779,7 +1847,9 @@ export const WaitingGuestsStrip: React.FC = () => {
       })}
 
       {/* Viewers beyond the standing slots: compact chip between the lanes (above the chat zone) */}
-      {overflowWaiting.length > 0 && <OverflowGuestsChip groups={overflowWaiting} />}
+      {overflowTotalCount > 0 && (
+        <OverflowGuestsChip shownGroups={overflowChipGroups} totalCount={overflowTotalCount} />
+      )}
 
       {/* Compact 1-line order syntax reminder at the bottom edge of the waiting lobby */}
       {!ordersPaused && <CompactQueuedSyntaxReminder language={language} />}

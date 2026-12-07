@@ -24,6 +24,9 @@ const DANCE_SFX_KIND_SET: ReadonlySet<string> = new Set<DanceSfxKind>([
   'dance_meow',
   'dance_bubble_rub',
   'dance_chop_thud',
+  'dance_crowd_cheer',
+  'dance_crowd_applause',
+  'dance_party_horn',
 ]);
 
 export function isDanceSfxKind(kind: SfxKind): kind is DanceSfxKind {
@@ -122,6 +125,15 @@ function playFilteredNoise(
 const SPARKLE_NOTES: readonly number[] = [1567.98, 2093.0, 2637.02];
 const SPIN_GLISS_NOTES: readonly number[] = [783.99, 987.77, 1174.66, 1567.98, 1975.53, 2349.32];
 const CONFETTI_CHIME_NOTES: readonly number[] = [1046.5, 1318.51, 1567.98, 2093.0];
+const CROWD_APPLAUSE_CLAPS: readonly [number, number, number][] = [
+  [0, 1450, 0.14],
+  [0.065, 1950, 0.17],
+  [0.135, 1620, 0.18],
+  [0.21, 2150, 0.16],
+  [0.295, 1720, 0.14],
+  [0.38, 2050, 0.1],
+];
+const PARTY_HORN_CHORD_HZ: readonly number[] = [440, 554.37, 659.25];
 
 /**
  * Synthesizes cute, crisp, TikTok/chibi dance sound effects routed to `dest` (balanced to complement
@@ -284,6 +296,30 @@ export function playDanceSfx(
       // Crisp wooden chopping-board tap
       playToneSweep(ctx, dest, now, 0.06, 'triangle', 340 * p, 130 * p, 0.22, 0.003);
       playFilteredNoise(ctx, dest, now, 0.04, 'bandpass', 1800, 900, 1.5, 0.14, 0.003);
+      break;
+
+    case 'dance_crowd_cheer':
+      // Chibi excited crowd "WOO!/YAY!" cheer + warm airy swell
+      playToneSweep(ctx, dest, now, 0.22, 'triangle', 430 * p, 720 * p, 0.14, 0.025);
+      playToneSweep(ctx, dest, now + 0.04, 0.24, 'sine', 580 * p, 920 * p, 0.13, 0.03);
+      playToneSweep(ctx, dest, now + 0.18, 0.22, 'triangle', 700 * p, 560 * p, 0.09, 0.02);
+      playFilteredNoise(ctx, dest, now + 0.02, 0.36, 'bandpass', 1200, 2600, 1.8, 0.09, 0.06);
+      break;
+
+    case 'dance_crowd_applause':
+      // Multi-fan rhythmic chorus applause using cached noise bursts
+      for (const [offsetSec, centerFreq, peak] of CROWD_APPLAUSE_CLAPS) {
+        playFilteredNoise(ctx, dest, now + offsetSec, 0.075, 'bandpass', centerFreq * p, centerFreq * 0.72 * p, 1.2, peak, 0.004);
+      }
+      break;
+
+    case 'dance_party_horn':
+      // Bright celebratory mini party-horn chord scoop at dance climax/finale
+      for (const baseFreq of PARTY_HORN_CHORD_HZ) {
+        playToneSweep(ctx, dest, now, 0.34, 'sawtooth', baseFreq * 0.94 * p, baseFreq * 1.02 * p, 0.065, 0.014);
+        playToneSweep(ctx, dest, now + 0.01, 0.36, 'triangle', baseFreq * p, baseFreq * 1.01 * p, 0.07, 0.012);
+      }
+      playFilteredNoise(ctx, dest, now, 0.09, 'highpass', 3200, 2200, 1.1, 0.11, 0.004);
       break;
   }
 }

@@ -32,6 +32,7 @@ export const TopHeaderAndShelf: React.FC = () => {
   const sessionVipCount = useDrinkBarStore((s) => s.sessionVipCount ?? 0);
   const normalCount = useDrinkBarStore((s) => s.normalQueue.length);
   const turboUntil = useDrinkBarStore((s) => s.turboUntil ?? 0);
+  const turboPausedRemainingMs = useDrinkBarStore((s) => s.turboPausedRemainingMs);
   const ordersPaused = useDrinkBarStore((s) => Boolean(s.config.ordersPaused));
   const honoraryOwner = useDrinkBarStore((s) => s.honoraryOwner ?? null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -57,7 +58,7 @@ export const TopHeaderAndShelf: React.FC = () => {
   useEffect(() => {
     const current = Date.now();
     setNowMs(current);
-    if (turboUntil <= current) {
+    if (turboPausedRemainingMs !== undefined || turboUntil <= current) {
       return;
     }
     const timer = window.setInterval(() => {
@@ -70,12 +71,13 @@ export const TopHeaderAndShelf: React.FC = () => {
     return () => {
       window.clearInterval(timer);
     };
-  }, [turboUntil]);
+  }, [turboUntil, turboPausedRemainingMs]);
 
   const msg = getMessages(language);
   const theme = getDrinkBarTheme(themeId);
   const totalQueue = vipCount + normalCount;
-  const turboRemainingMs = Math.max(0, turboUntil - nowMs);
+  const turboRemainingMs =
+    turboPausedRemainingMs !== undefined ? 0 : Math.max(0, turboUntil - nowMs);
   const isTurboActive = turboRemainingMs > 0;
   const turboSecondsLeft = Math.ceil(turboRemainingMs / 1000);
 

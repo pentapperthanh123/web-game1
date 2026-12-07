@@ -117,6 +117,9 @@ class DrinkBarAdminBridge {
         } else if (msg.type === 'RELAY_SFX') {
           if (!this.previewIframe) return;
           sharedSoundEngine.play(msg.kind, msg.tier, msg.danceStyle, msg.pitchScale, msg.danceDurationMs);
+        } else if (msg.type === 'RELAY_GIFT_STINGER') {
+          if (!this.previewIframe) return;
+          sharedSoundEngine.playGiftStinger(msg.id);
         } else if (msg.type === 'RELAY_TTS') {
           if (!this.previewIframe) return;
           handleRelayedTts(msg, (utteranceId) => {
@@ -860,59 +863,70 @@ export function triggerSpeakCustomText(
   });
 }
 
-export function triggerJoinSimulation(nickname?: string, isFollower = false): void {
-  const cleanName = nickname?.trim() || pickVirtualGuestName();
+function buildSimulatedViewerProfile(
+  nickname?: string,
+  fallbackName = 'Minh Anh'
+): { id: string; nickname: string; avatarUrl?: string } {
+  const cleanName = nickname?.trim() || fallbackName;
   const userId = `viewer_${cleanName.toLowerCase().replace(/\s+/g, '_')}`;
-  const avatarUrl = buildViewerAvatarUrl(cleanName);
+  return {
+    id: userId,
+    nickname: cleanName,
+    avatarUrl: buildViewerAvatarUrl(cleanName),
+  };
+}
+
+export function triggerJoinSimulation(nickname?: string, isFollower = false): void {
+  const user = buildSimulatedViewerProfile(nickname, pickVirtualGuestName());
   drinkBarAdminBridge.emitLiveEvent({
     type: 'JOIN',
     source: 'SIMULATOR',
     timestamp: Date.now(),
-    user: {
-      id: userId,
-      nickname: cleanName,
-      avatarUrl,
-    },
+    user,
     followRole: isFollower ? 1 : 0,
     isFollower,
   });
 }
 
 export function triggerFollowSimulation(nickname?: string): void {
-  const cleanName = nickname?.trim() || 'Minh Anh';
-  const userId = `viewer_${cleanName.toLowerCase().replace(/\s+/g, '_')}`;
-  const avatarUrl = buildViewerAvatarUrl(cleanName);
+  const user = buildSimulatedViewerProfile(nickname);
   drinkBarAdminBridge.emitLiveEvent({
     type: 'FOLLOW',
     source: 'SIMULATOR',
     timestamp: Date.now(),
-    user: {
-      id: userId,
-      nickname: cleanName,
-      avatarUrl,
-    },
+    user,
   });
 }
 
 export function triggerShareSimulation(nickname?: string): void {
-  const cleanName = nickname?.trim() || 'Minh Anh';
-  const userId = `viewer_${cleanName.toLowerCase().replace(/\s+/g, '_')}`;
-  const avatarUrl = buildViewerAvatarUrl(cleanName);
+  const user = buildSimulatedViewerProfile(nickname);
   drinkBarAdminBridge.emitLiveEvent({
     type: 'SHARE',
     source: 'SIMULATOR',
     timestamp: Date.now(),
-    user: {
-      id: userId,
-      nickname: cleanName,
-      avatarUrl,
-    },
+    user,
   });
 }
 
-export function triggerUnlockUserToppings(userId: string, unlocked = true): void {
+export function triggerUnlockUserToppings(
+  userIdOrNickname?: string,
+  unlocked = true,
+  explicitNickname?: string
+): void {
+  const raw = userIdOrNickname?.trim() ?? '';
+  if (explicitNickname?.trim() || raw.toLowerCase().startsWith('viewer_')) {
+    const cleanId = raw || buildSimulatedViewerProfile(explicitNickname).id;
+    drinkBarAdminBridge.emitAdminAction('UNLOCK_USER_TOPPINGS', {
+      userId: cleanId,
+      nickname: explicitNickname?.trim() || undefined,
+      unlocked,
+    });
+    return;
+  }
+  const profile = buildSimulatedViewerProfile(raw);
   drinkBarAdminBridge.emitAdminAction('UNLOCK_USER_TOPPINGS', {
-    userId,
+    userId: profile.id,
+    nickname: profile.nickname,
     unlocked,
   });
 }
