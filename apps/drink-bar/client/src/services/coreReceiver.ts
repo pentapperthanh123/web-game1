@@ -225,6 +225,7 @@ export class DrinkBarCoreReceiver {
     if (!isPristineInitialSnapshot(initialSnap)) {
       this.broadcastSnapshot();
     }
+    this.requestExternalSnapshot();
   }
 
   public stop(): void {
@@ -296,23 +297,7 @@ export class DrinkBarCoreReceiver {
     this.processNormalizedEvent(event);
     this.scheduleImmediateSnapshot();
 
-    if (this.channel) {
-      try {
-        this.channel.postMessage(message);
-      } catch {
-        // Ignore closed BroadcastChannel
-      }
-    }
-    if (this.socket?.connected) {
-      this.socket.emit(DRINK_BAR_SOCKET_EVENTS.SYNC, message);
-    }
-    if (typeof fetch !== 'undefined') {
-      void fetch(DRINK_BAR_LOCAL_SYNC_ENDPOINTS.EMIT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(message),
-      }).catch(() => {});
-    }
+    this.dispatchToSharedHubs(message);
   }
 
   private rememberEventId(eventId: string): boolean {
@@ -334,7 +319,10 @@ export class DrinkBarCoreReceiver {
     origin: 'POST_MESSAGE' | 'BROADCAST' | 'SOCKET' | 'SSE'
   ): void {
     if (msg.type === 'REQUEST_SNAPSHOT') {
-      this.broadcastSnapshot(true);
+      const currentSnap = useDrinkBarStore.getState().getSnapshot();
+      if (!isPristineInitialSnapshot(currentSnap)) {
+        this.broadcastSnapshot(true);
+      }
       return;
     }
 
@@ -358,7 +346,7 @@ export class DrinkBarCoreReceiver {
       return;
     }
 
-    if (msg.type === 'RELAY_SFX' || msg.type === 'RELAY_TTS') {
+    if (msg.type === 'RELAY_SFX' || msg.type === 'RELAY_GIFT_STINGER' || msg.type === 'RELAY_TTS') {
       return;
     }
 
@@ -547,7 +535,10 @@ export class DrinkBarCoreReceiver {
         break;
       case 'UNLOCK_USER_TOPPINGS':
         if (typeof payload.userId === 'string' && payload.userId.trim()) {
-          store.unlockUserToppings(payload.userId, payload.unlocked ?? true);
+          store.unlockUserToppings(payload.userId, payload.unlocked ?? true, {
+            nickname: payload.nickname,
+            forceAnnounce: true,
+          });
         }
         break;
       case 'SET_MISHAP_RATE':
@@ -609,6 +600,44 @@ export class DrinkBarCoreReceiver {
     }, SNAPSHOT_IMMEDIATE_THROTTLE_MS - elapsed);
   }
 
+  private postToParentFrame(message: DrinkBarSyncMessage): void {
+    if (typeof window === 'undefined' || !window.parent || window.parent === window) return;
+    try {
+      window.parent.postMessage(message, '*');
+    } catch {
+      // Ignore cross-frame error
+    }
+  }
+
+  private dispatchToSharedHubs(message: DrinkBarSyncMessage): void {
+    if (this.channel) {
+      try {
+        this.channel.postMessage(message);
+      } catch {
+        // Ignore closed channel
+      }
+    }
+    if (this.socket?.connected) {
+      this.socket.emit(DRINK_BAR_SOCKET_EVENTS.SYNC, message);
+    }
+    if (typeof fetch !== 'undefined') {
+      void fetch(DRINK_BAR_LOCAL_SYNC_ENDPOINTS.EMIT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(message),
+      }).catch(() => {});
+    }
+  }
+
+  private requestExternalSnapshot(): void {
+    const requestMsg: DrinkBarSyncMessage = {
+      type: 'REQUEST_SNAPSHOT',
+      timestamp: Date.now(),
+    };
+    this.postToParentFrame(requestMsg);
+    this.dispatchToSharedHubs(requestMsg);
+  }
+
   private broadcastSnapshot(force = false): void {
     const now = Date.now();
     const snapshot = useDrinkBarStore.getState().getSnapshot();
@@ -630,39 +659,14 @@ export class DrinkBarCoreReceiver {
       timestamp: now,
     };
 
-    if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
-      try {
-        window.parent.postMessage(message, '*');
-      } catch {
-        // Ignore cross-frame error
-      }
-    }
+    this.postToParentFrame(message);
 
     // Do not push pristine boot state across shared hubs so newly mounted previews absorb live state instead of overwriting it
     if (isPristineInitialSnapshot(snapshot)) {
       return;
     }
 
-    if (this.channel) {
-      try {
-        this.channel.postMessage(message);
-      } catch {
-        // Ignore closed channel
-      }
-    }
-
-    if (this.socket?.connected) {
-      this.socket.emit(DRINK_BAR_SOCKET_EVENTS.SYNC, message);
-    }
-
-    // Active Stage or Mirror Preview pushes snapshot to SSE Hub so Admin & newly opened :8070 tabs stay in sync even when Preview is hidden
-    if (typeof fetch !== 'undefined') {
-      void fetch(DRINK_BAR_LOCAL_SYNC_ENDPOINTS.EMIT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(message),
-      }).catch(() => {});
-    }
+    this.dispatchToSharedHubs(message);
   }
 
   private connectSseHub(): void {
@@ -888,7 +892,10 @@ export class DrinkBarCoreReceiver {
         if (event.user) {
           const uid = normalizeUserId(event.user);
           store.markUsersOnline([uid]);
-          store.unlockUserToppings(uid, true);
+          store.unlockUserToppings(uid, true, {
+            nickname: event.user.nickname,
+            silent: true,
+          });
           store.processSocial(event.user, event.type);
         }
         break;

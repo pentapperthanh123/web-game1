@@ -29,6 +29,236 @@ export interface LiquidFillSnapshot {
   layer2TopY: number | null;
 }
 
+export interface PourPhysicsState {
+  tiltFactor: number;
+  streamHeadT: number;
+  streamTailT: number;
+  fillRatio: number;
+  isStreamHittingSurface: boolean;
+}
+
+const POUR_PHYSICS_TIMING = {
+  TILT_IN_END: 0.14,
+  STREAM_SPAWN_AT: 0.08,
+  STREAM_FALL_SPAN: 0.09,
+  STREAM_ARRIVE_AT: 0.17,
+  TILT_OUT_START: 0.84,
+  CUTOFF_START: 0.85,
+  CUTOFF_END: 0.94,
+  TILT_OUT_END: 0.98,
+  STEADY_FILL_SHARE: 0.90,
+} as const;
+
+const EMPTY_CUP_SURFACE_Y = CUP_BOTTOM_Y - 2;
+const SODA_POUR_END_PROGRESS = 78;
+const COCONUT_POUR_FIRST_START = 60;
+const COCONUT_POUR_FIRST_END = 70;
+const COCONUT_POUR_SECOND_START = 73;
+const COCONUT_POUR_SECOND_END = 84;
+
+function smoothstep01(t: number): number {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Computes frame-accurate pour tilt, falling stream head, top-down cutoff tail,
+ * liquid rise, and splash contact flag strictly from a single step ratio (`0 -> 1`).
+ */
+export function resolvePourPhysicsState(
+  rawRatio: number,
+  out: PourPhysicsState = {
+    tiltFactor: 0,
+    streamHeadT: 0,
+    streamTailT: 0,
+    fillRatio: 0,
+    isStreamHittingSurface: false,
+  }
+): PourPhysicsState {
+  const r = clamp01(rawRatio);
+  if (r <= 0) {
+    out.tiltFactor = 0;
+    out.streamHeadT = 0;
+    out.streamTailT = 0;
+    out.fillRatio = 0;
+    out.isStreamHittingSurface = false;
+    return out;
+  }
+  if (r >= 1) {
+    out.tiltFactor = 0;
+    out.streamHeadT = 1;
+    out.streamTailT = 1;
+    out.fillRatio = 1;
+    out.isStreamHittingSurface = false;
+    return out;
+  }
+
+  const T = POUR_PHYSICS_TIMING;
+  if (r < T.TILT_IN_END) {
+    out.tiltFactor = smoothstep01(r / T.TILT_IN_END);
+  } else if (r <= T.TILT_OUT_START) {
+    out.tiltFactor = 1;
+  } else if (r < T.TILT_OUT_END) {
+    out.tiltFactor = 1 - smoothstep01((r - T.TILT_OUT_START) / (T.TILT_OUT_END - T.TILT_OUT_START));
+  } else {
+    out.tiltFactor = 0;
+  }
+
+  if (r < T.STREAM_SPAWN_AT) {
+    out.streamHeadT = 0;
+  } else if (r < T.STREAM_ARRIVE_AT) {
+    out.streamHeadT = Math.pow((r - T.STREAM_SPAWN_AT) / T.STREAM_FALL_SPAN, 1.35);
+  } else {
+    out.streamHeadT = 1;
+  }
+
+  const drainSpan = T.CUTOFF_END - T.CUTOFF_START;
+  if (r < T.CUTOFF_START) {
+    out.streamTailT = 0;
+  } else if (r < T.CUTOFF_END) {
+    out.streamTailT = Math.pow((r - T.CUTOFF_START) / drainSpan, 1.25);
+  } else {
+    out.streamTailT = 1;
+  }
+
+  if (r <= T.STREAM_ARRIVE_AT) {
+    out.fillRatio = 0;
+  } else if (r <= T.CUTOFF_START) {
+    const flowT = (r - T.STREAM_ARRIVE_AT) / (T.CUTOFF_START - T.STREAM_ARRIVE_AT);
+    out.fillRatio = flowT * T.STEADY_FILL_SHARE;
+  } else if (r < T.CUTOFF_END) {
+    const tailU = (r - T.CUTOFF_START) / drainSpan;
+    const easeDrain = 1 - (1 - tailU) * (1 - tailU);
+    out.fillRatio = T.STEADY_FILL_SHARE + (1 - T.STEADY_FILL_SHARE) * easeDrain;
+  } else {
+    out.fillRatio = 1;
+  }
+
+  out.isStreamHittingSurface = r >= T.STREAM_ARRIVE_AT && r < T.CUTOFF_END;
+  return out;
+}
+
+interface DefaultPourSpec {
+  effectiveStart: number;
+  effectiveEnd: number;
+  maxFillFrac: number;
+}
+
+function resolveDefaultPourSpec(recipeId: RecipeId): DefaultPourSpec {
+  const recipe = RECIPE_MAP[recipeId];
+  const pipeline = recipe.recipeType;
+  const phases = RECIPE_BREW_PHASES[recipeId];
+  const pourPhase = phases.find((p) => p.action === 'pour_mix');
+  const pourStart = pourPhase?.minProgress ?? 56;
+  let effectiveStart = pourStart;
+  let effectiveEnd = pourPhase?.maxProgress ?? 84;
+  let maxFillFrac = 0.90;
+
+  if (pipeline === 'milktea_boba') {
+    effectiveStart = SHAKER_LIFT_END_PROGRESS;
+    effectiveEnd = THAI_TEA_POUR_END_PROGRESS;
+    maxFillFrac = 0.84;
+  } else if (pipeline === 'fruit_tea') {
+    effectiveStart = recipe.usesShaker ? SHAKER_LIFT_END_PROGRESS : pourStart;
+    effectiveEnd = 78;
+    maxFillFrac = 0.88;
+  } else if (pipeline === 'coffee' || pipeline === 'cacao') {
+    if (recipe.shakesWhenCold) effectiveStart = Math.max(pourStart, SHAKER_LIFT_END_PROGRESS);
+    effectiveEnd = 82;
+    maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.90;
+  } else if (pipeline === 'juice_smoothie') {
+    effectiveEnd = 78;
+    maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.88;
+  }
+
+  if (getRecipeCreamSpec(recipeId)) {
+    effectiveEnd = CREAM_POUR_END_PROGRESS;
+  }
+  return { effectiveStart, effectiveEnd, maxFillFrac };
+}
+
+const reusableStagePhysics: PourPhysicsState = {
+  tiltFactor: 0,
+  streamHeadT: 0,
+  streamTailT: 0,
+  fillRatio: 0,
+  isStreamHittingSurface: false,
+};
+
+const reusableDefaultPourPhysics: PourPhysicsState = {
+  tiltFactor: 0,
+  streamHeadT: 0,
+  streamTailT: 0,
+  fillRatio: 0,
+  isStreamHittingSurface: false,
+};
+
+/**
+ * Single source of truth for the currently active pour stage's physics on the main cup.
+ * Ensures vessel tilt, falling stream, splash contact, and cup liquid level share one `stepProgress`.
+ */
+export function resolveActiveCupPourPhysics(
+  recipeId: RecipeId,
+  progress: number,
+  out: PourPhysicsState = reusableDefaultPourPhysics
+): PourPhysicsState {
+  const recipe = RECIPE_MAP[recipeId];
+  const pipeline = recipe.recipeType;
+  const phases = RECIPE_BREW_PHASES[recipeId];
+  const pourPhase = phases.find((p) => p.action === 'pour_mix');
+  const pourStart = pourPhase?.minProgress ?? 56;
+  const pourSpan = Math.max(10, (pourPhase?.maxProgress ?? 84) - pourStart);
+  const pourRatio = clamp01((progress - pourStart) / pourSpan);
+
+  if (pipeline === 'matcha') {
+    if (progress < pourStart) return resolvePourPhysicsState(0, out);
+    if (pourRatio <= MATCHA_MILK_SPLIT_RATIO) {
+      return resolvePourPhysicsState(pourRatio / MATCHA_MILK_SPLIT_RATIO, out);
+    }
+    if (pourRatio <= MATCHA_SWAP_END_RATIO) {
+      return resolvePourPhysicsState(1, out);
+    }
+    return resolvePourPhysicsState((pourRatio - MATCHA_SWAP_END_RATIO) / (1 - MATCHA_SWAP_END_RATIO), out);
+  }
+
+  if (pipeline === 'soda') {
+    if (progress < pourStart) return resolvePourPhysicsState(0, out);
+    const sodaPourRatio = clamp01((progress - pourStart) / Math.max(8, SODA_POUR_END_PROGRESS - pourStart));
+    if (sodaPourRatio <= SODA_SYRUP_SPLIT_RATIO) {
+      return resolvePourPhysicsState(sodaPourRatio / SODA_SYRUP_SPLIT_RATIO, out);
+    }
+    if (sodaPourRatio <= SODA_SWAP_END_RATIO) {
+      return resolvePourPhysicsState(1, out);
+    }
+    return resolvePourPhysicsState((sodaPourRatio - SODA_SWAP_END_RATIO) / (1 - SODA_SWAP_END_RATIO), out);
+  }
+
+  if (recipe.milkFirstWhisk) {
+    if (progress >= MILK_FIRST_MILK_POUR_START && progress < MILK_FIRST_MILK_POUR_END) {
+      const stageRatio = (progress - MILK_FIRST_MILK_POUR_START) / (MILK_FIRST_MILK_POUR_END - MILK_FIRST_MILK_POUR_START);
+      return resolvePourPhysicsState(stageRatio, out);
+    }
+    if (progress < MILK_FIRST_COFFEE_GRAB_END) return resolvePourPhysicsState(0, out);
+    const coffeeEnd = pourPhase?.maxProgress ?? MILK_FIRST_COFFEE_GRAB_END;
+    const stageRatio = (progress - MILK_FIRST_COFFEE_GRAB_END) / Math.max(4, coffeeEnd - MILK_FIRST_COFFEE_GRAB_END);
+    return resolvePourPhysicsState(stageRatio, out);
+  }
+
+  if (recipeId === 'coconut_coffee') {
+    if (progress < COCONUT_POUR_FIRST_START) return resolvePourPhysicsState(0, out);
+    if (progress < COCONUT_POUR_FIRST_END) {
+      return resolvePourPhysicsState((progress - COCONUT_POUR_FIRST_START) / (COCONUT_POUR_FIRST_END - COCONUT_POUR_FIRST_START), out);
+    }
+    if (progress < COCONUT_POUR_SECOND_START) return resolvePourPhysicsState(0, out);
+    return resolvePourPhysicsState((progress - COCONUT_POUR_SECOND_START) / (COCONUT_POUR_SECOND_END - COCONUT_POUR_SECOND_START), out);
+  }
+
+  const { effectiveStart, effectiveEnd } = resolveDefaultPourSpec(recipeId);
+  if (progress < effectiveStart) return resolvePourPhysicsState(0, out);
+  const stageRatio = clamp01((progress - effectiveStart) / Math.max(6, effectiveEnd - effectiveStart));
+  return resolvePourPhysicsState(stageRatio, out);
+}
+
 export function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
@@ -71,31 +301,36 @@ export function computeLiquidFillSnapshot(
   if (pipeline === 'matcha') {
     if (progress < pourStart) {
       return {
-        surfaceY: CUP_BOTTOM_Y - 6,
+        surfaceY: EMPTY_CUP_SURFACE_Y,
         layer1BottomY: CUP_BOTTOM_Y + 4,
         layer1TopY: CUP_BOTTOM_Y,
         layer2TopY: null,
       };
     }
-    // Matcha: ~48% Oatside milk / ~42% matcha (pauses smoothly during milk->matcha swap beat!)
-    const bottomRatio = clamp01(pourRatio / MATCHA_MILK_SPLIT_RATIO);
+    const bottomRatio = resolvePourPhysicsState(
+      clamp01(pourRatio / MATCHA_MILK_SPLIT_RATIO),
+      reusableStagePhysics
+    ).fillRatio;
     const layer1H = bottomRatio * usableHeight * 0.48;
     const layer1TopY = CUP_BOTTOM_Y - layer1H;
 
     if (pourRatio > MATCHA_SWAP_END_RATIO) {
-      const topRatio = clamp01((pourRatio - MATCHA_SWAP_END_RATIO) / (1 - MATCHA_SWAP_END_RATIO));
+      const topRatio = resolvePourPhysicsState(
+        clamp01((pourRatio - MATCHA_SWAP_END_RATIO) / (1 - MATCHA_SWAP_END_RATIO)),
+        reusableStagePhysics
+      ).fillRatio;
       const layer2H = topRatio * usableHeight * 0.42;
       const layer2TopY = layer1TopY - layer2H;
       return {
-        surfaceY: layer2TopY,
+        surfaceY: layer2H > 0.5 ? layer2TopY : layer1TopY,
         layer1BottomY: CUP_BOTTOM_Y + 4,
         layer1TopY,
-        layer2TopY,
+        layer2TopY: layer2H > 0.5 ? layer2TopY : null,
       };
     }
 
     return {
-      surfaceY: layer1TopY,
+      surfaceY: layer1H > 0.5 ? layer1TopY : EMPTY_CUP_SURFACE_Y,
       layer1BottomY: CUP_BOTTOM_Y + 4,
       layer1TopY,
       layer2TopY: null,
@@ -105,33 +340,37 @@ export function computeLiquidFillSnapshot(
   if (pipeline === 'soda') {
     if (progress < pourStart) {
       return {
-        surfaceY: CUP_BOTTOM_Y - 6,
+        surfaceY: EMPTY_CUP_SURFACE_Y,
         layer1BottomY: CUP_BOTTOM_Y + 4,
         layer1TopY: CUP_BOTTOM_Y,
         layer2TopY: null,
       };
     }
-    // Soda 2-color pour completes at 78% so barista places fruit rim garnish cleanly during 78..84%
-    const sodaEnd = 78;
-    const sodaPourRatio = clamp01((progress - pourStart) / Math.max(8, sodaEnd - pourStart));
-    const syrupRatio = clamp01(sodaPourRatio / SODA_SYRUP_SPLIT_RATIO);
+    const sodaPourRatio = clamp01((progress - pourStart) / Math.max(8, SODA_POUR_END_PROGRESS - pourStart));
+    const syrupRatio = resolvePourPhysicsState(
+      clamp01(sodaPourRatio / SODA_SYRUP_SPLIT_RATIO),
+      reusableStagePhysics
+    ).fillRatio;
     const syrupH = syrupRatio * usableHeight * 0.28;
     const syrupTopY = CUP_BOTTOM_Y - syrupH;
 
     if (sodaPourRatio > SODA_SWAP_END_RATIO) {
-      const sodaRatio = clamp01((sodaPourRatio - SODA_SWAP_END_RATIO) / (1 - SODA_SWAP_END_RATIO));
+      const sodaRatio = resolvePourPhysicsState(
+        clamp01((sodaPourRatio - SODA_SWAP_END_RATIO) / (1 - SODA_SWAP_END_RATIO)),
+        reusableStagePhysics
+      ).fillRatio;
       const sodaH = sodaRatio * usableHeight * 0.62;
       const sodaTopY = syrupTopY - sodaH;
       return {
-        surfaceY: sodaTopY,
+        surfaceY: sodaH > 0.5 ? sodaTopY : syrupTopY,
         layer1BottomY: CUP_BOTTOM_Y + 4,
         layer1TopY: syrupTopY,
-        layer2TopY: sodaTopY,
+        layer2TopY: sodaH > 0.5 ? sodaTopY : null,
       };
     }
 
     return {
-      surfaceY: syrupTopY,
+      surfaceY: syrupH > 0.5 ? syrupTopY : EMPTY_CUP_SURFACE_Y,
       layer1BottomY: CUP_BOTTOM_Y + 4,
       layer1TopY: syrupTopY,
       layer2TopY: null,
@@ -139,11 +378,11 @@ export function computeLiquidFillSnapshot(
   }
 
   if (recipe.milkFirstWhisk) {
-    // Condensed milk first (while the espresso extracts), then the coffee on top
-    const milkRatio = clamp01((progress - MILK_FIRST_MILK_POUR_START) / (MILK_FIRST_MILK_POUR_END - MILK_FIRST_MILK_POUR_START));
+    const milkStage = clamp01((progress - MILK_FIRST_MILK_POUR_START) / (MILK_FIRST_MILK_POUR_END - MILK_FIRST_MILK_POUR_START));
+    const milkRatio = resolvePourPhysicsState(milkStage, reusableStagePhysics).fillRatio;
     if (milkRatio <= 0) {
       return {
-        surfaceY: CUP_BOTTOM_Y - 6,
+        surfaceY: EMPTY_CUP_SURFACE_Y,
         layer1BottomY: CUP_BOTTOM_Y + 4,
         layer1TopY: CUP_BOTTOM_Y,
         layer2TopY: null,
@@ -153,7 +392,8 @@ export function computeLiquidFillSnapshot(
     const milkH = milkRatio * totalH * (recipe.layers.bottomRatio ?? 0.3);
     const layer1TopY = CUP_BOTTOM_Y - milkH;
     const coffeeEnd = pourPhase?.maxProgress ?? MILK_FIRST_COFFEE_GRAB_END;
-    const coffeeRatio = clamp01((progress - MILK_FIRST_COFFEE_GRAB_END) / Math.max(4, coffeeEnd - MILK_FIRST_COFFEE_GRAB_END));
+    const coffeeStage = clamp01((progress - MILK_FIRST_COFFEE_GRAB_END) / Math.max(4, coffeeEnd - MILK_FIRST_COFFEE_GRAB_END));
+    const coffeeRatio = resolvePourPhysicsState(coffeeStage, reusableStagePhysics).fillRatio;
     if (coffeeRatio <= 0) {
       return { surfaceY: layer1TopY, layer1BottomY: CUP_BOTTOM_Y + 4, layer1TopY, layer2TopY: null };
     }
@@ -162,76 +402,58 @@ export function computeLiquidFillSnapshot(
   }
 
   if (recipeId === 'coconut_coffee') {
-    const coconutStart = 60;
-    const coconutEnd = 70;
-    const espressoStart = 73;
-    const espressoEnd = 84;
-    if (progress < coconutStart) {
+    if (progress < COCONUT_POUR_FIRST_START) {
       return {
-        surfaceY: CUP_BOTTOM_Y - 6,
+        surfaceY: EMPTY_CUP_SURFACE_Y,
         layer1BottomY: CUP_BOTTOM_Y + 4,
         layer1TopY: CUP_BOTTOM_Y,
         layer2TopY: null,
       };
     }
-    const coconutRatio = clamp01((progress - coconutStart) / (coconutEnd - coconutStart));
+    const coconutStage = clamp01((progress - COCONUT_POUR_FIRST_START) / (COCONUT_POUR_FIRST_END - COCONUT_POUR_FIRST_START));
+    const coconutRatio = resolvePourPhysicsState(coconutStage, reusableStagePhysics).fillRatio;
     const coconutH = coconutRatio * usableHeight * 0.52;
     const layer1TopY = CUP_BOTTOM_Y - coconutH;
-    if (progress < espressoStart) {
+    if (progress < COCONUT_POUR_SECOND_START) {
       return {
-        surfaceY: layer1TopY,
+        surfaceY: coconutH > 0.5 ? layer1TopY : EMPTY_CUP_SURFACE_Y,
         layer1BottomY: CUP_BOTTOM_Y + 4,
         layer1TopY,
         layer2TopY: null,
       };
     }
-    const espressoRatio = clamp01((progress - espressoStart) / (espressoEnd - espressoStart));
+    const espressoStage = clamp01((progress - COCONUT_POUR_SECOND_START) / (COCONUT_POUR_SECOND_END - COCONUT_POUR_SECOND_START));
+    const espressoRatio = resolvePourPhysicsState(espressoStage, reusableStagePhysics).fillRatio;
     const totalH = coconutH + espressoRatio * usableHeight * 0.36;
     const layer2TopY = CUP_BOTTOM_Y - totalH;
     return {
-      surfaceY: layer2TopY,
+      surfaceY: espressoRatio > 0.01 ? layer2TopY : layer1TopY,
       layer1BottomY: CUP_BOTTOM_Y + 4,
       layer1TopY,
-      layer2TopY,
+      layer2TopY: espressoRatio > 0.01 ? layer2TopY : null,
     };
   }
 
-  let effectiveStart = pourStart;
-  let effectiveEnd = pourPhase?.maxProgress ?? 84;
-  let maxFillFrac = 0.90;
-
-  if (pipeline === 'milktea_boba') {
-    effectiveStart = SHAKER_LIFT_END_PROGRESS;
-    effectiveEnd = THAI_TEA_POUR_END_PROGRESS;
-    maxFillFrac = 0.84;
-  } else if (pipeline === 'fruit_tea') {
-    effectiveStart = recipe.usesShaker ? SHAKER_LIFT_END_PROGRESS : pourStart;
-    effectiveEnd = 78;
-    maxFillFrac = 0.88;
-  } else if (pipeline === 'coffee' || pipeline === 'cacao') {
-    // Shaken-when-cold drinks pour once the shaker is lifted over the cup
-    if (recipe.shakesWhenCold) effectiveStart = Math.max(pourStart, SHAKER_LIFT_END_PROGRESS);
-    effectiveEnd = 82;
-    maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.90;
-  } else if (pipeline === 'juice_smoothie') {
-    effectiveEnd = 78;
-    maxFillFrac = recipe.hasCreamCap ? 0.84 : 0.88;
-  }
-  // Fridge-cream drinks finish the main pour early so the barista can fetch the cream
-  if (getRecipeCreamSpec(recipeId)) {
-    effectiveEnd = CREAM_POUR_END_PROGRESS;
-  }
-
+  const { effectiveStart, effectiveEnd, maxFillFrac } = resolveDefaultPourSpec(recipeId);
   if (progress < effectiveStart) {
     return {
-      surfaceY: CUP_BOTTOM_Y - 6,
+      surfaceY: EMPTY_CUP_SURFACE_Y,
       layer1BottomY: CUP_BOTTOM_Y + 4,
       layer1TopY: CUP_BOTTOM_Y,
       layer2TopY: null,
     };
   }
   const effectiveSpan = Math.max(6, effectiveEnd - effectiveStart);
-  const effectiveRatio = clamp01((progress - effectiveStart) / effectiveSpan);
+  const stageRatio = clamp01((progress - effectiveStart) / effectiveSpan);
+  const effectiveRatio = resolvePourPhysicsState(stageRatio, reusableStagePhysics).fillRatio;
+  if (effectiveRatio <= 0) {
+    return {
+      surfaceY: EMPTY_CUP_SURFACE_Y,
+      layer1BottomY: CUP_BOTTOM_Y + 4,
+      layer1TopY: CUP_BOTTOM_Y,
+      layer2TopY: null,
+    };
+  }
   const fillH = effectiveRatio * usableHeight * maxFillFrac;
   const topY = CUP_BOTTOM_Y - fillH;
   return {
@@ -269,15 +491,225 @@ export function resolvePearlScoopWindow(recipeId: RecipeId): readonly [number, n
   const cached = pearlScoopWindowCache.get(recipeId);
   if (cached) return cached;
   const recipe = RECIPE_MAP[recipeId];
+  const [iceStart, iceEnd] = resolvePhaseRange(recipeId, 'add_ice');
   let window: readonly [number, number] = [BOBA_SCOOP_START_PROGRESS, BOBA_SCOOP_END_PROGRESS];
   if (recipe.hasTigerStripe) {
     window = [BROWN_SUGAR_BOBA_START_PROGRESS, BROWN_SUGAR_BOBA_END_PROGRESS];
   } else if (recipe.milkFirstWhisk) {
-    const [iceStart] = resolvePhaseRange(recipeId, 'add_ice');
     window = [iceStart, iceStart + PEARL_SCOOP_SPAN];
+  } else if (iceStart > BOBA_SCOOP_START_PROGRESS) {
+    const clampedSpan = Math.min(PEARL_SCOOP_SPAN, Math.max(2.5, (iceEnd - iceStart) * 0.55));
+    window = [iceStart, iceStart + clampedSpan];
   }
   pearlScoopWindowCache.set(recipeId, window);
   return window;
+}
+
+export const SCOOP_TIMING = {
+  ARRIVE_T: 0.36,
+  TILT_START_T: 0.40,
+  RELEASE_T: 0.48,
+  TILT_PEAK_T: 0.62,
+  RETURN_START_T: 0.70,
+  TILT_RETURN_SPAN: 0.14,
+  DROP_SPAN_T: 0.44,
+} as const;
+
+export const SCOOP_TOOL_GEOMETRY = {
+  ICE_CARRY_TILT_RAD: -0.28,
+  ICE_DUMP_TILT_RAD: 0.84,
+  ICE_ANCHOR_X: 15,
+  ICE_ANCHOR_Y: -1,
+  LADLE_CARRY_TILT_RAD: -0.28,
+  LADLE_DUMP_TILT_RAD: 0.82,
+  LADLE_ANCHOR_X: 18,
+  LADLE_ANCHOR_Y: 1,
+  SPOON_CARRY_TILT_RAD: -0.22,
+  SPOON_DUMP_TILT_RAD: 0.76,
+  SPOON_ANCHOR_X: 16,
+  SPOON_ANCHOR_Y: 1,
+} as const;
+
+export const CUP_DROP_ANCHORS = {
+  ICE_HOVER_X: CUP1_CX - 11,
+  ICE_HOVER_Y: CUP_TOP_Y - 22,
+  LADLE_HOVER_X: CUP1_CX - 12,
+  LADLE_HOVER_Y: CUP_TOP_Y - 24,
+  FLAN_HOVER_X: CUP1_CX + 8,
+  FLAN_HOVER_Y: CUP_TOP_Y - 22,
+} as const;
+
+export interface ScoopMotionState {
+  batchIndex: number;
+  batchCount: number;
+  stepProgress: number;
+  cycleT: number;
+  carryT: number;
+  tipFactor: number;
+  isLoaded: boolean;
+}
+
+/**
+ * Progress-driven scoop cycle kinematics (zero per-frame heap allocation).
+ * Moves scoop to cup mouth (`0..0.36`), hovers steadily and tilts (`0.40..0.62`),
+ * releases batch at exact `RELEASE_T` (`0.48`), and returns smoothly (`0.70..1.00`).
+ */
+export function fillScoopMotionOut(
+  progress: number,
+  startProgress: number,
+  endProgress: number,
+  batchCount: number,
+  out: ScoopMotionState
+): ScoopMotionState {
+  const count = Math.max(1, batchCount);
+  const stepProgress = clamp01((progress - startProgress) / Math.max(0.5, endProgress - startProgress));
+  const scaled = stepProgress * count;
+  const batchIndex = Math.min(count - 1, Math.floor(scaled));
+  const cycleT = stepProgress >= 1 ? 1 : clamp01(scaled - batchIndex);
+
+  let carryT = 0;
+  if (cycleT < SCOOP_TIMING.ARRIVE_T) {
+    carryT = smoothstep01(cycleT / SCOOP_TIMING.ARRIVE_T);
+  } else if (cycleT < SCOOP_TIMING.RETURN_START_T) {
+    carryT = 1;
+  } else {
+    carryT = 1 - smoothstep01((cycleT - SCOOP_TIMING.RETURN_START_T) / (1 - SCOOP_TIMING.RETURN_START_T));
+  }
+
+  let tipFactor = 0;
+  if (cycleT >= SCOOP_TIMING.TILT_START_T && cycleT < SCOOP_TIMING.TILT_PEAK_T) {
+    tipFactor = smoothstep01(
+      (cycleT - SCOOP_TIMING.TILT_START_T) / (SCOOP_TIMING.TILT_PEAK_T - SCOOP_TIMING.TILT_START_T)
+    );
+  } else if (cycleT >= SCOOP_TIMING.TILT_PEAK_T && cycleT < SCOOP_TIMING.RETURN_START_T) {
+    tipFactor = 1;
+  } else if (cycleT >= SCOOP_TIMING.RETURN_START_T) {
+    tipFactor = Math.max(
+      0,
+      1 - clamp01((cycleT - SCOOP_TIMING.RETURN_START_T) / SCOOP_TIMING.TILT_RETURN_SPAN)
+    );
+  }
+
+  out.batchIndex = batchIndex;
+  out.batchCount = count;
+  out.stepProgress = stepProgress;
+  out.cycleT = cycleT;
+  out.carryT = carryT;
+  out.tipFactor = tipFactor;
+  out.isLoaded = cycleT < SCOOP_TIMING.RELEASE_T;
+  return out;
+}
+
+/**
+ * Computes gravity drop progression (`< 0` before scoop tilts to `RELEASE_T`, `0..1` while falling, `1` settled)
+ * for a given scoop batch using the shared `stepProgress`.
+ */
+export function resolveScoopBatchDropT(
+  stepProgress: number,
+  batchIndex: number,
+  batchCount: number
+): number {
+  const count = Math.max(1, batchCount);
+  const releaseProgress = (batchIndex + SCOOP_TIMING.RELEASE_T) / count;
+  if (stepProgress < releaseProgress) return -1;
+  const dropDuration = SCOOP_TIMING.DROP_SPAN_T / count;
+  return clamp01((stepProgress - releaseProgress) / dropDuration);
+}
+
+/** Computes parabolic scoop arc coordinates from bin/tray to over-cup hover point. */
+export function fillScoopArcPointOut(
+  carryT: number,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  arcLiftPx: number,
+  out: Point2D
+): Point2D {
+  out.x = fromX + (toX - fromX) * carryT;
+  out.y = fromY + (toY - fromY) * carryT - Math.sin(carryT * Math.PI) * arcLiftPx;
+  return out;
+}
+
+/** Rotated world tip (`scoopAnchor`) for ice scoop, ladle, or topping spoon. */
+export function resolveScoopToolTipAnchor(
+  handX: number,
+  handY: number,
+  dirToCup: -1 | 1,
+  carryTiltRad: number,
+  dumpTiltRad: number,
+  tipFactor: number,
+  localTipX: number,
+  localTipY: number
+): Point2D {
+  const tiltRad = dirToCup * (carryTiltRad + (dumpTiltRad - carryTiltRad) * clamp01(tipFactor));
+  return transformRotatedAnchor(handX, handY, tiltRad, dirToCup * localTipX, localTipY);
+}
+
+/**
+ * Resolves exact release `scoopAnchor` above cup mouth for the active tool (`ice` vs `ladle`).
+ * Both `drawDrinkCup.ts` and `drawBartender.ts` compute the exact same rotated world coordinate.
+ */
+export function resolveOverCupReleaseAnchor(tool: 'ice' | 'ladle'): Point2D {
+  if (tool === 'ice') {
+    return resolveScoopToolTipAnchor(
+      CUP_DROP_ANCHORS.ICE_HOVER_X,
+      CUP_DROP_ANCHORS.ICE_HOVER_Y,
+      1,
+      SCOOP_TOOL_GEOMETRY.ICE_CARRY_TILT_RAD,
+      SCOOP_TOOL_GEOMETRY.ICE_DUMP_TILT_RAD,
+      0.7,
+      SCOOP_TOOL_GEOMETRY.ICE_ANCHOR_X,
+      SCOOP_TOOL_GEOMETRY.ICE_ANCHOR_Y
+    );
+  }
+  return resolveScoopToolTipAnchor(
+    CUP_DROP_ANCHORS.LADLE_HOVER_X,
+    CUP_DROP_ANCHORS.LADLE_HOVER_Y,
+    1,
+    SCOOP_TOOL_GEOMETRY.LADLE_CARRY_TILT_RAD,
+    SCOOP_TOOL_GEOMETRY.LADLE_DUMP_TILT_RAD,
+    0.7,
+    SCOOP_TOOL_GEOMETRY.LADLE_ANCHOR_X,
+    SCOOP_TOOL_GEOMETRY.LADLE_ANCHOR_Y
+  );
+}
+
+/**
+ * Shared cup interior clip path inset cleanly inside cup walls (`insetPx` from outer border),
+ * extending optionally above `CUP_TOP_Y` (`ceilingY < CUP_TOP_Y`) so falling objects & surface splash
+ * stay horizontally confined inside cup walls without clipping off just above the rim.
+ */
+export function buildCupInnerDropClipPath(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  ceilingY: number = CUP_TOP_Y,
+  insetPx = 1.5
+): void {
+  const tl = cupCx - (CUP_TOP_HALF_W - insetPx);
+  const tr = cupCx + (CUP_TOP_HALF_W - insetPx);
+  const bl = cupCx - (CUP_BOTTOM_HALF_W - insetPx);
+  const br = cupCx + (CUP_BOTTOM_HALF_W - insetPx);
+  const bottomY = CUP_BOTTOM_Y - insetPx;
+  const cornerR = Math.max(4, CUP_CORNER_R - insetPx);
+
+  ctx.beginPath();
+  if (ceilingY < CUP_TOP_Y) {
+    ctx.moveTo(tl, ceilingY);
+    ctx.lineTo(tr, ceilingY);
+    ctx.lineTo(tr, CUP_TOP_Y);
+  } else {
+    ctx.moveTo(tl, CUP_TOP_Y);
+    ctx.lineTo(tr, CUP_TOP_Y);
+  }
+  ctx.lineTo(br + 1.5, bottomY - cornerR);
+  ctx.quadraticCurveTo(br, bottomY, br - cornerR, bottomY);
+  ctx.lineTo(bl + cornerR, bottomY);
+  ctx.quadraticCurveTo(bl, bottomY, bl - 1.5, bottomY - cornerR);
+  if (ceilingY < CUP_TOP_Y) {
+    ctx.lineTo(tl, CUP_TOP_Y);
+  }
+  ctx.closePath();
 }
 export const SHAKER_LIFT_END_PROGRESS = 60;
 export const THAI_TEA_POUR_END_PROGRESS = 74;
@@ -346,6 +778,12 @@ const MILK_FIRST_MAX_FILL = 0.86;
 function resolvePhaseRange(recipeId: RecipeId, action: string): [number, number] {
   const phase = RECIPE_BREW_PHASES[recipeId].find((p) => p.action === action);
   return [phase?.minProgress ?? 0, phase?.maxProgress ?? 0];
+}
+
+/** Progress where step 2 (`tool_prep`, e.g. shaker spin) finishes (42% standard, 48% juice_smoothie). */
+export function resolveShakerToolPrepEnd(recipeId: RecipeId): number {
+  const [, toolPrepEnd] = resolvePhaseRange(recipeId, 'tool_prep');
+  return toolPrepEnd > 0 ? toolPrepEnd : 42;
 }
 
 export function isMilkFirstMilkPourSubstep(recipeId: RecipeId, progress: number): boolean {
@@ -420,6 +858,11 @@ export interface PourVesselParams {
   isSodaFizz: boolean;
   elapsedSec: number;
   vesselFillRatio?: number; // 0..1 remaining liquid inside tilted vessel (drains smoothly as cup fills!)
+  tiltFactor?: number; // 0..1 smooth wrist tilt factor (1 = full pour tilt)
+  streamHeadT?: number; // 0..1 stream falling front from spout
+  streamTailT?: number; // 0..1 top-down cutoff tail from spout
+  isStreamHittingSurface?: boolean; // true only while stream touches liquidSurfaceY
+  clipInsideCup?: boolean; // clips lower stream + splash inside cup inner walls
 }
 
 interface PourVesselGeometry {
@@ -442,10 +885,9 @@ const POUR_VESSEL_GEOMETRY: Readonly<Record<PourVesselKind, PourVesselGeometry>>
 
 /**
  * Shared physics-accurate pouring renderer:
- * 1. Uses the exact vessel prepared in P1 (chawan bowl, shaker, coffee carafe, juice pitcher, soda bottle).
- * 2. Computes true world spout anchor after rotation + horizontal mirror so stream connects 1:1 to spout lip.
- * 3. Draws downward parabolic liquid stream with #3B2820 (2.5px) outline and inner highlight.
- * 4. Draws splash droplets + ripples strictly inside cup bounds at targetSurfaceY.
+ * 1. Uses exact P1-matched vessel & rotated spout anchor driven by `tiltFactor`.
+ * 2. Renders partial stream segment `[streamTailT, streamHeadT]` so stream drops first and cuts off top-down.
+ * 3. Only triggers impact splash while `isStreamHittingSurface` is true, clipped inside cup walls when `clipInsideCup`.
  */
 export function drawPourLiquidEffect(
   ctx: CanvasRenderingContext2D,
@@ -458,18 +900,21 @@ export function drawPourLiquidEffect(
     cupCx,
     side,
     liquidColor,
-    accentColor,
     targetSurfaceY,
     isFastBoost,
     isSodaFizz,
     elapsedSec,
     vesselFillRatio = 0.85,
+    tiltFactor = 1,
+    streamHeadT = 1,
+    streamTailT = 0,
+    isStreamHittingSurface = true,
+    clipInsideCup = false,
   } = params;
 
-  // Direction toward cup center: left bartender (side = -1) pours right (+1)
   const pourDir = -side;
   const geom = POUR_VESSEL_GEOMETRY[toolType];
-  const tiltAngleRad = pourDir * geom.tiltRad;
+  const tiltAngleRad = pourDir * geom.tiltRad * clamp01(tiltFactor);
   const spout = transformRotatedAnchor(
     handX,
     handY,
@@ -480,37 +925,110 @@ export function drawPourLiquidEffect(
 
   const clampedTargetY = Math.max(
     CUP_TOP_Y + 9,
-    Math.min(CUP_BOTTOM_Y - 6, targetSurfaceY)
+    Math.min(EMPTY_CUP_SURFACE_Y, targetSurfaceY)
   );
   const impactX = cupCx - pourDir * 2;
-  // Smooth downward parabolic stream: ctrlY is strictly below spout.y so stream never bends upward
   const ctrlX = spout.x + (impactX - spout.x) * 0.55;
   const ctrlY = spout.y + (clampedTargetY - spout.y) * 0.32;
+  const hasActiveStream = streamHeadT - streamTailT > 0.015;
 
-  // 1. Tapered, wavy liquid stream with #3B2820 outline and downward sheen
-  drawTaperedWavyPourStream(
-    ctx,
-    spout.x,
-    spout.y,
-    ctrlX,
-    ctrlY,
-    impactX,
-    clampedTargetY,
-    liquidColor,
-    isFastBoost,
-    elapsedSec
-  );
+  if (hasActiveStream) {
+    if (clipInsideCup) {
+      // A. Stream above open cup mouth (`y <= CUP_TOP_Y + 1.5`)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, ctx.canvas.width, CUP_TOP_Y + 1.5);
+      ctx.clip();
+      drawTaperedWavyPourStream(
+        ctx,
+        spout.x,
+        spout.y,
+        ctrlX,
+        ctrlY,
+        impactX,
+        clampedTargetY,
+        liquidColor,
+        isFastBoost,
+        elapsedSec,
+        streamTailT,
+        streamHeadT
+      );
+      ctx.restore();
 
-  // 2. Crown, concentric splash ripples & cup-bounded droplets at exact impactY
-  drawSurfaceSplashAndFizz(
-    ctx,
-    impactX,
-    clampedTargetY,
-    cupCx,
-    liquidColor,
-    isSodaFizz,
-    elapsedSec
-  );
+      // B. Stream inside cup (`y >= CUP_TOP_Y`), clipped cleanly inside inset glass trapezoid
+      ctx.save();
+      buildCupInnerDropClipPath(ctx, cupCx, CUP_TOP_Y, 1.5);
+      ctx.clip();
+      drawTaperedWavyPourStream(
+        ctx,
+        spout.x,
+        spout.y,
+        ctrlX,
+        ctrlY,
+        impactX,
+        clampedTargetY,
+        liquidColor,
+        isFastBoost,
+        elapsedSec,
+        streamTailT,
+        streamHeadT
+      );
+      ctx.restore();
+
+      // C. Front cup lip rim arc (`0 .. Math.PI`) so poured stream enters visually behind the front rim edge
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(cupCx, CUP_TOP_Y, CUP_TOP_HALF_W, 4.2, 0, 0, Math.PI);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      drawTaperedWavyPourStream(
+        ctx,
+        spout.x,
+        spout.y,
+        ctrlX,
+        ctrlY,
+        impactX,
+        clampedTargetY,
+        liquidColor,
+        isFastBoost,
+        elapsedSec,
+        streamTailT,
+        streamHeadT
+      );
+    }
+  }
+
+  // 2. Crown, concentric splash ripples & cup-bounded droplets only when stream touches surface
+  if (isStreamHittingSurface) {
+    if (clipInsideCup) {
+      ctx.save();
+      buildCupInnerDropClipPath(ctx, cupCx, CUP_TOP_Y - 14, 1.8);
+      ctx.clip();
+      drawSurfaceSplashAndFizz(
+        ctx,
+        impactX,
+        clampedTargetY,
+        cupCx,
+        liquidColor,
+        isSodaFizz,
+        elapsedSec
+      );
+      ctx.restore();
+    } else {
+      drawSurfaceSplashAndFizz(
+        ctx,
+        impactX,
+        clampedTargetY,
+        cupCx,
+        liquidColor,
+        isSodaFizz,
+        elapsedSec
+      );
+    }
+  }
 
   // 3. Draw tilted P1-matched vessel in canonical local space (+X always faces toward cup)
   ctx.save();

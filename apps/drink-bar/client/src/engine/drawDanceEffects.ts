@@ -1,5 +1,5 @@
 import { DRINK_BAR_PALETTE, FROG_MASCOT, STAGE_METRICS } from '@shared/config';
-import { DANCE_CUES } from '@shared/danceCatalog';
+import { DANCE_CATALOG_MAP, DANCE_CUES } from '@shared/danceCatalog';
 import type { DanceFace, DanceMotion } from './danceChoreography';
 import { drawDanceSparkleStar, drawFloatingHeart, drawShoutBubble } from './drawDanceHands';
 import { getCupidAim, resolveCupidAimAngle } from './cupidTargets';
@@ -39,6 +39,28 @@ const HORSE_FX = {
 const APT_FX = {
   FLOOR_COLORS: ['#FF4F8B', '#FFD23F', '#3DDBD9', '#9B7BFF'],
 } as const;
+
+const STAGE_FX_LAYOUT = {
+  BEAM_TOP_Y: 86,
+  BEAM_BOTTOM_Y: 660,
+  FLOOR_RING_Y: STAGE_METRICS.COUNTER_TOP_Y - 12,
+  FLOOR_RING_RX: 78,
+  FLOOR_RING_RY: 16,
+} as const;
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) {
+    return `rgba(255, 190, 210, ${alpha.toFixed(3)})`;
+  }
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+    return `rgba(255, 190, 210, ${alpha.toFixed(3)})`;
+  }
+  return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+}
 
 const FACE = {
   BLUSH: 'rgba(244, 139, 163, 0.55)',
@@ -100,9 +122,19 @@ function drawStarEye(ctx: CanvasRenderingContext2D, x: number, twinkle: number):
   ctx.fill();
 }
 
-function drawSunglasses(ctx: CanvasRenderingContext2D): void {
+const SUNGLASSES_COLORS = {
+  LENS: '#2B2230',
+  GLARE: 'rgba(255, 255, 255, 0.7)',
+} as const;
+
+/** Draws pastel-dark sunglasses centered near the origin (scale 1 fits the barista head). */
+export function drawSunglasses(ctx: CanvasRenderingContext2D, scale = 1): void {
+  ctx.save();
+  if (scale !== 1) ctx.scale(scale, scale);
+
+  const strokeScale = scale < 1 ? Math.sqrt(scale) : 1;
   ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.4 / strokeScale;
   ctx.beginPath();
   ctx.moveTo(-36, 2);
   ctx.lineTo(-24, 3);
@@ -111,7 +143,7 @@ function drawSunglasses(ctx: CanvasRenderingContext2D): void {
   ctx.moveTo(-5, 3);
   ctx.quadraticCurveTo(0, 0, 5, 3);
   ctx.stroke();
-  ctx.fillStyle = '#2B2230';
+  ctx.fillStyle = SUNGLASSES_COLORS.LENS;
   for (const side of [-1, 1] as const) {
     ctx.beginPath();
     ctx.moveTo(side * 4, -1);
@@ -123,14 +155,16 @@ function drawSunglasses(ctx: CanvasRenderingContext2D): void {
     ctx.stroke();
   }
   // Lens glare
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
-  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = SUNGLASSES_COLORS.GLARE;
+  ctx.lineWidth = 1.8 / strokeScale;
   ctx.beginPath();
   ctx.moveTo(-21, 2);
   ctx.lineTo(-17, 7);
   ctx.moveTo(8, 2);
   ctx.lineTo(12, 7);
   ctx.stroke();
+
+  ctx.restore();
 }
 
 /**
@@ -582,16 +616,19 @@ export function drawIdolEffects(ctx: CanvasRenderingContext2D, dance: DanceMotio
     drawFloatingHeart(ctx, cx - 56, headY - 6 - pop * 8, 5 + pop * 3);
     drawFloatingHeart(ctx, cx + 56, headY - 6 - pop * 8, 5 + pop * 3);
   } else if (isCount(Q.KISS_COUNTS, count)) {
-    // Blown kiss: three hearts drift from the hand toward the camera, growing as they go
-    const dir = Math.sign(dance.rightHandX - cx) || 1;
+    // Blown kiss: three hearts drift from whichever hand is raised toward the camera, growing as they go
+    const isLeft = dance.leftHandY < dance.rightHandY;
+    const hx = isLeft ? dance.leftHandX : dance.rightHandX;
+    const hy = isLeft ? dance.leftHandY : dance.rightHandY;
+    const dir = Math.sign(hx - cx) || 1;
     for (let i = 0; i < 3; i += 1) {
       const t = (dance.countFrac + i / 3) % 1;
       ctx.save();
       ctx.globalAlpha *= 1 - t;
-      drawFloatingHeart(ctx, dance.rightHandX + dir * (10 + t * 54), dance.rightHandY - 6 - t * 30 + (i - 1) * 6, 4 + t * 5);
+      drawFloatingHeart(ctx, hx + dir * (10 + t * 54), hy - 6 - t * 30 + (i - 1) * 6, 4 + t * 5);
       ctx.restore();
     }
-  } else if (count === Q.HEART_FLICK_COUNT) {
+  } else if (isCount(Q.HEART_FLICK_COUNTS, count)) {
     // A small heart pops over whichever hand flicks on this beat
     const isLeft = dance.beatIndex % 2 === 0;
     drawFloatingHeart(
@@ -631,8 +668,9 @@ function drawGallopDust(ctx: CanvasRenderingContext2D, cx: number, dance: DanceM
 
 /** Rope from the raised fist to a spinning lasso loop above it. */
 function drawLasso(ctx: CanvasRenderingContext2D, dance: DanceMotion): void {
-  const hx = dance.rightHandX;
-  const hy = dance.rightHandY;
+  const isLeft = dance.leftHandY < dance.rightHandY;
+  const hx = isLeft ? dance.leftHandX : dance.rightHandX;
+  const hy = isLeft ? dance.leftHandY : dance.rightHandY;
   const loopY = hy - 22;
   const a = dance.beatPhase * 2;
   const knotX = hx + Math.cos(a) * HORSE_FX.LOOP_RX;
@@ -774,4 +812,83 @@ export function drawAptEffects(ctx: CanvasRenderingContext2D, dance: DanceMotion
   if (isCount(Q.POINT_COUNTS, count)) {
     drawDanceSparkleStar(ctx, dance.rightHandX + 22, dance.rightHandY - 14, 3 + pop * 4, '#FFD23F');
   }
+}
+
+/** Pastel sweeping spotlights for dances without custom spotlight rigs. */
+export function drawDanceSweepBeams(
+  ctx: CanvasRenderingContext2D,
+  dance: Readonly<DanceMotion>,
+  elapsedSec: number
+): void {
+  const colors = DANCE_CATALOG_MAP[dance.style].accentColors;
+  const sway = Math.sin(elapsedSec * 3.8) * 26;
+  const beamAlpha = (0.2 + dance.beatPulse * 0.14) * dance.blend;
+
+  ctx.save();
+  ctx.globalAlpha = beamAlpha;
+  const pairs: readonly [number, number, string][] = [
+    [252, 342 + sway, colors[0]],
+    [468, 378 - sway, colors[1 % colors.length]],
+  ];
+  for (const [topX, botX, color] of pairs) {
+    const grad = ctx.createLinearGradient(topX, STAGE_FX_LAYOUT.BEAM_TOP_Y, botX, STAGE_FX_LAYOUT.BEAM_BOTTOM_Y);
+    grad.addColorStop(0, hexToRgba(color, 0));
+    grad.addColorStop(0.22, hexToRgba(color, 0.82));
+    grad.addColorStop(1, hexToRgba(color, 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(topX - 18, STAGE_FX_LAYOUT.BEAM_TOP_Y);
+    ctx.lineTo(topX + 18, STAGE_FX_LAYOUT.BEAM_TOP_Y);
+    ctx.lineTo(botX + 76, STAGE_FX_LAYOUT.BEAM_BOTTOM_Y);
+    ctx.lineTo(botX - 76, STAGE_FX_LAYOUT.BEAM_BOTTOM_Y);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawDanceFloorPulseRing(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  dance: Readonly<DanceMotion>,
+  colors: readonly string[]
+): void {
+  const { FLOOR_RING_Y, FLOOR_RING_RX, FLOOR_RING_RY } = STAGE_FX_LAYOUT;
+  const glowRx = FLOOR_RING_RX + dance.beatPulse * 14;
+  const glowRy = FLOOR_RING_RY + dance.beatPulse * 4;
+
+  ctx.save();
+  ctx.globalAlpha = dance.blend;
+  const padGrad = ctx.createRadialGradient(cx, FLOOR_RING_Y, 8, cx, FLOOR_RING_Y, glowRx);
+  padGrad.addColorStop(0, hexToRgba(colors[0], 0.34 + dance.beatPulse * 0.16));
+  padGrad.addColorStop(0.65, hexToRgba(colors[1 % colors.length], 0.16));
+  padGrad.addColorStop(1, hexToRgba(colors[0], 0));
+  ctx.fillStyle = padGrad;
+  ctx.beginPath();
+  ctx.ellipse(cx, FLOOR_RING_Y, glowRx, glowRy, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let i = 0; i < 2; i += 1) {
+    const waveT = (dance.beatFrac + i * 0.5) % 1;
+    const rx = FLOOR_RING_RX * (0.62 + waveT * 0.72);
+    const ry = FLOOR_RING_RY * (0.62 + waveT * 0.72);
+    ctx.strokeStyle = hexToRgba(colors[i % colors.length], (1 - waveT) * 0.72);
+    ctx.lineWidth = 2.6 - waveT * 1.1;
+    ctx.beginPath();
+    ctx.ellipse(cx, FLOOR_RING_Y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Shared BPM-locked floor soundwave pulse for ALL active dances.
+ */
+export function drawUniversalDanceStageFx(
+  ctx: CanvasRenderingContext2D,
+  dance: Readonly<DanceMotion>,
+  cx: number
+): void {
+  const colors = DANCE_CATALOG_MAP[dance.style].accentColors;
+  drawDanceFloorPulseRing(ctx, cx, dance, colors);
 }

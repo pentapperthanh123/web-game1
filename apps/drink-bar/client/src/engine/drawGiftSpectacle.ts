@@ -100,11 +100,14 @@ function resolveSpectacleRank(spectacle: GiftSpectacle): number {
  * impact) and out before it ends.
  */
 export function resolveSpectacleAlpha(spectacle: GiftSpectacle | null | undefined, now: number): number {
-  if (!spectacle || now >= spectacle.until) return 0;
+  if (!spectacle) return 0;
+  const remainingMs =
+    spectacle.pausedRemainingMs !== undefined ? spectacle.pausedRemainingMs : spectacle.until - now;
+  if (remainingMs <= 0) return 0;
   const visibleFrom = spectacle.startedAt + resolveSpectacleHitMs(spectacle.kind);
   if (now < visibleFrom) return 0;
   const fade = GIFT_SPECTACLE_RULES.FADE_MS;
-  return Math.min(1, (now - visibleFrom) / fade, (spectacle.until - now) / fade);
+  return Math.min(1, (now - visibleFrom) / fade, remainingMs / fade);
 }
 
 /** Crown, gold apron and confetti belong to the party ranks (shop party, honorary owner). */

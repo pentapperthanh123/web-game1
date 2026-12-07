@@ -32,7 +32,7 @@ export interface DanceCatalogEntry {
    * Custom music URL: either a bundled track in `shared/audio/` or an mp3 dropped into
    * `admin/public/audio/dance-<style>.mp3`. Missing file = built-in synth track.
    */
-  musicFile: string;
+  musicFile?: string;
   /**
    * Optional start offset (sec) into the audio file: a beat of the file (measured with
    * scripts/analyze-audio.py) so beat 0 of the choreography lands on a beat of the music.
@@ -71,7 +71,7 @@ export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
     musicStartSec: 0.265,
     musicGain: 1,
   },
-  { style: 'hay_hay', isActive: true, giftNames: ['tiktok'], giftCoins: 1, manualTier: 'SMALL', bpm: 128, routineBeats: 16, accentColors: ['#FF5C8A', '#5CE1E6', '#FFD166'], musicFile: '/audio/dance-hay_hay.mp3' },
+  { style: 'hay_hay', isActive: true, giftNames: ['tiktok'], giftCoins: 1, manualTier: 'SMALL', bpm: 128, routineBeats: 16, accentColors: ['#FF5C8A', '#5CE1E6', '#FFD166'] },
   {
     style: 'lang_la',
     isActive: true,
@@ -106,14 +106,12 @@ export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
     giftNames: ['finger heart', 'ban tim'],
     giftCoins: 5,
     manualTier: 'MEDIUM',
-    // The 9.067 s file is a 20-beat loop: this tempo makes the routine (40 beats) exactly two loops
+    // 32 counts (64 beats = 29.01 s) across full 36.64 s track without looping
     bpm: 132.35,
-    routineBeats: 40,
+    routineBeats: 64,
     accentColors: ['#FFB547', '#FF6B6B', '#5CC8FF'],
     musicFile: resolveBundledDanceAudio(() => new URL('./audio/dance-cuoi_ngua.mp3', import.meta.url).href, '/audio/dance-cuoi_ngua.mp3'),
-    musicStartSec: 0.053,
-    loopStartSec: 0,
-    loopEndSec: 9.067,
+    musicStartSec: 0,
     musicGain: 1.25,
   },
   { style: 'meo_meo', isActive: false, giftNames: [], giftCoins: 1, manualTier: 'SMALL', bpm: 116, routineBeats: 16, accentColors: ['#FFB3C7', '#FFE0EC', '#C9A7F5'], musicFile: '/audio/dance-meo_meo.mp3' },
@@ -128,14 +126,13 @@ export const DANCE_CATALOG: readonly DanceCatalogEntry[] = [
     giftNames: ['drip brewing', 'ca phe phin'],
     giftCoins: 10,
     manualTier: 'SUPER',
+    // 40 counts (80 beats = 30.00 s) across full 220.96 s track without looping
     bpm: 160,
-    routineBeats: 48,
+    routineBeats: 80,
     accentColors: ['#FFD166', '#FF7EB6', '#70D6FF'],
     musicFile: resolveBundledDanceAudio(() => new URL('./audio/dance-super_spin.mp3', import.meta.url).href, '/audio/dance-super_spin.mp3'),
-    // Original high-energy track (10.03 s, ~160.8 BPM, beat 1 at 0.262 s, measured with scripts/analyze-audio.py).
-    // It is shorter than the 18 s routine, so it loops on a 24-beat boundary (6 bars) to stay on the downbeat.
-    musicStartSec: 0.262,
-    loopEndSec: 9.218,
+    // Full 220.96 s track (beat 1 starts at 0.389 s after brief silence) plays continuously without looping
+    musicStartSec: 0.389,
     musicGain: 0.78,
   },
 ];
@@ -162,33 +159,33 @@ export const DANCE_CUES = {
   HAY: { SHOUT_COUNTS: [0, 1, 6], PIKKI_COUNTS: [2, 3], WIPER_COUNT: 4, BACK_CLAP_COUNT: 5 },
   /**
    * Act 1 (counts 0-11): star wink, point, cheeks, wotagei light sticks, spin, heart crown.
-   * Act 2 (counts 12-23, the music loop's second pass): an aegyo set with no light sticks and no Act 1 move,
-   * so the routine never looks like it plays twice.
+   * Act 2 (counts 12-23): aegyo set with bunny hops, cat paws, shy peekaboo, blown kiss.
+   * Act 3 (counts 24-39): concert encore with lightstick crosses, dual crowd points, star arch & finale (40 counts = 30.00 s).
    */
   IDOL: {
-    V_WINK_COUNTS: [0, 1],
-    POINT_COUNTS: [2],
-    CHEEK_COUNTS: [3, 14, 16, 22],
-    WOTA_COUNTS: [4, 5, 6],
-    SPIN_COUNTS: [8],
-    FINALE_COUNTS: [10, 23],
+    V_WINK_COUNTS: [0, 1, 24],
+    POINT_COUNTS: [2, 30, 31],
+    CHEEK_COUNTS: [3, 14, 16, 22, 34],
+    WOTA_COUNTS: [4, 5, 6, 26, 27],
+    SPIN_COUNTS: [8, 29],
+    FINALE_COUNTS: [10, 38],
     /** Bunny-ear hop and side hop kick. */
-    HOP_COUNTS: [12, 18],
+    HOP_COUNTS: [12, 18, 32],
     /** "Nyan nyan" cat paws. */
     CAT_PAW_COUNT: 13,
     /** Hands over the face, then peekaboo. */
     SHY_COUNT: 15,
     /** Blown kisses: hearts fly from the hand. */
-    KISS_COUNTS: [17, 23],
+    KISS_COUNTS: [17, 23, 37, 39],
     /** Alternating double finger hearts. */
-    HEART_FLICK_COUNT: 21,
+    HEART_FLICK_COUNTS: [21, 25],
   },
   HORSE: {
-    GALLOP_COUNTS: [0, 1, 3, 5, 10, 14, 17],
-    LASSO_COUNTS: [2, 6, 15, 18],
-    SHADES_COUNTS: [4, 16],
-    SPIN_COUNT: 13,
-    HEY_COUNTS: [7, 19],
+    GALLOP_COUNTS: [0, 1, 3, 5, 10, 14, 17, 20, 27, 29],
+    LASSO_COUNTS: [2, 6, 15, 18, 21, 22],
+    SHADES_COUNTS: [4, 16, 23, 30],
+    SPIN_COUNTS: [13, 28],
+    HEY_COUNTS: [7, 19, 31],
   },
   APT: {
     STACK_COUNTS: [0, 1, 12, 13],

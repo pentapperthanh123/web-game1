@@ -15,7 +15,8 @@ export type ParticleKind =
   | 'confetti'
   | 'heart'
   | 'star'
-  | 'wave_trail';
+  | 'wave_trail'
+  | 'note';
 export type ParticleTag = 'brew' | 'dance';
 export type CupStationId = 1 | 2;
 
@@ -158,7 +159,7 @@ export class DrinkBarParticlePool {
   }
 
   public spawnDanceParticle(
-    kind: 'heart' | 'sparkle' | 'star' | 'wave_trail',
+    kind: 'heart' | 'sparkle' | 'star' | 'wave_trail' | 'note' | 'confetti',
     x: number,
     y: number,
     vx: number,
@@ -480,7 +481,7 @@ export class DrinkBarParticlePool {
         p.vx *= 0.98;
       } else if (p.kind === 'bubble') {
         p.vx *= 0.94;
-      } else if (p.kind === 'heart') {
+      } else if (p.kind === 'heart' || p.kind === 'note') {
         p.vx += Math.sin(p.life * 8 + i) * 14 * dtSec;
         p.vx *= 0.96;
       } else if (p.kind === 'wave_trail') {
@@ -537,6 +538,8 @@ export class DrinkBarParticlePool {
         drawPooledHeart(ctx, p.x, p.y, p.size, p.rotation, p.color);
       } else if (p.kind === 'wave_trail') {
         drawPastelWaveTrail(ctx, p.x, p.y, p.size, p.rotation, p.color, alpha);
+      } else if (p.kind === 'note') {
+        drawMusicNoteParticle(ctx, p.x, p.y, p.size, p.rotation, p.color);
       } else {
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rotation);
@@ -618,6 +621,36 @@ function drawPastelWaveTrail(
   ctx.ellipse(0, 0, size * 1.8, size * 0.55, 0, 0, Math.PI * 2);
   ctx.fillStyle = color;
   ctx.fill();
+}
+
+function drawMusicNoteParticle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  rotation: number,
+  color: string
+): void {
+  ctx.translate(cx, cy);
+  ctx.rotate(rotation * 0.35);
+  ctx.fillStyle = color;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Stem & cute curved eighth-note flag
+  ctx.beginPath();
+  ctx.moveTo(size * 0.32, 0);
+  ctx.lineTo(size * 0.32, -size * 1.45);
+  ctx.quadraticCurveTo(size * 0.95, -size * 1.05, size * 0.72, -size * 0.52);
+  ctx.stroke();
+
+  // Tilted oval note head
+  ctx.beginPath();
+  ctx.ellipse(0, 0, size * 0.48, size * 0.34, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 }
 
 export const drinkParticles = new DrinkBarParticlePool(STAGE_METRICS.MAX_PARTICLES);

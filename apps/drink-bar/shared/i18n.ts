@@ -239,8 +239,6 @@ export interface DrinkBarMessages {
   /** Chant word popping out of the fist in the Hây Hây dance. */
   danceHayShout: string;
   ttsIdlePhrases: readonly string[];
-  /** Spoken only as the idle barista nods off after a yawn, so the words match the animation. */
-  ttsSleepyIdlePhrase: string;
   masterVolumeLabel: string;
   btnTestAudio: string;
   btnEnableAudioStage: string;
@@ -538,7 +536,6 @@ const EN_MESSAGES: DrinkBarMessages = {
   danceAptShout: 'APT!',
   danceHayShout: 'HEY!',
   ttsIdlePhrases: getBaristaPhrases('EN', 'idle'),
-  ttsSleepyIdlePhrase: getBaristaPhrases('EN', 'sleepy')[0],
   masterVolumeLabel: 'Master Volume',
   btnTestAudio: 'Test Audio',
   btnEnableAudioStage: 'Click to Enable Sound',
@@ -836,7 +833,6 @@ const VI_MESSAGES: DrinkBarMessages = {
   danceAptShout: 'APT!',
   danceHayShout: 'HÂY!',
   ttsIdlePhrases: getBaristaPhrases('VI', 'idle'),
-  ttsSleepyIdlePhrase: getBaristaPhrases('VI', 'sleepy')[0],
   masterVolumeLabel: 'Âm lượng tổng',
   btnTestAudio: 'Thử âm thanh',
   btnEnableAudioStage: 'Chạm để bật âm thanh',
@@ -2169,18 +2165,48 @@ export function formatSocialThanksSpeech(
   language: Language
 ): string {
   const extra = total - names.length;
-  const who = names.join(', ') + (extra > 0 ? (language === 'EN' ? ` +${extra}` : ` +${extra} bạn`) : '');
-  if (language === 'EN') {
-    return kind === 'FOLLOW'
-      ? `Welcome ${who} — Regular Guest! 🎉`
-      : `Thanks ${who} for cheering on the cafe! 🎉`;
+  let suffix = '';
+  if (extra > 0) {
+    suffix = language === 'EN' ? ` +${extra}` : ` +${extra} bạn`;
   }
-  return kind === 'FOLLOW'
-    ? `Chào mừng Khách Quen ${who}! Full Topping! 🎉`
-    : `Cảm ơn ${who} đã ủng hộ quán nha! 🎉`;
+  const who = `${names.join(', ')}${suffix}`;
+  if (language === 'EN') {
+    const enFollowVariants: readonly string[] = [
+      `Welcome ${who} — Regular Guest! 🎉`,
+      `Yay ${who}! Full toppings unlocked! ✨`,
+      `Regular pass for ${who}! Full Topping! 🧋`,
+      `Happy to see ${who} join our regulars! 💛`,
+    ];
+    const enShareVariants: readonly string[] = [
+      `Thanks ${who} for cheering on the cafe! 🎉`,
+      `Big thanks ${who}! Free toppings for you! ✨`,
+      `So sweet ${who}! Full toppings unlocked! 💖`,
+      `Cheers ${who} for supporting the bar! 🧋`,
+    ];
+    return pickNonRepeatingVariant(
+      kind === 'FOLLOW' ? enFollowVariants : enShareVariants,
+      `social_speech_en_${kind}`
+    );
+  }
+  const viFollowVariants: readonly string[] = [
+    `Chào mừng Khách Quen ${who}! Full Topping! 🎉`,
+    `Yay ${who} thành Khách Quen rồi! Mở full Topping! ✨`,
+    `Trao thẻ Khách Quen cho ${who} nè! Full Topping! 🧋`,
+    `Mừng ${who} gia nhập hội Khách Quen nha! 💛`,
+  ];
+  const viShareVariants: readonly string[] = [
+    `Cảm ơn ${who} đã ủng hộ quán nha! 🎉`,
+    `Thương ${who} ghê! Tặng full Topping luôn! ✨`,
+    `Cảm ơn ${who} nhiều nha, mở khóa Topping liền! 💖`,
+    `Quán cảm ơn ${who} nha, gọi thêm Topping thoải mái! 🧋`,
+  ];
+  return pickNonRepeatingVariant(
+    kind === 'FOLLOW' ? viFollowVariants : viShareVariants,
+    `social_speech_vi_${kind}`
+  );
 }
 
-/** Spoken thanks for regular guests / supportive visitors, highlighting free toppings. */
+/** Spoken thanks for regular guests / supportive visitors, highlighting personal unlocked toppings. */
 export function formatTtsSocialThanksMessage(
   kind: 'FOLLOW' | 'SHARE',
   names: readonly string[],
@@ -2193,13 +2219,41 @@ export function formatTtsSocialThanksMessage(
   let who = clean.join(` ${andWord} `);
   if (extra > 0) who = `${clean.join(', ')} ${andWord} ${extra} ${language === 'EN' ? 'more friends' : 'bạn nữa'}`;
   if (language === 'EN') {
-    return kind === 'FOLLOW'
-      ? `Welcome ${who} as a Regular Guest! Full toppings unlocked, enjoy!`
-      : `Thank you ${who} for cheering for the cafe! Full toppings unlocked!`;
+    const enFollowVariants: readonly string[] = [
+      `Welcome ${who} as a Regular Guest! All free toppings are now unlocked for you!`,
+      `Yay ${who}, thank you for becoming a regular! Your cup gets full free toppings from now on!`,
+      `So happy to have ${who} as our regular guest! Full toppings unlocked just for you, enjoy!`,
+      `Cheers ${who}! Regular guest perks activated, feel free to add any toppings you love!`,
+    ];
+    const enShareVariants: readonly string[] = [
+      `Thank you ${who} for cheering for the cafe! All free toppings are now unlocked for you!`,
+      `Big thanks ${who} for supporting the live! Enjoy free extra toppings in your drinks today!`,
+      `So sweet of you ${who}! Full toppings are unlocked for your orders now, pick your favorite!`,
+      `Thank you so much ${who}! You unlocked full free toppings at the bar!`,
+    ];
+    return pickNonRepeatingVariant(
+      kind === 'FOLLOW' ? enFollowVariants : enShareVariants,
+      `social_tts_en_${kind}`
+    );
   }
-  return kind === 'FOLLOW'
-    ? `Chào mừng Khách Quen ${who} nha! Đã mở full topping miễn phí rồi đó!`
-    : `Cảm ơn ${who} đã ghé ủng hộ quán nha! Đã mở full topping miễn phí cho bạn nè!`;
+  const viFollowVariants: readonly string[] = [
+    `Chào mừng Khách Quen ${who} nha! Mình đã mở khóa full topping miễn phí riêng cho bạn rồi đó!`,
+    `Yay cảm ơn ${who} đã trở thành Khách Quen! Toàn bộ topping miễn phí đã mở cho riêng bạn rồi nè!`,
+    `Mừng ${who} gia nhập hội Khách Quen nha! Từ giờ bạn được mở khóa full topping mỗi khi gọi món đó!`,
+    `Okela ${who} ơi! Thẻ Khách Quen đã kích hoạt, bạn tha hồ thêm trân châu hay bánh flan miễn phí nha!`,
+    `Quán cảm ơn Khách Quen ${who} nhiều nha! Đặc quyền full topping đã bật cho tài khoản của bạn rồi nè!`,
+  ];
+  const viShareVariants: readonly string[] = [
+    `Cảm ơn ${who} đã ghé ủng hộ quán nha! Mình đã mở khóa full topping miễn phí cho bạn rồi nè!`,
+    `Thương ${who} nhiều nha! Quán mở khóa toàn bộ topping miễn phí cho bạn gọi món thả ga luôn!`,
+    `Cảm ơn ${who} đã tiếp sức cho quán nha! Giờ bạn được mở khóa full topping miễn phí rồi đó!`,
+    `Xịn quá ${who} ơi, cảm ơn bạn đã ủng hộ live! Toàn bộ topping đã mở khóa riêng cho bạn rồi nè!`,
+    `Quán cảm ơn ${who} rất nhiều! Bạn vừa được mở khóa full topping miễn phí khi đặt nước nha!`,
+  ];
+  return pickNonRepeatingVariant(
+    kind === 'FOLLOW' ? viFollowVariants : viShareVariants,
+    `social_tts_vi_${kind}`
+  );
 }
 
 /** Announcement when a big-gift show starts. */
@@ -2470,7 +2524,12 @@ export function formatTtsOrdersPausedMessage(
   isPaused: boolean,
   language: Language
 ): string {
-  return pickRandomVariant(getBaristaPhrases(language, isPaused ? 'ordersPaused' : 'ordersOpened'));
+  const group = isPaused ? 'ordersPaused' : 'ordersOpened';
+  return pickNonRepeatingVariant(getBaristaPhrases(language, group), `${group}_${language}`);
+}
+
+export function formatTtsSleepyMessage(language: Language): string {
+  return pickNonRepeatingVariant(getBaristaPhrases(language, 'sleepy'), `sleepy_${language}`);
 }
 
 export function formatTtsFollowHintMessage(
@@ -2481,22 +2540,103 @@ export function formatTtsFollowHintMessage(
   const cleanName = sanitizeTtsNickname(nickname, language);
   if (lockedToppings.length > 0) {
     const names = formatToppingNameList(lockedToppings, language);
-    return language === 'EN'
-      ? `${cleanName}, regular guests at the bar enjoy ${names} free in their cup!`
-      : `${cleanName} ơi, khách quen của quán luôn được thêm ${names} miễn phí nè!`;
+    if (language === 'EN') {
+      return pickNonRepeatingVariant(
+        [
+          `${cleanName}, regular guests at the bar enjoy ${names} free in their cup!`,
+          `Hey ${cleanName}, become a regular guest to unlock ${names} for free anytime!`,
+          `${cleanName}, unlock regular guest perks so I can scoop ${names} into your drink right away!`,
+          `Good news ${cleanName}! Regular guests get ${names} added free on every order!`,
+        ],
+        'follow_hint_locked_en'
+      );
+    }
+    return pickNonRepeatingVariant(
+      [
+        `${cleanName} ơi, khách quen của quán luôn được thêm ${names} miễn phí nè!`,
+        `${cleanName} muốn thêm ${names} hả? Khách quen được mở khóa miễn phí món topping này luôn đó!`,
+        `Nhắc nhỏ ${cleanName} nè, trở thành khách quen là quán múc thêm ${names} đầy ly cho bạn ngay!`,
+        `${cleanName} ơi, cứ là khách quen thì ${names} đều được thêm miễn phí không giới hạn nha!`,
+      ],
+      'follow_hint_locked_vi'
+    );
   }
   if (language === 'EN') {
-    return `Regular guests at the bar always get extra free toppings, ${cleanName}!`;
+    return pickNonRepeatingVariant(
+      [
+        `Regular guests at the bar always get extra free toppings, ${cleanName}!`,
+        `${cleanName}, regular guests unlock full extra toppings on every drink here!`,
+        `Hey ${cleanName}, regular perks give you free pearls, pudding, and cheese foam anytime!`,
+      ],
+      'follow_hint_open_en'
+    );
   }
-  return `${cleanName} ơi, khách quen của quán luôn được ưu tiên thêm topping miễn phí nha!`;
+  return pickNonRepeatingVariant(
+    [
+      `${cleanName} ơi, khách quen của quán luôn được ưu tiên thêm topping miễn phí nha!`,
+      `${cleanName} nhớ nha, thành khách quen là được mở khóa full topping miễn phí mỗi ly luôn đó!`,
+      `Ghé chơi với quán lâu lâu thành khách quen đi ${cleanName}, topping gì quán cũng khao hết!`,
+    ],
+    'follow_hint_open_vi'
+  );
 }
 
-export function formatTtsFollowWelcomeMessage(nickname: string, language: Language): string {
+export function formatTtsFollowWelcomeMessage(
+  nickname: string,
+  language: Language,
+  alreadyUnlocked = false
+): string {
   const cleanName = sanitizeTtsNickname(nickname, language);
-  if (language === 'EN') {
-    return `Welcome Regular Guest ${cleanName}! Full toppings unlocked!`;
+  if (alreadyUnlocked) {
+    if (language === 'EN') {
+      return pickNonRepeatingVariant(
+        [
+          `${cleanName}, your full free toppings are already unlocked — order any drink with extra toppings anytime!`,
+          `Good news ${cleanName}! You already have all toppings unlocked at the bar, mix away!`,
+          `Checked for you ${cleanName}: full toppings are active on your account, go ahead and order!`,
+          `Hey ${cleanName}, your regular topping pass is already active — enjoy free toppings on every cup!`,
+        ],
+        'topping_already_unlocked_en'
+      );
+    }
+    return pickNonRepeatingVariant(
+      [
+        `Bạn ${cleanName} ơi, tài khoản của bạn đã được mở khóa sẵn full topping từ trước rồi nè, đặt món thả ga luôn nha!`,
+        `Mình kiểm tra rồi nha ${cleanName}: quyền full topping của bạn đang bật sẵn rồi đó, gọi thêm topping thoải mái nè!`,
+        `${cleanName} đã có sẵn đặc quyền mở khóa full topping rồi nha, cứ gõ tên món kèm topping mình làm liền!`,
+        `Xác nhận lại cho ${cleanName} nè: full topping miễn phí cho bạn vẫn đang mở sẵn luôn rồi nha!`,
+      ],
+      'topping_already_unlocked_vi'
+    );
   }
-  return `Chào mừng Khách Quen ${cleanName} nha! Quán đã mở full topping miễn phí rồi nè!`;
+
+  if (language === 'VI') {
+    const composedUnlock = composeDialogue(DIALOGUE_INTENT.TOPPING_UNLOCK, { name: cleanName });
+    if (composedUnlock) return composedUnlock;
+    return pickNonRepeatingVariant(
+      [
+        `Chúc mừng Khách Quen ${cleanName} nha! Mình vừa mở khóa full topping miễn phí riêng cho bạn rồi nè!`,
+        `Xong rồi nè ${cleanName} ơi! Toàn bộ topping của quán đã được mở khóa cho riêng bạn rồi đó!`,
+        `Ting ting! ${cleanName} vừa được mở khóa trọn bộ topping miễn phí để gọi món thả ga nha!`,
+        `Quán đã bật mở khóa full topping miễn phí cho tài khoản ${cleanName} rồi nha, chọn món liền đi nào!`,
+        `Tuyệt vời ${cleanName} ơi! Từ ly này trở đi bạn đã được mở khóa full topping miễn phí luôn rồi!`,
+        `Hoan hô ${cleanName}! Toàn bộ trân châu, thạch với kem cheese đã mở khóa cho riêng bạn rồi nè!`,
+      ],
+      'topping_unlock_vi'
+    );
+  }
+
+  return pickNonRepeatingVariant(
+    [
+      `Welcome Regular Guest ${cleanName}! All free toppings are now unlocked just for you!`,
+      `Yay ${cleanName}! Your personal full-topping pass is unlocked — order any drink you crave!`,
+      `Congratulations ${cleanName}! Every pearl, pudding, and cheese foam topping is unlocked for you now!`,
+      `Unlocked! ${cleanName}, you now get full free toppings on every cup at the bar!`,
+      `Boom! ${cleanName} just unlocked all free toppings! Drop your favorite drink and topping combo in chat!`,
+      `Awesome news ${cleanName}! Full toppings are officially unlocked for your orders now!`,
+    ],
+    'topping_unlock_en'
+  );
 }
 
 const GENERIC_TTS_FALLBACK_NAMES: Readonly<Record<Language, string>> = {
@@ -2504,8 +2644,57 @@ const GENERIC_TTS_FALLBACK_NAMES: Readonly<Record<Language, string>> = {
   EN: 'friend',
 };
 
-let lastJoinGreetingVariantIdx = -1;
-let lastFollowerJoinGreetingVariantIdx = -1;
+function formatCompactSpeechWithLimit(prefix: string, displayName: string, suffix: string, maxChars: number): string {
+  const full = `${prefix}${displayName}${suffix}`;
+  if (full.length <= maxChars) {
+    return full;
+  }
+  const availableNameChars = Math.max(3, maxChars - prefix.length - suffix.length - 1);
+  return `${prefix}${displayName.slice(0, availableNameChars).trim()}…${suffix}`;
+}
+
+export function formatToppingUnlockBubble(
+  nickname: string,
+  language: Language,
+  maxChars: number,
+  alreadyUnlocked = false
+): string {
+  const trimmed = nickname.trim();
+  const displayName = trimmed || (language === 'EN' ? 'friend' : 'bạn yêu');
+  if (alreadyUnlocked) {
+    const pairs: readonly [string, string][] =
+      language === 'EN'
+        ? [
+            ['All toppings ready for ', '! ✨'],
+            ['', ' already unlocked! 🧋'],
+            ['Free toppings active, ', '! 🎉'],
+          ]
+        : [
+            ['', ' đã mở sẵn full Topping! ✨'],
+            ['Full Topping sẵn sàng cho ', '! 🧋'],
+            ['', ' gọi Topping thả ga nha! 🎉'],
+          ];
+    const picked = pairs[Math.floor(Math.random() * pairs.length)];
+    return formatCompactSpeechWithLimit(picked[0], displayName, picked[1], maxChars);
+  }
+
+  const pairs: readonly [string, string][] =
+    language === 'EN'
+      ? [
+          ['Unlocked all toppings for ', '! 🎉'],
+          ['Full Topping pass for ', '! ✨'],
+          ['Yay ', ', free toppings unlocked! 🧋'],
+          ['Enjoy free toppings, ', '! 💖'],
+        ]
+      : [
+          ['Đã mở full Topping cho ', '! 🎉'],
+          ['Mở khóa Topping riêng cho ', '! ✨'],
+          ['Chúc mừng ', ' mở full Topping! 🧋'],
+          ['', ' được mở full Topping rồi! 💖'],
+        ];
+  const picked = pairs[Math.floor(Math.random() * pairs.length)];
+  return formatCompactSpeechWithLimit(picked[0], displayName, picked[1], maxChars);
+}
 
 export function formatTtsRoomJoinGreeting(
   nickname: string,
@@ -2519,6 +2708,11 @@ export function formatTtsRoomJoinGreeting(
   }
 
   if (isReturningFollower) {
+    if (language === 'VI') {
+      const composedFollower = composeDialogue(DIALOGUE_INTENT.GREETING_FOLLOWER, { name: cleanName });
+      if (composedFollower) return composedFollower;
+    }
+
     const followerVariants: readonly string[] =
       language === 'EN'
         ? [
@@ -2526,20 +2720,26 @@ export function formatTtsRoomJoinGreeting(
             `Hey ${cleanName}, so good to see a regular back in the live! Drop your favorite drink in chat!`,
             `Ooh ${cleanName} is back at the bar! Thanks for hanging out again, what can I brew for you?`,
             `Welcome back ${cleanName}! Always happy to see you here, comment any drink and I will make it now!`,
+            `Look who is back! Hey ${cleanName}, your regular free-topping pass is ready whenever you order!`,
+            `So happy to see ${cleanName} stop by again! Feel like milk tea, matcha, or salted coffee today?`,
+            `Hey hey ${cleanName}! A regular in the house makes the whole bar brighter, what are we shaking?`,
+            `Welcome back ${cleanName}, missed you at the counter! Type your favorite combo and I am right on it!`,
           ]
         : [
             `Ôi chào ${cleanName} quay lại quán nha! Hôm nay uống món tủ nào để mình pha liền nè!`,
             `Ơi người quen ${cleanName} ghé lại live rồi nè! Nhắn tên món yêu thích đi mình làm cho nha!`,
             `Chào mừng khách quen ${cleanName} trở lại quầy nha! Hôm nay đổi vị hay vẫn món cũ nè?`,
             `Aaaa thấy ${cleanName} vào xem rồi nha! Cảm ơn bạn luôn ủng hộ quán, thích uống gì cứ comment nha!`,
+            `Khách ruột ${cleanName} quay lại kìa! Full topping miễn phí luôn sẵn sàng chờ đơn của bạn nha!`,
+            `Thấy ${cleanName} ghé lại là quầy vui hẳn luôn á! Hôm nay bạn muốn uống thanh mát hay béo thơm nè?`,
+            `Chào bạn quen ${cleanName} trở lại live nha! Gõ tên món để mình ưu tiên lắc liền cho bạn nè!`,
+            `Mừng ${cleanName} ghé lại quán nhỏ tụi mình nha! Chúc bạn có khoảng thời gian xem live thật chill!`,
           ];
 
-    let idx = Math.floor(Math.random() * followerVariants.length);
-    if (followerVariants.length > 1 && idx === lastFollowerJoinGreetingVariantIdx) {
-      idx = (idx + 1) % followerVariants.length;
-    }
-    lastFollowerJoinGreetingVariantIdx = idx;
-    return followerVariants[idx];
+    return pickNonRepeatingVariant(
+      followerVariants,
+      `follower_join_greet_${language}`
+    );
   }
 
   if (language === 'VI') {
@@ -2554,23 +2754,24 @@ export function formatTtsRoomJoinGreeting(
           `Hey ${cleanName}, welcome to the drink bar! What are you craving today?`,
           `Hi ${cleanName}, glad you stopped by! Type any drink on the menu and I will brew it now!`,
           `Welcome ${cleanName}! My hands are free, comment your favorite drink anytime!`,
+          `Hello ${cleanName}! Grab a cozy seat at the bar and pick anything you like off the menu!`,
+          `Hey ${cleanName}, nice to meet you! Less ice, less sugar, or hot drinks are all ready to brew!`,
+          `Welcome to our little cafe ${cleanName}! Feel free to chat or call out your favorite drink!`,
+          `Hi ${cleanName}, thanks for dropping into the live! Let me shake up a refreshing cup for you!`,
         ]
       : [
           `Chào ${cleanName} mới ghé quán nha! Thích uống gì cứ comment mình pha liền nè!`,
           `Ơi chào ${cleanName} mới vào live nha! Nhắn tên món trên menu để mình làm cho nè!`,
           `Hoan nghênh ${cleanName} ghé quầy pha chế nha! Hôm nay bạn muốn uống trà sữa hay cà phê nè?`,
           `Chào mừng ${cleanName} nha! Quán đang rảnh tay, comment tên nước mình pha liền cho bạn luôn!`,
+          `Hi ${cleanName}, chào mừng tới tiệm nước nhỏ xinh nha! Cần ít đá hay ít đường cứ dặn mình nhé!`,
+          `A ${cleanName} mới vào xem nè, chào bạn thật to luôn! Ngồi chill cùng cả nhà nha!`,
         ];
 
-  let idx = Math.floor(Math.random() * variants.length);
-  if (variants.length > 1 && idx === lastJoinGreetingVariantIdx) {
-    idx = (idx + 1) % variants.length;
-  }
-  lastJoinGreetingVariantIdx = idx;
-  return variants[idx];
+  return pickNonRepeatingVariant(variants, `room_join_greet_${language}`);
 }
 
-/** 2–3 viewers who joined while the bar was busy, greeted in one line. */
+/** 2–3 viewers greeted together in one line. */
 export function formatTtsBatchGreeting(nicknames: readonly string[], language: Language): string {
   const cleanNames = nicknames.map((nickname) => sanitizeTtsNickname(nickname, language));
   if (language === 'VI') {
@@ -2578,18 +2779,63 @@ export function formatTtsBatchGreeting(nicknames: readonly string[], language: L
     if (composed) return composed;
   }
   const joined = language === 'EN' ? cleanNames.join(' and ') : cleanNames.join(' với ');
-  return language === 'EN'
-    ? pickNonRepeatingVariant(
-        [`Welcome in ${joined}! Drop a drink name in chat anytime!`, `Hi ${joined}, glad you stopped by the bar!`],
-        'batch_greeting_en'
-      )
-    : `Chào ${joined} cùng ghé quán nha!`;
+  if (language === 'EN') {
+    return pickNonRepeatingVariant(
+      [
+        `Welcome in ${joined}! Drop a drink name in chat anytime!`,
+        `Hi ${joined}, glad you stopped by the bar!`,
+        `Ooh a whole crew arrived! Welcome ${joined}, pick any drink off the menu!`,
+        `Hello ${joined}! Make yourselves comfortable and tell me what you want to drink!`,
+        `Hey ${joined}, so fun seeing you all drop in together!`,
+      ],
+      'batch_greeting_en'
+    );
+  }
+  return pickNonRepeatingVariant(
+    [
+      `Chào ${joined} cùng ghé quán nha!`,
+      `Ồ đông vui quá, chào ${joined} ghé quầy pha chế nè!`,
+      `Hello ${joined}, mỗi bạn chọn một ly yêu thích để mình pha cho nha!`,
+      `Mừng ${joined} cùng vào live nhé, chúc cả nhà xem live thật vui!`,
+    ],
+    'batch_greeting_vi'
+  );
 }
 
 /** A composed everyday question for a quiet room (Vietnamese), or null to use the fixed idle lines. */
 export function formatTtsAmbientChatter(language: Language): string | null {
   return language === 'VI' ? composeDialogue(DIALOGUE_INTENT.IDLE_AMBIENT) : null;
 }
+
+const JOIN_BUBBLE_PAIRS_VI: readonly [string, string][] = [
+  ['Chào ', ' nha! 👋'],
+  ['Hello ', ' ghé quán! ✨'],
+  ['Mừng ', ' mới vào! 🌸'],
+  ['Hi ', ', uống gì nè? 🧋'],
+  ['Chào ', ' nè! Chill nha ☕'],
+];
+
+const JOIN_BUBBLE_PAIRS_EN: readonly [string, string][] = [
+  ['Hi ', '! 👋'],
+  ['Welcome ', '! ✨'],
+  ['Hello ', ', drop a drink! 🧋'],
+  ['Hey ', ', glad you came! 🌸'],
+];
+
+const FOLLOWER_BUBBLE_PAIRS_VI: readonly [string, string][] = [
+  ['Mừng ', ' quay lại! 💛'],
+  ['Chào khách quen ', '! ✨'],
+  ['Ơi ', ' ghé lại nè! 🧋'],
+  ['Hello người quen ', '! 💖'],
+  ['Khách ruột ', ' tới rồi! 🌟'],
+];
+
+const FOLLOWER_BUBBLE_PAIRS_EN: readonly [string, string][] = [
+  ['Welcome back ', '! 💛'],
+  ['Hey regular ', '! ✨'],
+  ['So good to see ', '! 🧋'],
+  ['Our VIP regular ', '! 💖'],
+];
 
 export function formatJoinGreetingBubble(
   nickname: string,
@@ -2602,19 +2848,14 @@ export function formatJoinGreetingBubble(
   const followerFallbackName = language === 'EN' ? 'friend' : 'khách quen';
   const displayName = trimmed || (isReturningFollower ? followerFallbackName : fallbackName);
 
-  let prefix = language === 'EN' ? 'Hi ' : 'Chào ';
-  let suffix = language === 'EN' ? '! 👋' : ' nha! 👋';
-  if (isReturningFollower) {
-    prefix = language === 'EN' ? 'Welcome ' : 'Mừng ';
-    suffix = '! 💛';
+  let pool: readonly [string, string][];
+  if (language === 'EN') {
+    pool = isReturningFollower ? FOLLOWER_BUBBLE_PAIRS_EN : JOIN_BUBBLE_PAIRS_EN;
+  } else {
+    pool = isReturningFollower ? FOLLOWER_BUBBLE_PAIRS_VI : JOIN_BUBBLE_PAIRS_VI;
   }
-
-  const full = `${prefix}${displayName}${suffix}`;
-  if (full.length <= maxChars) {
-    return full;
-  }
-  const availableNameChars = Math.max(3, maxChars - prefix.length - suffix.length - 1);
-  return `${prefix}${displayName.slice(0, availableNameChars).trim()}…${suffix}`;
+  const [prefix, suffix] = pool[Math.floor(Math.random() * pool.length)];
+  return formatCompactSpeechWithLimit(prefix, displayName, suffix, maxChars);
 }
 
 const TTS_MISHAP_LINES: Readonly<Record<Language, Readonly<Record<MishapKind, (name: string) => string>>>> = {

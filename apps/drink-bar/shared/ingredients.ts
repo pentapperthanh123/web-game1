@@ -96,7 +96,7 @@ const RECIPE_CREAM_SPECS: Partial<Readonly<Record<RecipeId, RecipeCreamSpec>>> =
   strawberry_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
   mango_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
   custard_apple_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
-  coconut_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
+  blueberry_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
   sapodilla_smoothie: { ingredient: 'whipped_cream', style: 'swirl' },
 };
 

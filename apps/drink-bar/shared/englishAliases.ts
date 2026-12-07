@@ -40,7 +40,7 @@ export const ENGLISH_DRINK_ALIASES: Readonly<Partial<Record<RecipeId, readonly s
   strawberry_smoothie: ['strawberry smoothie'],
   mango_smoothie: ['mango smoothie', 'mango'],
   custard_apple_smoothie: ['soursop smoothie', 'custard apple smoothie', 'soursop'],
-  coconut_smoothie: ['coconut smoothie', 'coconut shake'],
+  blueberry_smoothie: ['blueberry smoothie', 'blueberry shake'],
   sapodilla_smoothie: ['sapodilla smoothie', 'sapodilla'],
   // ---- Juice ----
   blue_citrus: ['juice', 'orange juice', 'fresh orange juice', 'orange'],

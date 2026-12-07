@@ -41,6 +41,7 @@ export const DRINK_BAR_STORAGE_KEYS = {
   JOIN_GREETING: 'drink_bar_join_greeting_v1',
   FROG_MASCOT: 'drink_bar_frog_mascot_v1',
   THEME: DRINK_BAR_THEME_STORAGE_KEY,
+  LIVE_STATE_SNAPSHOT: 'drink_bar_live_state_v1',
 } as const;
 
 export const DEFAULT_TIKTOK_USERNAME = 'bap.daily.lifestyle99' as const;
@@ -740,6 +741,10 @@ export const GIFT_SHOW_EFFECT_RULES = {
   FLASH_DURATION_MS: 480,
   SPOTLIGHT_DURATION_MS: 3600,
   CROWD_CHEER_DURATION_MS: 4200,
+  ICON_RAIN_DURATION_MS: 3200,
+  ICON_RAIN_BASE_COUNT: 10,
+  ICON_RAIN_PER_RANK: 2,
+  ICON_RAIN_MAX_COUNT: 22,
   /** Reward rank (1-based) from which the whole waiting crowd cheers/waves together; rank 1 cheers only the donor. */
   CROWD_PARTY_MIN_RANK: 2,
 } as const;

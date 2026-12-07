@@ -28,6 +28,7 @@ import {
   formatTtsAmbientChatter,
   formatTtsShortOrderWithNameFallback,
   formatTtsShortReadyWithNameFallback,
+  formatTtsSleepyMessage,
   formatTtsStartBrewMessage,
   formatTtsSwitchFlavorMessage,
   formatTtsTop1ThroneChangedMessage,
@@ -291,7 +292,7 @@ class DrinkBarTtsEngine {
     this.enqueue({
       priority: PRIORITY_IDLE,
       slotKind: 'idle',
-      text: getMessages(language).ttsSleepyIdlePhrase,
+      text: formatTtsSleepyMessage(language),
       language,
       emotion: 'idle',
     });
@@ -665,14 +666,16 @@ class DrinkBarTtsEngine {
 
   public enqueueFollowWelcome(
     nickname: string,
-    language: Language = this.language
+    language: Language = this.language,
+    alreadyUnlocked = false
   ): void {
     if (!this.enabled) return;
-    const text = formatTtsFollowWelcomeMessage(nickname, language);
+    const text = formatTtsFollowWelcomeMessage(nickname, language, alreadyUnlocked);
     this.enqueue({
       priority: PRIORITY_ORDER_DELIVER,
       slotKind: 'order',
       text,
+      fallbackTexts: getBaristaPhrases(language, 'welcomeGeneric'),
       language,
     });
   }

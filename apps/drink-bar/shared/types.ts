@@ -76,7 +76,7 @@ export type RecipeId =
   | 'peach_soda'
   | 'kiwi_soda'
   | 'custard_apple_smoothie'
-  | 'coconut_smoothie'
+  | 'blueberry_smoothie'
   | 'sapodilla_smoothie'
   | 'pineapple_juice'
   | 'apple_juice'
@@ -228,7 +228,10 @@ export type DanceSfxKind =
   | 'dance_wobble_shake'
   | 'dance_meow'
   | 'dance_bubble_rub'
-  | 'dance_chop_thud';
+  | 'dance_chop_thud'
+  | 'dance_crowd_cheer'
+  | 'dance_crowd_applause'
+  | 'dance_party_horn';
 
 export type SfxKind =
   | 'cup_place'
@@ -247,6 +250,7 @@ export type SfxKind =
   | 'straw_insert'
   | 'chime'
   | 'signature'
+  | 'gift_chime'
   | 'chat_pop'
   | 'like_pop'
   | 'wake_pop'
@@ -419,6 +423,9 @@ export interface GuestBubble {
 export interface BartenderSpeech {
   text: string;
   expiresAt: number;
+  /** Donor identity when thanking a gift (renders the circular avatar inside the top banner). */
+  donorNickname?: string;
+  donorAvatarUrl?: string;
 }
 
 export interface InventorySlot {
@@ -471,6 +478,7 @@ export interface PendingDanceItem {
   isManual?: boolean;
   /** Gift dances: the donor (normalized user id); the Cupid arrow aims at them when they stand on the floor. */
   donorUserId?: string;
+  donorAvatarUrl?: string;
   createdAt: number;
 }
 
@@ -511,6 +519,8 @@ export interface GiftSpectacle {
   coins?: number;
   startedAt: number;
   until: number;
+  /** Remaining show ms frozen while the barista is dancing / preparing to dance. */
+  pausedRemainingMs?: number;
 }
 
 /** Recent gift arrival for stage micro-flash, donor spotlight toast and chibi crowd cheer (synced across stages). */
@@ -601,10 +611,14 @@ export interface DrinkBarLiveState {
   /** Hearts collected in the current like cycle (0 .. LIKE_CYCLE_MAX - 1). */
   heartGoalProgress?: number;
   turboUntil?: number;
+  /** Remaining turbo ms frozen while the barista is dancing / preparing to dance. */
+  turboPausedRemainingMs?: number;
   danceUntil: number;
   danceSource?: DanceSource;
   /** Donor of the gift dance playing now (normalized user id); null for like / Admin dances. */
   danceDonorUserId?: string | null;
+  /** Epoch until which a gift/manual dance is pre-activating while TTS speaks its thank-you line. */
+  pendingDanceSpeechUntil?: number;
   /** Orders served without a mishap since the last one (mishap cooldown). */
   ordersSinceMishap?: number;
   danceStartedAt: number;
@@ -725,6 +739,7 @@ export interface DrinkBarAdminActionPayload {
   /** Window sky: follow the clock (`auto`) or force a phase to test it (SET_WINDOW_TIME_MODE). */
   windowTimeMode?: WindowTimeMode;
   userId?: string;
+  nickname?: string;
   unlocked?: boolean;
 }
 
@@ -760,6 +775,11 @@ export type DrinkBarSyncMessage =
       pitchScale?: number;
       /** dance_jingle: planned dance length (whole routines). */
       danceDurationMs?: number;
+      timestamp: number;
+    }
+  | {
+      type: 'RELAY_GIFT_STINGER';
+      id: GiftStingerId;
       timestamp: number;
     }
   | {

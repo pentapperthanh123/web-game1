@@ -50,8 +50,8 @@ const STATIC_DEFAULT_SLIDES: readonly BulletinPair[] = [
     en: 'Type a drink in chat — less ice, less sugar, no ice available!',
   },
   {
-    vi: '🧋 Khách quen của quán luôn được thêm full topping miễn phí!',
-    en: 'Regular guests at the bar always enjoy free extra toppings!',
+    vi: '🧋 Khách quen của quán luôn được mở khóa full topping miễn phí cho từng ly!',
+    en: 'Regular guests unlock full free toppings on every cup they order!',
   },
   {
     vi: '👑 Chủ Quán Danh Dự: Đổi tên quán, khao topping & pha nhanh +25%!',
@@ -112,8 +112,8 @@ export function getDefaultBulletinSlides(activeMenuCategory: DrinkCategoryId): r
 export function buildBulletinUnlockPair(nickname: string): BulletinPair {
   const cleanName = nickname.trim() || 'Bạn';
   return {
-    vi: `🎉 Khách Quen ${cleanName} đã mở full Topping!`,
-    en: `Regular guest ${cleanName} unlocked all toppings!`,
+    vi: `🎉 Đã mở khóa full Topping cho ${cleanName}!`,
+    en: `Unlocked full Toppings for ${cleanName}!`,
   };
 }
 

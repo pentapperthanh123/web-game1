@@ -1,4 +1,5 @@
 import { DRINK_BAR_PALETTE, FINALE_FX } from '@shared/config';
+import type { RecipePipelineType } from '@shared/types';
 import {
   CUP_BOTTOM_HALF_W,
   CUP_BOTTOM_Y,
@@ -122,6 +123,140 @@ export function drawShowcaseSparkles(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  }
+  ctx.restore();
+}
+
+const SHOWCASE_AURA_PALETTE = {
+  SIGNATURE_HALO_INNER: 'rgba(255, 224, 120, 0.42)',
+  SIGNATURE_HALO_OUTER: 'rgba(255, 224, 120, 0)',
+  STEAM_COLOR: '#FFF6EA',
+  COFFEE_HEART: '#F48BA3',
+  SODA_BUBBLES: ['#70D6FF', '#FF7EB6', '#FFD166'] as readonly string[],
+  MIST_COLOR: '#EAF9FF',
+  CITRUS_DROPS: ['#FFD166', '#FF8FA3', '#A8E06C'] as readonly string[],
+} as const;
+
+function drawMiniShowcaseHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, color: string): void {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 0.35);
+  ctx.bezierCurveTo(cx - s * 0.65, cy - s * 0.2, cx - s * 0.35, cy - s * 0.8, cx, cy - s * 0.35);
+  ctx.bezierCurveTo(cx + s * 0.35, cy - s * 0.8, cx + s * 0.65, cy - s * 0.2, cx, cy + s * 0.35);
+  ctx.fill();
+}
+
+function drawCoffeeAromaShowcase(ctx: CanvasRenderingContext2D, cupCx: number, elapsedSec: number, isHot: boolean): void {
+  const count = isHot ? 4 : 3;
+  for (let i = 0; i < count; i += 1) {
+    const cycle = (elapsedSec * 0.85 + i * 0.28) % 1;
+    const alpha = Math.sin(cycle * Math.PI) * 0.72;
+    if (alpha <= 0.08) continue;
+    const baseX = cupCx + (i - (count - 1) * 0.5) * 14 + Math.sin(elapsedSec * 4 + i) * 3;
+    const baseY = CUP_TOP_Y - 10 - cycle * 26;
+    ctx.globalAlpha = alpha;
+    if (i === 1) {
+      drawMiniShowcaseHeart(ctx, baseX, baseY, 7.5, SHOWCASE_AURA_PALETTE.COFFEE_HEART);
+    } else {
+      ctx.strokeStyle = SHOWCASE_AURA_PALETTE.STEAM_COLOR;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(baseX, baseY + 6);
+      ctx.quadraticCurveTo(baseX - 4, baseY, baseX + 2, baseY - 6);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawSodaFizzShowcase(ctx: CanvasRenderingContext2D, cupCx: number, elapsedSec: number): void {
+  const colors = SHOWCASE_AURA_PALETTE.SODA_BUBBLES;
+  for (let i = 0; i < 6; i += 1) {
+    const cycle = (elapsedSec * 1.45 + i * 0.19) % 1;
+    const alpha = Math.sin(cycle * Math.PI) * 0.85;
+    if (alpha <= 0.08) continue;
+    const side = i % 2 === 0 ? -1 : 1;
+    const bx = cupCx + side * (CUP_TOP_HALF_W + 4 + (i % 3) * 5) + Math.sin(cycle * 6 + i) * 3;
+    const by = CUP_TOP_Y + 42 - cycle * 58;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.arc(bx, by, 2.2 + (i % 2) * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawChilledMistShowcase(ctx: CanvasRenderingContext2D, cupCx: number, elapsedSec: number): void {
+  for (let i = 0; i < 4; i += 1) {
+    const cycle = (elapsedSec * 0.7 + i * 0.25) % 1;
+    const alpha = Math.sin(cycle * Math.PI) * 0.55;
+    if (alpha <= 0.06) continue;
+    const side = i % 2 === 0 ? -1 : 1;
+    const mx = cupCx + side * (CUP_TOP_HALF_W + 6 + (i % 2) * 4);
+    const my = CUP_TOP_Y + 26 + i * 10 - cycle * 14;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = SHOWCASE_AURA_PALETTE.MIST_COLOR;
+    ctx.beginPath();
+    ctx.ellipse(mx, my, 7 + cycle * 4, 4 + cycle * 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawFruitSplashShowcase(ctx: CanvasRenderingContext2D, cupCx: number, elapsedSec: number): void {
+  const colors = SHOWCASE_AURA_PALETTE.CITRUS_DROPS;
+  for (let i = 0; i < 5; i += 1) {
+    const cycle = (elapsedSec * 1.25 + i * 0.2) % 1;
+    const alpha = Math.sin(cycle * Math.PI) * 0.85;
+    if (alpha <= 0.08) continue;
+    const angle = -Math.PI * 0.82 + (i / 4) * Math.PI * 0.64;
+    const dist = 24 + cycle * 18;
+    const dx = cupCx + Math.cos(angle) * dist;
+    const dy = CUP_TOP_Y + 6 + Math.sin(angle) * dist;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.arc(dx, dy, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Recipe-themed aura around a completed SHOWCASE cup (steam hearts, fizz bubbles, chilled mist, or citrus drops). */
+export function drawRecipeShowcaseAura(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  recipeType: RecipePipelineType,
+  isHot: boolean,
+  isSignature: boolean,
+  elapsedSec: number
+): void {
+  ctx.save();
+  if (isSignature) {
+    const pulse = 0.92 + 0.08 * Math.sin(elapsedSec * 4.5);
+    const halo = ctx.createRadialGradient(cupCx, CUP_TOP_Y + 34, 8, cupCx, CUP_TOP_Y + 34, 52 * pulse);
+    halo.addColorStop(0, SHOWCASE_AURA_PALETTE.SIGNATURE_HALO_INNER);
+    halo.addColorStop(1, SHOWCASE_AURA_PALETTE.SIGNATURE_HALO_OUTER);
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cupCx, CUP_TOP_Y + 34, 52 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  switch (recipeType) {
+    case 'coffee':
+    case 'cacao':
+      drawCoffeeAromaShowcase(ctx, cupCx, elapsedSec, isHot);
+      break;
+    case 'soda':
+      drawSodaFizzShowcase(ctx, cupCx, elapsedSec);
+      break;
+    case 'matcha':
+    case 'milktea_boba':
+      drawChilledMistShowcase(ctx, cupCx, elapsedSec);
+      break;
+    case 'fruit_tea':
+    case 'juice_smoothie':
+      drawFruitSplashShowcase(ctx, cupCx, elapsedSec);
+      break;
   }
   ctx.restore();
 }

@@ -39,6 +39,7 @@ import type {
   VipLeaderEntry,
   WeatherKind,
 } from '@shared/types';
+import { resolveCachedAvatarImage } from './avatarImageCache';
 import {
   clamp01,
   drawChibiFruitPiece,
@@ -46,6 +47,7 @@ import {
   drawMotionArcs,
   drawRealisticBobaShaker,
 } from './brewEffects';
+import { drawSunglasses } from './drawDanceEffects';
 import { drawFloatingHeart } from './drawDanceHands';
 import { drawFrogMascot } from './drawFrogMascot';
 import {
@@ -231,6 +233,8 @@ export interface BarEquipmentState {
   danceStyle: DanceStyle | null;
   danceBeatPulse: number;
   danceBeatPhase: number;
+  /** True while the barista has sunglasses on so frog & maneki-neko match the cool vibe. */
+  areMascotShadesOn: boolean;
   manekiExcitedProgress: number;
   hasQueuedGuests: boolean;
   vipLeaderboard?: VipLeaderEntry[];
@@ -292,6 +296,7 @@ const IDLE_EQUIPMENT_STATE: BarEquipmentState = {
   danceStyle: null,
   danceBeatPulse: 0,
   danceBeatPhase: 0,
+  areMascotShadesOn: false,
   manekiExcitedProgress: 0,
   hasQueuedGuests: false,
   vipLeaderboard: [],
@@ -972,39 +977,6 @@ function drawVipRibbon(
   ctx.fill();
 }
 
-interface CachedAvatarEntry {
-  img: HTMLImageElement;
-  status: 'loading' | 'ready' | 'error';
-}
-
-const VIP_AVATAR_CACHE = new Map<string, CachedAvatarEntry>();
-const MAX_VIP_AVATAR_CACHE = 24;
-
-function resolveVipAvatarImage(avatarUrl: string | undefined): HTMLImageElement | null {
-  if (!avatarUrl || typeof Image === 'undefined') return null;
-  const cached = VIP_AVATAR_CACHE.get(avatarUrl);
-  if (cached) {
-    return cached.status === 'ready' && cached.img.complete && cached.img.naturalWidth > 0
-      ? cached.img
-      : null;
-  }
-  if (VIP_AVATAR_CACHE.size >= MAX_VIP_AVATAR_CACHE) {
-    const oldestKey = VIP_AVATAR_CACHE.keys().next().value;
-    if (oldestKey) VIP_AVATAR_CACHE.delete(oldestKey);
-  }
-  const img = new Image();
-  const record: CachedAvatarEntry = { img, status: 'loading' };
-  VIP_AVATAR_CACHE.set(avatarUrl, record);
-  img.onload = () => {
-    record.status = 'ready';
-  };
-  img.onerror = () => {
-    record.status = 'error';
-  };
-  img.src = avatarUrl;
-  return null;
-}
-
 const VIP_POP_DURATION_SEC = 0.36;
 const vipSlotTracker: Record<VipRank, { userId: string; totalCoins: number; popStartSec: number }> = {
   1: { userId: '', totalCoins: 0, popStartSec: -10 },
@@ -1080,7 +1052,7 @@ function drawVipAvatarBadge(
     ctx.arc(cx, cy + r * 0.68, r * 0.56, Math.PI, 0, false);
     ctx.fill();
   } else {
-    const avatarImg = resolveVipAvatarImage(entry.avatarUrl);
+    const avatarImg = resolveCachedAvatarImage(entry.avatarUrl);
     if (avatarImg) {
       ctx.save();
       ctx.beginPath();
@@ -2386,7 +2358,8 @@ export function drawBarCounter(
       equip.frogCheer,
       equip.frogCupidHit,
       theme.slots.characterHat,
-      theme.slots.characterNeck
+      theme.slots.characterNeck,
+      equip.areMascotShadesOn
     );
   }
 
@@ -2401,7 +2374,8 @@ export function drawBarCounter(
     equip.danceBeatPhase,
     equip.catCupidHitT,
     theme.slots.characterHat,
-    theme.slots.characterNeck
+    theme.slots.characterNeck,
+    equip.areMascotShadesOn
   );
 
   // 4. Cozy pastel floor welcome mat beneath waiting customer lanes
@@ -3178,6 +3152,11 @@ function drawCounterEspressoMachine(
   ctx.restore();
 }
 
+const MANEKI_NEKO_SHADES = {
+  OFFSET_Y: -35.0,
+  SCALE: 0.42,
+} as const;
+
 function drawManekiNeko(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -3189,7 +3168,8 @@ function drawManekiNeko(
   danceBeatPhase: number,
   cupidHitT: number,
   hatVariant: ThemeCharacterHatVariant = 'none',
-  neckVariant: ThemeCharacterNeckVariant = 'none'
+  neckVariant: ThemeCharacterNeckVariant = 'none',
+  hasShades = false
 ): void {
   const isExcited = excitedProgress > 0.01;
   const isDancing = danceStyle !== null;
@@ -3363,6 +3343,11 @@ function drawManekiNeko(
     const pulse = 1 + Math.sin(cupidHitT * Math.PI * 10) * 0.12;
     drawFloatingHeart(ctx, -6, -32.5, 3.4 * pulse, '#FF5E7E');
     drawFloatingHeart(ctx, 6, -32.5, 3.4 * pulse, '#FF5E7E');
+  } else if (hasShades) {
+    ctx.save();
+    ctx.translate(0, MANEKI_NEKO_SHADES.OFFSET_Y);
+    drawSunglasses(ctx, MANEKI_NEKO_SHADES.SCALE);
+    ctx.restore();
   } else if (isExcited) {
     ctx.beginPath();
     ctx.arc(-6, -32.2, 2.7, Math.PI * 1.12, Math.PI * 1.88, false);
@@ -5126,7 +5111,8 @@ export function drawFlanCup(
   cx: number,
   baseY: number,
   tiltRad: number,
-  scale = 1
+  scale = 1,
+  isEmpty = false
 ): void {
   ctx.save();
   ctx.translate(cx, baseY);
@@ -5144,11 +5130,13 @@ export function drawFlanCup(
   ctx.fillStyle = 'rgba(255, 253, 249, 0.92)';
   ctx.fill();
   ctx.stroke();
-  roundedRectPath(ctx, -4.2, -8, 8.4, 7.4, 1.8);
-  ctx.fillStyle = TOPPING_SWATCH.egg_pudding.fill;
-  ctx.fill();
-  ctx.fillStyle = TOPPING_SWATCH.egg_pudding.shade;
-  ctx.fillRect(-4.2, -8.4, 8.4, 2.4);
+  if (!isEmpty) {
+    roundedRectPath(ctx, -4.2, -8, 8.4, 7.4, 1.8);
+    ctx.fillStyle = TOPPING_SWATCH.egg_pudding.fill;
+    ctx.fill();
+    ctx.fillStyle = TOPPING_SWATCH.egg_pudding.shade;
+    ctx.fillRect(-4.2, -8.4, 8.4, 2.4);
+  }
   ctx.restore();
 }
 

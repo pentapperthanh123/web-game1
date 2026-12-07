@@ -15,9 +15,11 @@ import type { DanceStyle, GiftStingerId, GiftTier, SfxKind } from './types';
 const MIC_DUCK_FACTOR = 0.25;
 const CHAT_THROTTLE_MS = 140;
 const LIKE_THROTTLE_MS = 180;
+const GIFT_CHIME_THROTTLE_MS = 320;
 const DANCE_SFX_THROTTLE_MS = 70;
 const AMBIENT_THROTTLE_MS = 650;
 const SHAKER_THROTTLE_MS = 460;
+const GIFT_CHIME_NOTES: readonly number[] = [783.99, 987.77, 1174.66, 1567.98];
 
 type UnlockListener = (unlocked: boolean) => void;
 
@@ -962,7 +964,7 @@ export class WebAudioSoundEngine {
     if (this.samplesPreloadStarted || typeof fetch === 'undefined') return;
     this.samplesPreloadStarted = true;
     for (const entry of DANCE_CATALOG) {
-      if (!entry.musicFile) continue;
+      if (!entry.isActive || !entry.musicFile) continue;
       void fetch(entry.musicFile)
         .then((res) => {
           const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -1009,17 +1011,17 @@ export class WebAudioSoundEngine {
    * one of a higher (or the same) rank that is still playing; a lower one playing is faded out. The lowest
    * sting (sparkle) repeats at most every GIFT_STINGER_RULES.SAME_RANK_THROTTLE_MS. Muted with the music.
    */
-  public playGiftStinger(id: GiftStingerId): void {
-    if (this.hostAudioSuspended || !this.musicEnabled) return;
+  public playGiftStinger(id: GiftStingerId): boolean {
+    if (this.hostAudioSuspended || !this.musicEnabled) return true;
     const ctx = this.ensureRunningContext();
-    if (!ctx || !this.musicGain) return;
+    if (!ctx || !this.musicGain) return false;
     const spec = GIFT_STINGERS[id];
     const now = ctx.currentTime;
     const playing = this.activeStinger && now < this.activeStinger.endsAtCtxSec ? this.activeStinger : null;
-    if (playing && spec.rank <= playing.rank) return;
+    if (playing && spec.rank <= playing.rank) return true;
     if (id === 'sparkle') {
       const nowMs = Date.now();
-      if (nowMs - this.lastSparkleStingerAtMs < GIFT_STINGER_RULES.SAME_RANK_THROTTLE_MS) return;
+      if (nowMs - this.lastSparkleStingerAtMs < GIFT_STINGER_RULES.SAME_RANK_THROTTLE_MS) return true;
       this.lastSparkleStingerAtMs = nowMs;
     }
     if (playing) {
@@ -1030,7 +1032,7 @@ export class WebAudioSoundEngine {
     const buffer = this.stingerBuffers.get(id);
     if (!buffer) {
       this.playSignatureFanfare(ctx);
-      return;
+      return true;
     }
     const source = ctx.createBufferSource();
     const gain = ctx.createGain();
@@ -1046,6 +1048,7 @@ export class WebAudioSoundEngine {
     const endsAtCtxSec = now + buffer.duration;
     this.activeStinger = { rank: spec.rank, endsAtCtxSec, gain };
     this.duckMusicUnderStinger(now, endsAtCtxSec);
+    return true;
   }
 
   /** Dance track and BGM dip to MUSIC_DUCK_GAIN for the sting and come back as it ends. */
@@ -1224,6 +1227,9 @@ export class WebAudioSoundEngine {
       case 'signature':
         if (!this.playSample(ctx, 'chime', true)) this.playCompletionChime(ctx);
         this.playSignatureFanfare(ctx);
+        break;
+      case 'gift_chime':
+        if (!this.shouldThrottle(kind, GIFT_CHIME_THROTTLE_MS)) this.playGiftChime(ctx);
         break;
       case 'chat_pop':
         if (!this.shouldThrottle(kind, CHAT_THROTTLE_MS)) this.playChatPop(ctx);
@@ -1655,6 +1661,12 @@ export class WebAudioSoundEngine {
     // Grand VIP Signature fanfare
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
     this.playArpeggioNotes(ctx, now, notes, 0.065, 0.36, 0.52, true);
+  }
+
+  /** Crisp ascending coin chime played immediately when a small gift lands (without overlapping stingers). */
+  private playGiftChime(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    this.playArpeggioNotes(ctx, now, GIFT_CHIME_NOTES, 0.05, 0.24, 0.34, true);
   }
 
   private playChatPop(ctx: AudioContext): void {

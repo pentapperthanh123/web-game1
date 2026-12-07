@@ -5,7 +5,7 @@ import { getMessages } from '@shared/i18n';
 import { FLAVOR_SHOT_MAP } from '@shared/flavors';
 import { getRecipeCreamSpec } from '@shared/ingredients';
 import { isMishapHolding } from '@shared/mishaps';
-import { resolveCupPearls, TOPPING_SWATCH } from '@shared/toppings';
+import { resolveCupBottomToppings, resolveCupPearls, resolveCupSinkingJellies, TOPPING_SWATCH } from '@shared/toppings';
 import {
   drinkUsesShaker,
   formatBrewStepBadge,
@@ -29,22 +29,33 @@ import {
   clamp01,
   computeLiquidFillSnapshot,
   type LiquidFillSnapshot,
+  type PourPhysicsState,
+  type ScoopMotionState,
   CUP1_CX,
   CUP2_CX,
   CUP_BOTTOM_HALF_W,
   CUP_BOTTOM_Y,
   CUP_CORNER_R,
+  CUP_DROP_ANCHORS,
   CUP_HEIGHT,
   CREAM_APPLY_START_PROGRESS,
   TOP_TOPPING_LAND_PROGRESS,
+  TOP_TOPPING_SCOOP_END_PROGRESS,
+  TOP_TOPPING_SCOOP_START_PROGRESS,
   CUP_PICKUP_END_PROGRESS,
   CUP_TOP_HALF_W,
   CUP_TOP_Y,
+  buildCupInnerDropClipPath,
   drawRisingSteamWisps,
+  fillScoopMotionOut,
+  resolveActiveCupPourPhysics,
   resolveCreamApplyEndProgress,
   resolveCreamGrowRatio,
-  resolveMainPourEndProgress,
+  resolveOverCupReleaseAnchor,
+  resolveScoopBatchDropT,
+  resolveShakerToolPrepEnd,
   resolveStirBlend,
+  SCOOP_TIMING,
   LID_PICKUP_END_PROGRESS,
   LID_SNAP_END_PROGRESS,
   LID_SNAP_MOMENT_PROGRESS,
@@ -72,6 +83,7 @@ import { drawEnhancedFizzBubbles, drawMilkSwirlClouds } from './pourFx';
 import { drawUnderCupNamePill } from './cupNameSticker';
 import {
   drawCupAndLidShineSweep,
+  drawRecipeShowcaseAura,
   drawShowcaseSparkles,
   resolveLidPopOffsetY,
   resolveShowcaseRockRad,
@@ -86,6 +98,26 @@ const SHOWCASE_SLIDE_Y_PX = 28;
 const SHOWCASE_SCALE_BONUS = 0.06;
 const FRUIT_GARNISH_LAND_PROGRESS = 79.5;
 const FRIDGE_GARNISH_LAND_PROGRESS = 81;
+const CUP_DROP_CLIP_CEILING_PX = 38;
+const ICE_BATCH_THRESHOLD = 4;
+
+const reusableCupPourPhysics: PourPhysicsState = {
+  tiltFactor: 0,
+  streamHeadT: 0,
+  streamTailT: 0,
+  fillRatio: 0,
+  isStreamHittingSurface: false,
+};
+
+const reusableCupScoopMotion: ScoopMotionState = {
+  batchIndex: 0,
+  batchCount: 1,
+  stepProgress: 0,
+  cycleT: 0,
+  carryT: 0,
+  tipFactor: 0,
+  isLoaded: false,
+};
 
 export function computeShowcaseSlideFactor(drink: ActiveDrink | null): number {
   if (!drink || drink.phase !== 'SHOWCASE') {
@@ -290,23 +322,23 @@ function drawDrinkCupAtStation(
     drawSparkleAura(ctx, cupCx, elapsedSec, drink.isSignature);
   }
 
-  // 3. Glass backdrop tint (clean take-away silhouette, zero side handle)
+  // 3. Glass backdrop tint & open cup back rim (so dropping ice/toppings/streams pass inside cup mouth!)
   buildCupInteriorPath(ctx, cupCx);
   ctx.fillStyle = 'rgba(255, 253, 249, 0.48)';
   ctx.fill();
+  if (progress < LID_PICKUP_END_PROGRESS) {
+    drawOpenCupBackRim(ctx, cupCx);
+  }
 
-  // 4. Clipped liquid layers, persistent buoyant ice cubes (if ordered with ice) & thai_tea-only boba pearls
+  // 4. Liquid layers clipped strictly inside interior glass silhouette
+  const pourPhase = RECIPE_BREW_PHASES[drink.recipeId].find((p) => p.action === 'pour_mix');
+  const pourPhysics = resolveActiveCupPourPhysics(drink.recipeId, progress, reusableCupPourPhysics);
+  const isPourHittingDrink = drink.phase === 'BREWING' && pourPhysics.isStreamHittingSurface;
+  const iceSwayPx = isPourHittingDrink ? CUP_FX.ICE_SWAY_PX : 0;
+
   ctx.save();
   buildCupInteriorPath(ctx, cupCx);
   ctx.clip();
-
-  const pourPhase = RECIPE_BREW_PHASES[drink.recipeId].find((p) => p.action === 'pour_mix');
-  const isPourHittingDrink =
-    drink.phase === 'BREWING' &&
-    Boolean(pourPhase) &&
-    progress >= (pourPhase?.minProgress ?? 0) &&
-    progress < resolveMainPourEndProgress(drink.recipeId);
-  const iceSwayPx = isPourHittingDrink ? CUP_FX.ICE_SWAY_PX : 0;
 
   const liquidSurfaceY = drawLiquidLayersByRecipe(
     ctx,
@@ -341,21 +373,32 @@ function drawDrinkCupAtStation(
     drawFlavorPureeLayer(ctx, cupCx, liquidSurfaceY, FLAVOR_SHOT_MAP[drink.flavorShot].pureeColor, elapsedSec);
   }
 
-  // Depth shading and a lit surface over the liquid (ice, pearls and foam sit on top of it)
+  // Depth shading, fresh juice wall slices/pulp/foam, and lit surface (all clipped cleanly inside glass walls)
   drawLiquidDepthAndSurface(ctx, cupCx, liquidSurfaceY);
+  if (recipe.decorStyle) {
+    drawJuiceInsideDecor(ctx, cupCx, liquidSurfaceY, recipe.decorStyle, progress, elapsedSec);
+  }
+  ctx.restore();
 
-  // Pearls sink to the cup floor; shaker drinks start scooping pearls while the shaker machine runs.
+  // 5. Dropping & interior contents (ice, sinking pearls/jellies, sugar coat, foam):
+  // visible above rim while falling from scoopAnchor, and tightly clipped inside cup walls below CUP_TOP_Y
+  ctx.save();
+  buildCupInnerDropClipPath(ctx, cupCx, CUP_TOP_Y - CUP_DROP_CLIP_CEILING_PX, 1.5);
+  ctx.clip();
+
   const isShakerOrder = drinkUsesShaker(drink);
-  const basePearlStart = resolvePearlScoopWindow(drink.recipeId)[0];
-  const pearlScoopStart = isShakerOrder
-    ? Math.min(basePearlStart, resolveShakerMachineStartProgress(drink.recipeId))
-    : basePearlStart;
-  const cupPearls = resolveCupPearls(Boolean(recipe.hasBoba) && !drink.noBuiltInPearls, drink.toppings);
-  const pearls = progress >= pearlScoopStart + 1 ? cupPearls : NO_PEARLS;
-  // Ice waits for the pearl scoop whenever the cup gets pearls (built-in or as a topping)
-  const reserveBottomForToppings = cupPearls.length > 0;
+  const [basePearlStart, basePearlEnd] = resolvePearlScoopWindow(drink.recipeId);
+  const hasBuiltInBoba = Boolean(recipe.hasBoba) && !drink.noBuiltInPearls;
+  const isToppingForgotten = drink.mishap?.kind === 'forgot_topping' && isMishapHolding(drink);
+  const effectiveToppings = isToppingForgotten ? [] : drink.toppings;
+  const cupPearls = resolveCupPearls(hasBuiltInBoba, effectiveToppings);
+  const cupJellies = resolveCupSinkingJellies(effectiveToppings);
+  const allOrderedBottomToppings = resolveCupBottomToppings(hasBuiltInBoba, drink.toppings);
+  const activeBottomToppings = [...cupPearls, ...cupJellies];
+  const reserveBottomForToppings = allOrderedBottomToppings.length > 0;
+  const hasLiquidYet = liquidSurfaceY < CUP_BOTTOM_Y - 2.5;
 
-  // Keep ice cubes floating cleanly through P3 -> P4 -> P5 -> SHOWCASE (whenever iceLevel !== 'NONE')
+  // Keep ice cubes dropping from scoopAnchor & floating buoyantly with liquidSurfaceY
   drawIceDropAndFloatingCubes(
     ctx,
     cupCx,
@@ -370,11 +413,25 @@ function drawDrinkCupAtStation(
     isShakerOrder
   );
 
-  // One mixed pearl pile: with several pearl kinds the colors interleave like a real mixed cup
-  const hasLiquidYet = progress >= 60;
-  const toppingAlpha = clamp01((progress - (pearlScoopStart + 1)) / 4);
-  if (toppingAlpha > 0.05 && pearls.length > 0) {
-    drawBobaPearls(ctx, cupCx, liquidSurfaceY, elapsedSec, toppingAlpha, hasLiquidYet, pearls, isPourHittingDrink);
+  // Sinking bottom toppings (black/white/golden pearls & pudding/coffee jellies)
+  if (activeBottomToppings.length > 0) {
+    drawBottomSinkingToppings(
+      ctx,
+      cupCx,
+      drink.recipeId,
+      progress,
+      basePearlStart,
+      basePearlEnd,
+      liquidSurfaceY,
+      elapsedSec,
+      hasLiquidYet,
+      cupPearls,
+      cupJellies,
+      isPourHittingDrink,
+      isShakerOrder,
+      drink.iceLevel !== 'NONE',
+      drink.phase === 'SHOWCASE'
+    );
   }
 
   // Brown-sugar coat sits on the cup wall, so it reads in front of the milk and pearls
@@ -462,18 +519,11 @@ function drawDrinkCupAtStation(
     );
   }
 
-  // 6c. Fresh juice interior decor: inside-wall slices, floating seeds/pulp, and bubbly pressed foam
-  if (recipe.decorStyle) {
-    drawJuiceInsideDecor(ctx, cupCx, liquidSurfaceY, recipe.decorStyle, progress, elapsedSec);
-  }
-
-  // 6b. Jelly cubes & flan sit on top of the drink, spooned in after the pour (84–87.5%) just before the lid.
-  //     A "forgot topping" mishap keeps them out until the barista scoops them in.
-  const topJellies = JELLY_TOPPINGS.filter((id) => drink.toppings.includes(id));
+  // 6b. Floating flan (bánh flan) drops gently from tilted flan cup onto exact liquidSurfaceY (84–87.5%) before the lid.
   const hasTopFlan = drink.toppings.includes('egg_pudding');
-  const isToppingForgotten = drink.mishap?.kind === 'forgot_topping' && isMishapHolding(drink);
+  const isNoelTopForgotten = drink.mishap?.kind === 'forgot_topping' && isMishapHolding(drink);
   // Noel theme: cups with toppings get a whipped cream cap + festive sprinkles (on the recipe's own cream if any)
-  if (isNoelDecor && drink.toppings.length > 0 && progress >= TOP_TOPPING_LAND_PROGRESS && !isToppingForgotten) {
+  if (isNoelDecor && drink.toppings.length > 0 && progress >= TOP_TOPPING_LAND_PROGRESS && !isNoelTopForgotten) {
     const noelAlpha = drink.phase === 'SHOWCASE' ? 1 : clamp01((progress - TOP_TOPPING_LAND_PROGRESS) / TOP_TOPPING_FADE_PROGRESS);
     const noelCreamLift = usePlushCream
       ? TOP_TOPPING_CREAM_REST_PX * (CREAM_SWIRL_MIN_SCALE + (1 - CREAM_SWIRL_MIN_SCALE) * creamGrow)
@@ -481,12 +531,10 @@ function drawDrinkCupAtStation(
     const noelSurfaceY = Math.max(CUP_TOP_Y + 5, liquidSurfaceY + 1) - noelCreamLift;
     drawNoelToppingCream(ctx, cupCx, noelSurfaceY, cupHalfWidthAt(noelSurfaceY), noelAlpha, !usePlushCream);
   }
-  if ((topJellies.length > 0 || hasTopFlan) && progress >= TOP_TOPPING_LAND_PROGRESS && !isToppingForgotten) {
-    const topAlpha = drink.phase === 'SHOWCASE' ? 1 : clamp01((progress - TOP_TOPPING_LAND_PROGRESS) / TOP_TOPPING_FADE_PROGRESS);
-    // On a whipped / cheese cream swirl the toppings rest on its middle tier (same scale as drawCreamSwirl)
+  if (hasTopFlan && !isNoelTopForgotten && (drink.phase === 'SHOWCASE' || progress >= TOP_TOPPING_SCOOP_START_PROGRESS)) {
     const creamLift = usePlushCream ? TOP_TOPPING_CREAM_REST_PX * (CREAM_SWIRL_MIN_SCALE + (1 - CREAM_SWIRL_MIN_SCALE) * creamGrow) : 0;
     const topBaseY = Math.max(CUP_TOP_Y + 5, liquidSurfaceY + 3) - creamLift;
-    drawTopToppings(ctx, cupCx, topBaseY, topJellies, hasTopFlan, topAlpha, elapsedSec);
+    drawFloatingTopFlan(ctx, cupCx, topBaseY, progress, drink.phase === 'SHOWCASE', elapsedSec);
   }
 
   // 7. Fresh fruit garnish (or juice-specific rim & dome-safe top decor)
@@ -570,7 +618,7 @@ function drawDrinkCupAtStation(
       }
     }
   } else {
-    drawOpenCupRim(ctx, cupCx);
+    drawOpenCupFrontRim(ctx, cupCx);
     drawRimLight(ctx, cupCx);
   }
 
@@ -579,6 +627,14 @@ function drawDrinkCupAtStation(
     drawCupAndLidShineSweep(ctx, cupCx, clamp01((progress - 94) / 6));
   }
   if (drink.phase === 'SHOWCASE' && !hideProgressPill) {
+    drawRecipeShowcaseAura(
+      ctx,
+      cupCx,
+      recipe.recipeType,
+      Boolean(drink.isHot),
+      Boolean(drink.isSignature),
+      elapsedSec
+    );
     drawShowcaseSparkles(ctx, cupCx, elapsedSec);
   }
 
@@ -593,12 +649,25 @@ function drawDrinkCupAtStation(
   ctx.restore();
 }
 
-function drawOpenCupRim(ctx: CanvasRenderingContext2D, cupCx: number): void {
+function drawOpenCupBackRim(ctx: CanvasRenderingContext2D, cupCx: number): void {
   ctx.save();
   ctx.beginPath();
   ctx.ellipse(cupCx, CUP_TOP_Y, CUP_TOP_HALF_W, 4.2, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(255, 253, 249, 0.22)';
   ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(cupCx, CUP_TOP_Y, CUP_TOP_HALF_W, 4.2, 0, Math.PI, Math.PI * 2);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawOpenCupFrontRim(ctx: CanvasRenderingContext2D, cupCx: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cupCx, CUP_TOP_Y, CUP_TOP_HALF_W, 4.2, 0, 0, Math.PI);
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
   ctx.stroke();
@@ -1185,7 +1254,22 @@ function computeTaperedMaxIceX(cubeY: number, cubeSize: number): number {
   return Math.max(4, wallHalfW - cornerMargin);
 }
 
-const NO_PEARLS: readonly ToppingId[] = [];
+function drawFloatingImpactRipple(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  surfaceY: number,
+  radius: number,
+  alpha: number
+): void {
+  if (alpha <= 0.04) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(x, surfaceY, radius, radius * 0.34, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.restore();
+}
 
 function drawIceDropAndFloatingCubes(
   ctx: CanvasRenderingContext2D,
@@ -1203,93 +1287,164 @@ function drawIceDropAndFloatingCubes(
   const cubeCount = resolveIceCubeCount(iceLevel);
   if (cubeCount <= 0) return;
 
+  // Coconut coffee blends ice in the shaker during step 1, then pours chilled coconut foam at 60..70%
+  if (recipeId === 'coconut_coffee') {
+    if (progress < 62) return;
+  }
+
   const phases = RECIPE_BREW_PHASES[recipeId];
   const icePhase = phases.find((p) => p.action === 'add_ice');
-  let iceStart = reserveBottomForBoba
+  const postBobaIceStart = reserveBottomForBoba
     ? resolvePearlScoopWindow(recipeId)[1]
     : (icePhase?.minProgress ?? 42);
+  const iceEnd = recipeId === 'coconut_coffee' ? 70 : (icePhase?.maxProgress ?? 56);
+  const shakerStart = isShakerOrder ? resolveShakerMachineStartProgress(recipeId) : postBobaIceStart;
+  const shakerToolPrepEnd = isShakerOrder ? resolveShakerToolPrepEnd(recipeId) : postBobaIceStart;
+  let shakerIceStart = postBobaIceStart;
   if (isShakerOrder) {
-    const shakerStart = resolveShakerMachineStartProgress(recipeId);
-    const shakerIceStart = reserveBottomForBoba ? (shakerStart + 42) * 0.5 : shakerStart;
-    iceStart = Math.min(iceStart, shakerIceStart);
+    shakerIceStart = reserveBottomForBoba ? (shakerStart + shakerToolPrepEnd) * 0.5 : shakerStart;
   }
-  const iceEnd = icePhase?.maxProgress ?? 56;
 
-  // Ice appears once dropping starts (iceStart) and STAYS floating smoothly through pouring, sealing, and finished cup!
-  if (progress < iceStart) {
+  let earliestIceStart = postBobaIceStart;
+  if (isShakerOrder) {
+    earliestIceStart = shakerIceStart;
+  } else if (recipeId === 'coconut_coffee') {
+    earliestIceStart = 62;
+  }
+
+  if (progress < earliestIceStart) {
     return;
   }
 
   const cupSeed = getCupSeed(cupOrderId);
   const seedBaseFrac = seededIceUnit(cupSeed, 0, 0);
-  const isDroppingPhase = progress < iceEnd;
-  const phaseProgress = clamp01((progress - iceStart) / Math.max(1, iceEnd - iceStart));
-
-  const floorOffset = reserveBottomForBoba ? 18 : 7;
+  const floorOffset = reserveBottomForBoba ? 20 : 7;
   const cupFloorY = CUP_BOTTOM_Y - floorOffset;
   const liquidDepth = Math.max(0, CUP_BOTTOM_Y - liquidSurfaceY);
-  const buoyancyBlend = clamp01((liquidDepth - 10) / 20);
+  const buoyancyBlend = clamp01((liquidDepth - 8) / 20);
+  const batchCount = cubeCount >= ICE_BATCH_THRESHOLD ? 2 : 1;
+  const scoopAnchor = resolveOverCupReleaseAnchor('ice');
+  const stepProgress = clamp01(
+    (progress - postBobaIceStart) / Math.max(0.5, iceEnd - postBobaIceStart)
+  );
+  const shakerStepProgress = isShakerOrder
+    ? clamp01((progress - shakerIceStart) / Math.max(0.5, shakerToolPrepEnd - shakerIceStart))
+    : 0;
 
   for (let i = 0; i < cubeCount; i += 1) {
-    // Proportionate cube scale for sleek 68px cup: 6.6px .. 7.5px with rounded corners
     const size = 6.6 + seededIceUnit(cupSeed, i, 4) * 0.9;
     const half = size * 0.5;
     const rot = (seededIceUnit(cupSeed, i, 3) - 0.5) * 0.72;
 
     const goldenU = ((seedBaseFrac + i * 0.6180339887) % 1) * 2 - 1;
     const jitterX = (seededIceUnit(cupSeed, i, 1) - 0.5) * 0.14;
-    const normX = Math.max(-0.88, Math.min(0.88, goldenU * 0.82 + jitterX));
+    const normX = Math.max(-0.86, Math.min(0.86, goldenU * 0.8 + jitterX));
 
     const jitterY = (seededIceUnit(cupSeed, i, 2) - 0.5) * 0.28;
     const depthFrac = clamp01((i + 0.35 + jitterY) / Math.max(1, cubeCount));
 
-    const minBuoyantY = Math.max(CUP_TOP_Y + half + 5, liquidSurfaceY + size * 0.72 + 2);
-    const maxSafeY = Math.min(cupFloorY - size * 0.5, minBuoyantY + Math.min(liquidDepth * 0.65, 26));
-    const floatingSpan = Math.max(6, maxSafeY - minBuoyantY);
+    const absoluteMaxY = cupFloorY - half;
+    const clampedMinBuoyantY = Math.min(
+      absoluteMaxY,
+      Math.max(CUP_TOP_Y + half + 5, liquidSurfaceY + size * 0.72 + 2)
+    );
+    const maxSafeY = Math.min(absoluteMaxY, clampedMinBuoyantY + Math.min(liquidDepth * 0.65, 26));
+    const floatingSpan = Math.max(0, maxSafeY - clampedMinBuoyantY);
 
     const dryPileY = Math.max(
       CUP_TOP_Y + 10,
       cupFloorY - size * 0.55 - (1 - depthFrac) * Math.min(16, cubeCount * 1.6)
     );
-    const buoyantY = minBuoyantY + depthFrac * floatingSpan;
+    const buoyantY = clampedMinBuoyantY + depthFrac * floatingSpan;
 
     let cubeY = dryPileY * (1 - buoyancyBlend) + buoyantY * buoyancyBlend;
     const bobOffset =
       Math.sin(elapsedSec * 2.2 + i * 1.4 + seedBaseFrac * 6.28) * (0.65 * buoyancyBlend);
-    cubeY = Math.max(minBuoyantY, Math.min(maxSafeY, cubeY + bobOffset));
+    cubeY = Math.max(CUP_TOP_Y + half + 4, Math.min(absoluteMaxY, cubeY + bobOffset));
+    if (buoyancyBlend > 0.05) {
+      const smoothMinY = dryPileY * (1 - buoyancyBlend) + clampedMinBuoyantY * buoyancyBlend;
+      const smoothMaxY = absoluteMaxY * (1 - buoyancyBlend) + maxSafeY * buoyancyBlend;
+      cubeY = Math.max(smoothMinY, Math.min(smoothMaxY, cubeY));
+    }
+    let cubeX = cupCx + normX * computeTaperedMaxIceX(cubeY, size);
+    let isInAirDrop = false;
 
-    if (isDroppingPhase) {
-      const cubeStart = (i / cubeCount) * 0.64;
-      const rawLocalT = clamp01((phaseProgress - cubeStart) / 0.36);
-      const localT = i === 0 ? Math.max(0.05, rawLocalT) : rawLocalT;
-      if (localT <= 0.01) {
-        continue;
-      }
-      const targetY = dryPileY;
-      const startY = CUP_TOP_Y - 8;
-      if (localT < 0.75) {
-        const fallT = localT / 0.75;
-        cubeY = startY + (targetY - startY) * (fallT * fallT);
+    const batchIdx = i % batchCount;
+    let rawBatchDropT = 1;
+    if (recipeId === 'coconut_coffee') {
+      rawBatchDropT = clamp01((progress - 62) / 6);
+    } else if (isShakerOrder) {
+      if (batchIdx === 0) {
+        rawBatchDropT =
+          progress >= shakerToolPrepEnd
+            ? 1
+            : resolveScoopBatchDropT(shakerStepProgress, 0, 1);
       } else {
-        const bounceT = (localT - 0.75) / 0.25;
-        const bounceOffset = Math.sin(bounceT * Math.PI) * 4.2 * (1 - bounceT);
+        rawBatchDropT =
+          progress < postBobaIceStart
+            ? -1
+            : resolveScoopBatchDropT(stepProgress, 0, 1);
+      }
+    } else {
+      fillScoopMotionOut(progress, postBobaIceStart, iceEnd, batchCount, reusableCupScoopMotion);
+      rawBatchDropT = resolveScoopBatchDropT(reusableCupScoopMotion.stepProgress, batchIdx, batchCount);
+    }
+
+    if (rawBatchDropT < 0) {
+      continue;
+    }
+
+    // Intra-batch micro stagger so cubes peel crisply out of the tilted scoop mouth
+    const intraIndex = Math.floor(i / batchCount);
+    const staggerDelay = intraIndex * 0.14;
+    const localT = clamp01((rawBatchDropT - staggerDelay) / Math.max(0.4, 1 - staggerDelay));
+    if (localT <= 0.01) {
+      continue;
+    }
+
+    if (localT < 1) {
+      isInAirDrop = true;
+      const targetY = dryPileY * (1 - buoyancyBlend) + buoyantY * buoyancyBlend;
+      const targetMaxX = computeTaperedMaxIceX(targetY, size);
+      const settledX = cupCx + normX * targetMaxX;
+      const startX = scoopAnchor.x + (intraIndex - 0.5) * 3;
+      const startY = scoopAnchor.y;
+
+      if (localT < 0.72) {
+        const fallT = localT / 0.72;
+        const gravT = fallT * fallT;
+        cubeX = startX + (settledX - startX) * fallT;
+        cubeY = startY + (targetY - startY) * gravT;
+      } else {
+        const bounceT = (localT - 0.72) / 0.28;
+        const bounceAmp = buoyancyBlend > 0.3 ? 2.6 : 4.2;
+        const bounceOffset = Math.sin(bounceT * Math.PI) * bounceAmp * (1 - bounceT);
+        cubeX = settledX;
         cubeY = targetY - bounceOffset;
+        if (buoyancyBlend > 0.3 && bounceT < 0.65) {
+          drawFloatingImpactRipple(
+            ctx,
+            settledX,
+            liquidSurfaceY,
+            3.5 + bounceT * 7.5,
+            (1 - bounceT / 0.65) * 0.68
+          );
+        }
       }
     }
 
     const maxSafeX = computeTaperedMaxIceX(cubeY, size);
-    const clampedOx = normX * maxSafeX;
+    cubeX = Math.max(cupCx - maxSafeX, Math.min(cupCx + maxSafeX, cubeX));
 
-    const sway = swayPx > 0 ? Math.sin(elapsedSec * 9 + i * 1.9) * swayPx : 0;
+    const sway = !isInAirDrop && swayPx > 0 ? Math.sin(elapsedSec * 9 + i * 1.9) * swayPx : 0;
     ctx.save();
-    ctx.translate(cupCx + clampedOx + sway, cubeY);
-    ctx.rotate(rot + sway * 0.12);
+    ctx.translate(cubeX + sway, cubeY);
+    ctx.rotate(rot + (isInAirDrop ? (1 - localT) * 0.45 : sway * 0.12));
     roundedRectPath(ctx, -half, -half, size, size, 2.2);
-    // Crystal look: clearer once submerged so the drink colour shines through, with a brighter hit on top
-    ctx.fillStyle = isDroppingPhase ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.34)';
+    ctx.fillStyle = isInAirDrop ? 'rgba(255, 255, 255, 0.78)' : 'rgba(255, 255, 255, 0.34)';
     ctx.fill();
     ctx.lineWidth = 1.15;
-    ctx.strokeStyle = isDroppingPhase ? 'rgba(59, 40, 32, 0.42)' : 'rgba(59, 40, 32, 0.26)';
+    ctx.strokeStyle = isInAirDrop ? 'rgba(59, 40, 32, 0.44)' : 'rgba(59, 40, 32, 0.26)';
     ctx.stroke();
 
     ctx.beginPath();
@@ -1299,7 +1454,7 @@ function drawIceDropAndFloatingCubes(
     ctx.lineWidth = 1.2;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
     ctx.stroke();
-    // Tiny glint on the opposite corner
+
     ctx.beginPath();
     ctx.arc(half - 1.8, half - 1.8, 0.7, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
@@ -1344,136 +1499,289 @@ function drawWavyLiquidBand(
   ctx.stroke();
 }
 
-// Naturally scattered black boba pearl positions scaled to ~70% cup [offsetX, offsetYFromBottom, radius]
+// Bottom-settled pearl bed stacked neatly inside lower cup walls [offsetX, offsetYFromBottom, radius]
 const BOBA_PEARL_LAYOUT: readonly (readonly [number, number, number])[] = [
-  [-10, -7, 3.3],
-  [1, -6.5, 3.4],
-  [11, -8, 3.2],
-  [-12, -17, 3.2],
-  [-2, -16, 3.4],
-  [8, -19, 3.3],
-  [-8, -27, 3.3],
-  [4, -28, 3.2],
-  [14, -30, 3.0],
-  [-13, -37, 3.1],
-  [-1, -39, 3.2],
-  [9, -41, 3.1],
-  [-10, -49, 3.0],
-  [2, -51, 3.1],
-  [13, -54, 2.9],
+  [-11, -5.8, 3.2],
+  [-3.8, -5.6, 3.3],
+  [3.6, -5.8, 3.3],
+  [10.8, -6.2, 3.1],
+  [-9.5, -11.4, 3.2],
+  [-1.5, -11.2, 3.3],
+  [6.4, -11.8, 3.2],
+  [12.2, -13.2, 3.0],
+  [-11.8, -17.0, 3.1],
+  [-4.2, -17.2, 3.2],
+  [3.8, -17.6, 3.1],
+  [9.6, -19.2, 3.0],
 ];
 
-function drawBobaPearls(
-  ctx: CanvasRenderingContext2D,
-  cupCx: number,
-  liquidSurfaceY: number,
-  elapsedSec: number,
-  alpha: number,
-  hasLiquidYet: boolean,
-  pearlKinds: readonly ToppingId[],
-  isPourHittingDrink = false
-): void {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  const visibleCount = hasLiquidYet ? BOBA_PEARL_LAYOUT.length : 6;
-  for (let i = 0; i < visibleCount; i += 1) {
-    const [ox, dy, r] = BOBA_PEARL_LAYOUT[i];
-    const py = CUP_BOTTOM_Y + dy;
-    if (hasLiquidYet && py < liquidSurfaceY + 6) {
-      continue;
-    }
-    const baseBounce = hasLiquidYet ? Math.sin(elapsedSec * 2.8 + i * 1.15) * 0.65 : 0;
-    const impactFactor = isPourHittingDrink && Math.abs(ox) < 9 ? Math.max(0, Math.sin(elapsedSec * 12 + i * 1.7)) : 0;
-    const bounce = baseBounce - impactFactor * POUR_FX.BOBA_POUR_BOUNCE_PX;
-    const px = cupCx + ox;
-    ctx.beginPath();
-    ctx.arc(px, py + bounce, r, 0, Math.PI * 2);
-    ctx.fillStyle = TOPPING_SWATCH[pearlKinds[i % pearlKinds.length]].fill;
-    ctx.fill();
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-    ctx.stroke();
+// Sinking jelly cubes nestled in the lower cup bed [offsetX, offsetYFromBottom, rotation]
+const BOTTOM_JELLY_LAYOUT: readonly (readonly [number, number, number])[] = [
+  [-9.5, -7.2, 0.16],
+  [0.5, -7.8, -0.14],
+  [9.8, -7.5, 0.2],
+  [-5.5, -14.8, -0.18],
+  [5.2, -15.2, 0.14],
+  [-10.5, -20.5, 0.12],
+  [0.2, -21.2, -0.1],
+];
 
-    ctx.beginPath();
-    ctx.arc(px - 0.9, py + bounce - 0.9, 0.95, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-    ctx.fill();
+const BOTTOM_JELLY_SIZE = 6.2;
+
+function resolveBottomToppingItemDropT(
+  progress: number,
+  recipeId: RecipeId,
+  baseStart: number,
+  baseEnd: number,
+  itemBatch: number,
+  batchCount: number,
+  isShakerOrder: boolean,
+  hasIce: boolean
+): number {
+  if (progress >= baseEnd) return 1;
+  if (!isShakerOrder) {
+    const stepProgress = clamp01((progress - baseStart) / Math.max(0.5, baseEnd - baseStart));
+    return resolveScoopBatchDropT(stepProgress, itemBatch, batchCount);
   }
-  ctx.restore();
+  const shakerStart = resolveShakerMachineStartProgress(recipeId);
+  const shakerToolPrepEnd = resolveShakerToolPrepEnd(recipeId);
+  const shakerBottomEnd = hasIce ? (shakerStart + shakerToolPrepEnd) * 0.5 : shakerToolPrepEnd;
+  if (itemBatch === 0) {
+    if (progress < shakerStart) return -1;
+    if (progress >= shakerBottomEnd) return 1;
+    const shakerProgress = clamp01((progress - shakerStart) / Math.max(0.5, shakerBottomEnd - shakerStart));
+    return resolveScoopBatchDropT(shakerProgress, 0, 1);
+  }
+  if (progress < baseStart) return -1;
+  const remainingBatches = Math.max(1, batchCount - 1);
+  const postStep = clamp01((progress - baseStart) / Math.max(0.5, baseEnd - baseStart));
+  return resolveScoopBatchDropT(postStep, Math.min(remainingBatches - 1, itemBatch - 1), remainingBatches);
 }
 
-/** Jelly toppings: soft cubes piled on top of the drink, each in its own swatch color. */
-const JELLY_TOPPINGS: readonly ToppingId[] = ['pudding_jelly', 'coffee_jelly'];
+function drawBottomSinkingToppings(
+  ctx: CanvasRenderingContext2D,
+  cupCx: number,
+  recipeId: RecipeId,
+  progress: number,
+  baseStart: number,
+  baseEnd: number,
+  liquidSurfaceY: number,
+  elapsedSec: number,
+  hasLiquidYet: boolean,
+  pearlKinds: readonly ToppingId[],
+  jellyKinds: readonly ToppingId[],
+  isPourHittingDrink: boolean,
+  isShakerOrder: boolean,
+  hasIce: boolean,
+  isShowcase: boolean
+): void {
+  const totalKinds = pearlKinds.length + jellyKinds.length;
+  if (totalKinds <= 0) return;
+
+  const batchCount = totalKinds >= 2 ? totalKinds : 2;
+  const ladleAnchor = resolveOverCupReleaseAnchor('ladle');
+
+  ctx.save();
+
+  // 1. Sinking boba pearls (black / white / golden)
+  if (pearlKinds.length > 0) {
+    for (let i = 0; i < BOBA_PEARL_LAYOUT.length; i += 1) {
+      const [ox, dy, r] = BOBA_PEARL_LAYOUT[i];
+      const settledX = cupCx + ox;
+      const settledY = CUP_BOTTOM_Y + dy;
+
+      let localT = 1;
+      if (!isShowcase) {
+        const kindSlot = pearlKinds.length >= 2 ? (i % pearlKinds.length) : 0;
+        const itemBatch = totalKinds === 1 ? (i % 2) : kindSlot;
+        const batchDropT = resolveBottomToppingItemDropT(
+          progress,
+          recipeId,
+          baseStart,
+          baseEnd,
+          itemBatch,
+          batchCount,
+          isShakerOrder,
+          hasIce
+        );
+        if (batchDropT < 0) continue;
+        const intraIdx = Math.floor(i / batchCount);
+        const stagger = intraIdx * 0.08;
+        localT = clamp01((batchDropT - stagger) / Math.max(0.35, 1 - stagger));
+        if (localT <= 0.01) continue;
+      }
+
+      let px = settledX;
+      let py = settledY;
+      if (localT < 1) {
+        const startX = ladleAnchor.x + ((i % 3) - 1) * 2.5;
+        const startY = ladleAnchor.y;
+        const gravFrac = localT < 0.8 ? Math.pow(localT / 0.8, 1.55) : 1;
+        px = startX + (settledX - startX) * Math.min(1, localT / 0.78);
+        py = startY + (settledY - startY) * gravFrac;
+        if (localT >= 0.8) {
+          const bounceT = (localT - 0.8) / 0.2;
+          py -= Math.sin(bounceT * Math.PI) * 2.4 * (1 - bounceT);
+        } else if (hasLiquidYet && Math.abs(py - liquidSurfaceY) < 4) {
+          drawFloatingImpactRipple(ctx, px, liquidSurfaceY, 4.5, 0.55);
+        }
+      } else {
+        const baseBounce = hasLiquidYet ? Math.sin(elapsedSec * 2.8 + i * 1.15) * 0.45 : 0;
+        const impactFactor =
+          isPourHittingDrink && Math.abs(ox) < 9 ? Math.max(0, Math.sin(elapsedSec * 12 + i * 1.7)) : 0;
+        py += baseBounce - impactFactor * POUR_FX.BOBA_POUR_BOUNCE_PX;
+      }
+
+      const kind = pearlKinds[i % pearlKinds.length];
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = TOPPING_SWATCH[kind].fill;
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(px - 0.9, py - 0.9, 0.95, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.fill();
+    }
+  }
+
+  // 2. Sinking jelly cubes (pudding_jelly / coffee_jelly)
+  if (jellyKinds.length > 0) {
+    const half = BOTTOM_JELLY_SIZE * 0.5;
+    const baseJellyOffsetY = pearlKinds.length > 0 ? -5.5 : 0;
+    for (let i = 0; i < BOTTOM_JELLY_LAYOUT.length; i += 1) {
+      const [ox, dy, rot] = BOTTOM_JELLY_LAYOUT[i];
+      const settledX = cupCx + ox;
+      const settledY = CUP_BOTTOM_Y + dy + baseJellyOffsetY;
+
+      let localT = 1;
+      if (!isShowcase) {
+        const kindSlot = pearlKinds.length + (i % jellyKinds.length);
+        const itemBatch = totalKinds === 1 ? (i % 2) : kindSlot;
+        const batchDropT = resolveBottomToppingItemDropT(
+          progress,
+          recipeId,
+          baseStart,
+          baseEnd,
+          itemBatch,
+          batchCount,
+          isShakerOrder,
+          hasIce
+        );
+        if (batchDropT < 0) continue;
+        const intraIdx = Math.floor(i / Math.max(1, batchCount));
+        const stagger = intraIdx * 0.09;
+        localT = clamp01((batchDropT - stagger) / Math.max(0.35, 1 - stagger));
+        if (localT <= 0.01) continue;
+      }
+
+      let jx = settledX;
+      let jy = settledY;
+      let jRot = rot;
+      if (localT < 1) {
+        const startX = ladleAnchor.x + ((i % 3) - 1) * 2.5;
+        const startY = ladleAnchor.y;
+        const gravFrac = localT < 0.8 ? Math.pow(localT / 0.8, 1.55) : 1;
+        jx = startX + (settledX - startX) * Math.min(1, localT / 0.78);
+        jy = startY + (settledY - startY) * gravFrac;
+        jRot = rot + (1 - localT) * 0.6;
+        if (localT >= 0.8) {
+          const bounceT = (localT - 0.8) / 0.2;
+          jy -= Math.sin(bounceT * Math.PI) * 2.4 * (1 - bounceT);
+        } else if (hasLiquidYet && Math.abs(jy - liquidSurfaceY) < 4) {
+          drawFloatingImpactRipple(ctx, jx, liquidSurfaceY, 4.5, 0.55);
+        }
+      } else {
+        const baseBounce = hasLiquidYet ? Math.sin(elapsedSec * 2.5 + i * 1.3) * 0.4 : 0;
+        const impactFactor =
+          isPourHittingDrink && Math.abs(ox) < 9 ? Math.max(0, Math.sin(elapsedSec * 12 + i * 1.5)) : 0;
+        jy += baseBounce - impactFactor * (POUR_FX.BOBA_POUR_BOUNCE_PX * 0.8);
+      }
+
+      const kind = jellyKinds[i % jellyKinds.length];
+      const { fill, shade } = TOPPING_SWATCH[kind];
+      ctx.save();
+      ctx.translate(jx, jy);
+      ctx.rotate(jRot);
+      roundedRectPath(ctx, -half, -half, BOTTOM_JELLY_SIZE, BOTTOM_JELLY_SIZE, 1.8);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
+      ctx.stroke();
+      ctx.fillStyle = shade;
+      ctx.fillRect(-half + 0.8, half - 1.8, BOTTOM_JELLY_SIZE - 1.6, 1.2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.fillRect(-half + 1.0, -half + 1.0, 1.3, 1.8);
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+}
 
 const TOP_TOPPING_FADE_PROGRESS = 1.2;
 /** Height of the cream swirl's middle tier (unscaled); top toppings rest there. */
 const TOP_TOPPING_CREAM_REST_PX = 21;
 const CREAM_SWIRL_MIN_SCALE = 0.35;
-const TOP_JELLY_SIZE = 7;
 const TOP_FLAN_W = 24;
 const TOP_FLAN_H = 13;
 
-/** [x offset, y offset above the base, rotation] — jelly pile around the flan, or heaped in the middle without one. */
-const TOP_JELLY_WITH_FLAN: readonly (readonly [number, number, number])[] = [
-  [-16, -2, 0.15],
-  [16, -2, -0.12],
-  [-12.5, -8, -0.2],
-  [12.5, -8, 0.22],
-  [-19, 3, 0.1],
-  [19, 3, -0.1],
-];
-const TOP_JELLY_HEAP: readonly (readonly [number, number, number])[] = [
-  [-13, -1, 0.15],
-  [-4.5, -1.5, -0.1],
-  [4.5, -1, 0.12],
-  [13, -1.5, -0.15],
-  [-8.5, -8, -0.2],
-  [0.5, -8.5, 0.1],
-  [9, -8, 0.2],
-  [-3.5, -15, 0.12],
-  [5, -15.5, -0.15],
-];
-
-/** Jelly cubes (alternating jelly kinds) and an optional flan sitting on the drink surface. */
-function drawTopToppings(
+/** Floating caramel flan dropped gently from the tilted flan cup directly onto `liquidSurfaceY`. */
+function drawFloatingTopFlan(
   ctx: CanvasRenderingContext2D,
   cupCx: number,
   baseY: number,
-  jellies: readonly ToppingId[],
-  hasFlan: boolean,
-  alpha: number,
+  progress: number,
+  isShowcase: boolean,
   elapsedSec: number
 ): void {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  // Freshly dropped toppings settle with a tiny bounce
-  const settle = (1 - alpha) * -6;
-  if (jellies.length > 0) {
-    const layout = hasFlan ? TOP_JELLY_WITH_FLAN : TOP_JELLY_HEAP;
-    const half = TOP_JELLY_SIZE * 0.5;
-    for (let i = 0; i < layout.length; i += 1) {
-      const [ox, oy, rot] = layout[i];
-      const { fill, shade } = TOPPING_SWATCH[jellies[i % jellies.length]];
-      const wobble = Math.sin(elapsedSec * 2.4 + i * 1.3) * 0.35;
-      ctx.save();
-      ctx.translate(cupCx + ox, baseY + oy + wobble + settle);
-      ctx.rotate(rot);
-      roundedRectPath(ctx, -half, -half, TOP_JELLY_SIZE, TOP_JELLY_SIZE, 2);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = DRINK_BAR_PALETTE.OUTLINE;
-      ctx.stroke();
-      ctx.fillStyle = shade;
-      ctx.fillRect(-half + 0.9, half - 2, TOP_JELLY_SIZE - 1.8, 1.3);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.fillRect(-half + 1.2, -half + 1.2, 1.4, 2.1);
-      ctx.restore();
+  if (!isShowcase && progress < TOP_TOPPING_SCOOP_START_PROGRESS) return;
+
+  const beatT = isShowcase
+    ? 1
+    : clamp01(
+        (progress - TOP_TOPPING_SCOOP_START_PROGRESS) /
+          Math.max(0.5, TOP_TOPPING_SCOOP_END_PROGRESS - TOP_TOPPING_SCOOP_START_PROGRESS)
+      );
+
+  if (beatT < SCOOP_TIMING.RELEASE_T) {
+    return;
+  }
+
+  const dropT = isShowcase
+    ? 1
+    : clamp01((beatT - SCOOP_TIMING.RELEASE_T) / (0.9 - SCOOP_TIMING.RELEASE_T));
+  const releaseX = CUP_DROP_ANCHORS.FLAN_HOVER_X - 2;
+  const releaseY = CUP_DROP_ANCHORS.FLAN_HOVER_Y + 6;
+  const targetY = baseY + 2;
+
+  let flanX = cupCx;
+  let flanY = targetY;
+  let squash = 0;
+
+  if (dropT < 1) {
+    const fallFrac = dropT < 0.78 ? Math.pow(dropT / 0.78, 1.6) : 1;
+    flanX = releaseX + (cupCx - releaseX) * Math.min(1, dropT / 0.72);
+    flanY = releaseY + (targetY - releaseY) * fallFrac;
+    if (dropT >= 0.78) {
+      const bounceU = (dropT - 0.78) / 0.22;
+      flanY -= Math.sin(bounceU * Math.PI) * 2.5 * (1 - bounceU);
+      squash = Math.sin(bounceU * Math.PI * 1.5) * 0.1 * (1 - bounceU);
     }
   }
-  if (hasFlan) {
-    drawEggPudding(ctx, cupCx, baseY + 2 + settle, TOP_FLAN_W, TOP_FLAN_H, elapsedSec);
+
+  ctx.save();
+  buildCupInnerDropClipPath(ctx, cupCx, CUP_TOP_Y - CUP_DROP_CLIP_CEILING_PX, 0.6);
+  ctx.clip();
+  ctx.translate(flanX, flanY);
+  if (squash !== 0) {
+    ctx.scale(1 + squash, 1 - squash * 0.85);
   }
+  drawEggPudding(ctx, 0, 0, TOP_FLAN_W, TOP_FLAN_H, elapsedSec);
   ctx.restore();
 }
 
@@ -1803,10 +2111,13 @@ function drawJuiceInsideDecor(
   progress: number,
   elapsedSec: number
 ): void {
-  if (progress >= 60) {
+  const liquidDepth = CUP_BOTTOM_Y - surfaceY;
+  if (liquidDepth >= 24) {
     if (decor.insideWallSlices && decor.insideWallSlices !== 'none') {
-      drawJuiceWallSlice(ctx, cupCx - CUP_TOP_HALF_W + 2, surfaceY + 22, decor.insideWallSlices, false);
-      drawJuiceWallSlice(ctx, cupCx + CUP_TOP_HALF_W - 2, surfaceY + 34, decor.insideWallSlices, true);
+      const leftY = Math.min(CUP_BOTTOM_Y - 14, surfaceY + 18);
+      const rightY = Math.min(CUP_BOTTOM_Y - 12, surfaceY + 28);
+      drawJuiceWallSlice(ctx, cupCx - cupHalfWidthAt(leftY) + 1.5, leftY, decor.insideWallSlices, false);
+      drawJuiceWallSlice(ctx, cupCx + cupHalfWidthAt(rightY) - 1.5, rightY, decor.insideWallSlices, true);
     }
     if (decor.floatingBits && decor.floatingBits !== 'none') {
       drawJuiceFloatingBits(ctx, cupCx, surfaceY, decor.floatingBits, elapsedSec);

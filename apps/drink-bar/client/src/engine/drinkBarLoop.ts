@@ -35,7 +35,7 @@ import { drinkBarTts } from '../services/ttsEngine';
 import { useDrinkBarStore } from '../store/drinkBarStore';
 import { IdleAutoOrderDirector, type IdleAutoOrderContext } from './idleAutoOrder';
 import { IDLE_DIRECTOR_RULES } from '@shared/config';
-import { isFlanFetching, resolveCupPearls, resolveFlanFetchT } from '@shared/toppings';
+import { isFlanFetching, resolveFlanFetchT } from '@shared/toppings';
 import { getRecipeCreamSpec } from '@shared/ingredients';
 import {
   clamp01,
@@ -47,6 +47,7 @@ import {
   CUP_HEIGHT,
   LID_PICKUP_END_PROGRESS,
   LID_SNAP_MOMENT_PROGRESS,
+  resolveActiveCupPourPhysics,
   resolveCreamApplyEndProgress,
   resolveCreamBeat,
   resolveMainPourEndProgress,
@@ -82,6 +83,7 @@ import {
   isTopToppingScoopSubstep,
   isFlanTripCupTaken,
   isFlanTripDoorOpen,
+  resolveBottomScoopState,
   resolveFlanFetchStandX,
   resolveTopScoopBeat,
   isMatchaGrabSubstep,
@@ -115,7 +117,7 @@ import {
   type FrogDanceInput,
 } from './frogMascotState';
 import { DanceSfxDirector } from './danceSfxDirector';
-import { DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from '@shared/danceCatalog';
+import { DANCE_BEATS_PER_COUNT, DANCE_CATALOG_MAP, DANCE_CUES, getDanceRoutineMs } from '@shared/danceCatalog';
 import { drinkParticles, type CupStationId } from './particlePool';
 import { drawGiftComboBadge } from './drawGiftCombo';
 import {
@@ -126,6 +128,7 @@ import {
   isPartySpectacleActive,
   resolveGiftShakeOffset,
 } from './drawGiftSpectacle';
+import { drawGiftIconRain } from './giftIconRain';
 
 /** The 1000-heart like dance gets pastel party lights on the wall. */
 const SOFT_LIKE_DANCE_STYLE = 'heart_sway' as const;
@@ -374,6 +377,7 @@ export class DrinkBarCanvasLoop {
     danceStyle: null,
     danceBeatPulse: 0,
     danceBeatPhase: 0,
+    areMascotShadesOn: false,
     manekiExcitedProgress: 0,
     hasQueuedGuests: false,
     showVipLeaderboard: true,
@@ -733,6 +737,7 @@ export class DrinkBarCanvasLoop {
     this.equipmentState.danceStyle = isDancing ? state.danceStyle : null;
     this.equipmentState.danceBeatPulse = isDancing ? danceMotion.beatPulse : 0;
     this.equipmentState.danceBeatPhase = isDancing ? danceMotion.beatPhase : 0;
+    this.equipmentState.areMascotShadesOn = isDancing && danceMotion.face === 'shades';
     const excitedRemainingMs = Math.max(0, state.manekiExcitedUntil - nowEpoch);
     const isPettingNeko = currentIdlePhase === 'PET_NEKO';
     const baseExcited = isPettingNeko
@@ -895,11 +900,10 @@ export class DrinkBarCanvasLoop {
         primary.phase === 'BREWING' &&
         Boolean(primary.flanFetch) &&
         (flanFetchT >= 0 ? isFlanTripCupTaken(flanFetchT) : primary.progress < TOP_TOPPING_LAND_PROGRESS);
-      // Topping-tray compartment in use: pearls during the pearl scoop, jellies during the top scoop
+      // Topping-tray compartment in use: active bottom topping during bottom scoop, or flan/cream scoop in step 5
       let trayTopping: ToppingId | null = null;
       if (!isPausedForDance && isBobaScoopSubstep(primary)) {
-        trayTopping =
-          resolveCupPearls(Boolean(primaryRecipe.hasBoba) && !primary.noBuiltInPearls, primary.toppings)[0] ?? null;
+        trayTopping = resolveBottomScoopState(primary);
       } else if (!isPausedForDance && isTopToppingScoopSubstep(primary)) {
         const beatTopping = resolveTopScoopBeat(primary).topping;
         trayTopping = beatTopping === 'egg_pudding' ? null : beatTopping;
@@ -1079,8 +1083,9 @@ export class DrinkBarCanvasLoop {
     // Layer 6: Fixed-pool particles (<= 60)
     drinkParticles.draw(ctx);
 
-    // Layer 7: big-gift party confetti in front of everything
+    // Layer 7: big-gift party confetti & real gift icon rain in front of everything
     drawGiftSpectacleConfetti(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
+    drawGiftIconRain(ctx, state.lastGiftEvent, nowEpoch);
     drawGiftSpectacleFrame(ctx, state.giftSpectacle, nowEpoch, this.elapsedSec);
   }
 
@@ -1143,6 +1148,9 @@ export class DrinkBarCanvasLoop {
     }
 
     const cx = BARISTA_CENTER_X + dance.swayX;
+    if (isNewBeat) {
+      this.emitUniversalBeatNotesAndFinale(dance, cx);
+    }
     if (dance.style === 'heart_sway') {
       // No hearts while the heart breaks: the broken heart effect owns that count
       if (!isNewBeat || dance.poseCount === DANCE_CUES.CUPID.BREAK_COUNT) return;
@@ -1348,6 +1356,46 @@ export class DrinkBarCanvasLoop {
     }
   }
 
+  private emitUniversalBeatNotesAndFinale(dance: DanceMotion, cx: number): void {
+    const entry = DANCE_CATALOG_MAP[dance.style];
+    const colors = entry.accentColors;
+
+    if (dance.beatIndex % DANCE_BEATS_PER_COUNT === 0) {
+      const side = (Math.floor(dance.beatIndex / DANCE_BEATS_PER_COUNT) % 2 === 0 ? -1 : 1);
+      const color = colors[dance.beatIndex % colors.length];
+      drinkParticles.spawnDanceParticle(
+        'note',
+        cx + side * (42 + Math.random() * 14),
+        436 + (Math.random() - 0.5) * 14,
+        side * (10 + Math.random() * 12),
+        -(34 + Math.random() * 16),
+        7.5 + Math.random() * 2,
+        1.05,
+        color
+      );
+    }
+
+    const routineCounts = Math.max(4, Math.round(entry.routineBeats / DANCE_BEATS_PER_COUNT));
+    const absCount = Math.floor(dance.beatIndex / DANCE_BEATS_PER_COUNT);
+    const isFinaleBeat = dance.beatIndex % DANCE_BEATS_PER_COUNT === 0 && absCount % routineCounts === routineCounts - 1;
+    if (!isFinaleBeat) return;
+
+    for (let i = 0; i < 6; i += 1) {
+      const spread = (i - 2.5) * 0.34;
+      const speed = 72 + Math.random() * 44;
+      drinkParticles.spawnDanceParticle(
+        'confetti',
+        cx + (Math.random() - 0.5) * 44,
+        430,
+        Math.sin(spread) * speed,
+        -Math.cos(spread) * speed - 22,
+        5 + Math.random() * 2,
+        1.25,
+        colors[i % colors.length]
+      );
+    }
+  }
+
   private syncBrewingPhaseSfx(
     primary: ActiveDrink | null,
     isDancing: boolean
@@ -1440,7 +1488,8 @@ export class DrinkBarCanvasLoop {
       !isShakerLiftSubstep(drink) &&
       !isSilentCreamBeat(drink) &&
       !((stepRecipe.hasFruitGarnish || stepRecipe.recipeType === 'juice_smoothie') && drink.progress >= 78) &&
-      this.elapsedSec - this.lastAmbientSfxSec >= 0.52
+      this.elapsedSec - this.lastAmbientSfxSec >= 0.52 &&
+      resolveActiveCupPourPhysics(drink.recipeId, drink.progress).isStreamHittingSurface
     ) {
       this.lastAmbientSfxSec = this.elapsedSec;
       const fill = computeLiquidFillSnapshot(drink.recipeId, drink.progress);

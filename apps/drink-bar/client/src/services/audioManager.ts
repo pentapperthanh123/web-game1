@@ -1,4 +1,4 @@
-import type { DanceStyle, DrinkBarSyncMessage, GiftTier, SfxKind } from '@shared/types';
+import type { DanceStyle, DrinkBarSyncMessage, GiftStingerId, GiftTier, SfxKind } from '@shared/types';
 import { soundEngine } from './soundEngine';
 
 class DrinkBarAudioManager {
@@ -59,6 +59,25 @@ class DrinkBarAudioManager {
     soundEngine.setExternalDanceActive(active);
   }
 
+  private postToParentFrame(relayMsg: DrinkBarSyncMessage): void {
+    if (typeof window === 'undefined' || !window.parent || window.parent === window) return;
+    try {
+      window.parent.postMessage(relayMsg, '*');
+    } catch {
+      // Ignore cross-frame error
+    }
+  }
+
+  public playGiftStinger(id: GiftStingerId): void {
+    const playedLocally = soundEngine.playGiftStinger(id);
+    if (playedLocally) return;
+    this.postToParentFrame({
+      type: 'RELAY_GIFT_STINGER',
+      id,
+      timestamp: Date.now(),
+    });
+  }
+
   public play(
     kind: SfxKind,
     tier?: GiftTier,
@@ -71,22 +90,15 @@ class DrinkBarAudioManager {
 
     // If running inside Live Preview iframe (?mirror=1) while browser blocks iframe AudioContext,
     // relay audio event to Admin parent window which holds active user gesture activation.
-    if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
-      const relayMsg: DrinkBarSyncMessage = {
-        type: 'RELAY_SFX',
-        kind,
-        tier,
-        danceStyle,
-        pitchScale,
-        danceDurationMs,
-        timestamp: Date.now(),
-      };
-      try {
-        window.parent.postMessage(relayMsg, '*');
-      } catch {
-        // Ignore cross-frame error
-      }
-    }
+    this.postToParentFrame({
+      type: 'RELAY_SFX',
+      kind,
+      tier,
+      danceStyle,
+      pitchScale,
+      danceDurationMs,
+      timestamp: Date.now(),
+    });
   }
 }
 

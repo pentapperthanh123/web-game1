@@ -20,7 +20,8 @@ const streamNormalY = new Float32Array(SAMPLE_COUNT);
 const streamHalfW = new Float32Array(SAMPLE_COUNT);
 
 /**
- * Draws a tapered, wavy pour ribbon from spout to liquid surface with cartoon outline and glossy beads.
+ * Draws a tapered, wavy pour ribbon along normalized Bezier parameter span `[tStart, tEnd]`
+ * (`0 = spout`, `1 = target liquid surface`), with cartoon outline and glossy sheen.
  */
 export function drawTaperedWavyPourStream(
   ctx: CanvasRenderingContext2D,
@@ -32,15 +33,25 @@ export function drawTaperedWavyPourStream(
   impactY: number,
   liquidColor: string,
   isFastBoost: boolean,
-  elapsedSec: number
+  elapsedSec: number,
+  tStart = 0,
+  tEnd = 1
 ): void {
+  const clampedStart = clamp01(tStart);
+  const clampedEnd = clamp01(tEnd);
+  if (clampedEnd - clampedStart <= 0.015) return;
+
   const n = POUR_FX.STREAM_SAMPLES;
   const startHalfW = isFastBoost ? POUR_FX.SPOUT_HALF_W_FAST : POUR_FX.SPOUT_HALF_W;
   const endHalfW = isFastBoost ? POUR_FX.IMPACT_HALF_W_FAST : POUR_FX.IMPACT_HALF_W;
   const waveSpeed = isFastBoost ? 24 : 17;
+  const span = clampedEnd - clampedStart;
+  const isFallingHead = clampedEnd < 0.995;
+  const isDetachedTail = clampedStart > 0.015;
 
   for (let i = 0; i <= n; i += 1) {
-    const t = i / n;
+    const localU = i / n;
+    const t = clampedStart + localU * span;
     const omt = 1 - t;
     const bx = omt * omt * spoutX + 2 * omt * t * ctrlX + t * t * impactX;
     const by = omt * omt * spoutY + 2 * omt * t * ctrlY + t * t * impactY;
@@ -56,11 +67,19 @@ export function drawTaperedWavyPourStream(
     const envelope = Math.sin(t * Math.PI);
     const waveOffset = Math.sin(t * 9 - elapsedSec * waveSpeed) * POUR_FX.WAVE_AMP_PX * envelope;
 
+    let halfW = startHalfW + (endHalfW - startHalfW) * t;
+    if (isDetachedTail && localU < 0.22) {
+      halfW *= 0.35 + (localU / 0.22) * 0.65;
+    }
+    if (isFallingHead && localU > 0.85) {
+      halfW *= 1 - ((localU - 0.85) / 0.15) * 0.45;
+    }
+
     streamCenterX[i] = bx + nx * waveOffset;
     streamCenterY[i] = by + ny * waveOffset;
     streamNormalX[i] = nx;
     streamNormalY[i] = ny;
-    streamHalfW[i] = startHalfW + (endHalfW - startHalfW) * t;
+    streamHalfW[i] = halfW;
   }
 
   ctx.save();
@@ -121,8 +140,9 @@ export function drawCrownAndSplash(
   isSodaFizz: boolean,
   elapsedSec: number
 ): void {
-  const minX = cupCx - CUP_BOTTOM_HALF_W + 3.5;
-  const maxX = cupCx + CUP_BOTTOM_HALF_W - 3.5;
+  const wallHalfW = Math.max(CUP_BOTTOM_HALF_W - 3.5, cupHalfWidthAtY(surfaceY) - 3.5);
+  const minX = cupCx - wallHalfW;
+  const maxX = cupCx + wallHalfW;
   const clampX = (x: number) => Math.max(minX, Math.min(maxX, x));
 
   ctx.save();

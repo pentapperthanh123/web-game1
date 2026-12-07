@@ -30,15 +30,20 @@ export const GiftSpectacleBanner: React.FC = () => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
-    setNowMs(Date.now());
-    if (!spectacle || spectacle.until <= Date.now()) return undefined;
+    const current = Date.now();
+    setNowMs(current);
+    // Keep the Golden Hour / show banner hidden until dancing ends and countdown starts
+    if (!spectacle || spectacle.pausedRemainingMs !== undefined || spectacle.until <= current) {
+      return undefined;
+    }
+
     const timer = window.setInterval(() => {
       const tickNow = Date.now();
       setNowMs(tickNow);
       if (tickNow >= spectacle.until) window.clearInterval(timer);
     }, COUNTDOWN_TICK_MS);
     // Exact re-render at the sting's hit (the countdown tick alone could pop up to half a second late)
-    const hitDelayMs = spectacle.startedAt + resolveSpectacleHitMs(spectacle.kind) - Date.now();
+    const hitDelayMs = spectacle.startedAt + resolveSpectacleHitMs(spectacle.kind) - current;
     const hitTimer = hitDelayMs > 0 ? window.setTimeout(() => setNowMs(Date.now()), hitDelayMs) : undefined;
     return () => {
       window.clearInterval(timer);
@@ -46,12 +51,14 @@ export const GiftSpectacleBanner: React.FC = () => {
     };
   }, [spectacle]);
 
-  if (!spectacle || nowMs >= spectacle.until) return null;
+  if (!spectacle || spectacle.pausedRemainingMs !== undefined) return null;
+  const remainingMs = Math.max(0, spectacle.until - nowMs);
+  if (remainingMs <= 0) return null;
   if (nowMs < spectacle.startedAt + resolveSpectacleHitMs(spectacle.kind)) return null;
   const msg = getMessages(language);
   const look = SPECTACLE_LOOK[spectacle.kind];
   const Icon = look.Icon;
-  const secondsLeft = Math.max(0, Math.ceil((spectacle.until - nowMs) / 1000));
+  const secondsLeft = Math.max(0, Math.ceil(remainingMs / 1000));
 
   return (
     <div className="absolute top-[288px] left-1/2 -translate-x-1/2 z-30 pointer-events-none">
